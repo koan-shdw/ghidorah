@@ -30,6 +30,8 @@ models. Chats, keys and settings stay where they are across updates.
   folder and branch, context, plan, changed files, saved outputs, agents and background work, and opens Files,
   Changes, Terminal and Preview; approvals and permission modes (Bypass still asks before Ghidorah's own data and
   your saved keys); checkpoints. The chat's controls sit in one row inside the message box.
+- **Apps.** Your projects sit as app tiles above the chat list, and each chat in the list shows its app's icon. Click
+  a tile to see only its chats, or group the list by app.
 - **Tools.** MCP servers, Claude Code plugins and skills, repository maps.
 - **Screen control.** A model can work in your apps and Chrome. It asks before each new app and before the whole
   screen, a bar shows while it works, and Esc stops it.

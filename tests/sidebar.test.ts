@@ -1,10 +1,23 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Store} from '../app/store';
-import {Sidebar,chatUnread} from '../app/sidebar';
+import {Sidebar,appsByChat,chatUnread,tileOrder} from '../app/sidebar';
 import {createParallel,settleParallel} from '../app/parallel';
 import {handover} from '../app/history';
 import type {Chat,Turn,Project} from '../app/types';
+import type {SavedApp,SavedAppGroup} from '../app/saved-apps';
+
+test('a chat\'s apps follow the order of the app tiles, and the list can be grouped by app',()=>{
+ const app=(id:string,chatIds:string[],groupId:string|null=null)=>({id,name:id,icon:'',chatIds,groupId}) as SavedApp;
+ const groups=[{id:'g1',name:'Client work',collapsed:false},{id:'g2',name:'Own',collapsed:true}] as SavedAppGroup[];
+ // Saved in this order; the tiles show the apps outside a folder first, then each folder's, a missing folder as none.
+ const apps=[app('own',['c1','c2'],'g2'),app('client',['c1'],'g1'),app('top',['c2','c3']),app('lost',['c1'],'gone')];
+ assert.deepEqual(tileOrder(apps,groups).map(a=>a.id),['top','lost','client','own']);
+ const by=appsByChat(apps,groups);
+ assert.deepEqual(by.get('c1')!.map(a=>a.id),['lost','client','own']);assert.deepEqual(by.get('c2')!.map(a=>a.id),['top','own']);assert.deepEqual(by.get('c3')!.map(a=>a.id),['top']);assert.equal(by.has('c4'),false);
+ const store=new Store(':memory:'),sidebar=new Sidebar(store);
+ assert.equal(sidebar.settings({groupBy:'app'}).groupBy,'app');assert.equal(sidebar.preferences().groupBy,'app');assert.throws(()=>sidebar.settings({groupBy:'apps'}),/Invalid sidebar settings/);store.db.close();
+});
 
 test('message retry branches before the selected turn, keeps its attachment draft and records later effects without replay',()=>{
  const store=new Store(':memory:'),sidebar=new Sidebar(store),source=store.chat(store.project('C:/Work').id);

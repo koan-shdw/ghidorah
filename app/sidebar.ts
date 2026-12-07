@@ -2,9 +2,10 @@ const randomUUID=()=>globalThis.crypto.randomUUID();
 import type {Store} from './store';
 import type {Chat,Project,Turn,ToolCall} from './types';
 import type {Goal} from './goals';
+import type {SavedApp,SavedAppGroup} from './saved-apps';
 
 export interface SidebarGroup {id:string;name:string;position:number;collapsed:boolean;}
-export interface SidebarPreferences {id:'sidebar';groupBy:'folders'|'date'|'state'|'working-folder'|'none';sort:'updated'|'created'|'name'|'manual';sortVersion?:1;visibility:'active'|'archived'|'all';stateDays:1|3|7|30;}
+export interface SidebarPreferences {id:'sidebar';groupBy:'folders'|'app'|'date'|'state'|'working-folder'|'none';sort:'updated'|'created'|'name'|'manual';sortVersion?:1;visibility:'active'|'archived'|'all';stateDays:1|3|7|30;}
 const defaults:SidebarPreferences={id:'sidebar',groupBy:'folders',sort:'updated',visibility:'active',stateDays:7};
 export const pendingTurn=(status:string)=>['queued','dispatching','running','waiting','stopping','needs-model'].includes(status);
 // The chat list computes these for every chat on every render; given all turns each one scanned them all (LAG
@@ -16,6 +17,10 @@ export function chatStamp(chat:Chat,turns:ChatTurns){return ownTurns(chat,turns)
 export function chatUnread(chat:Chat,turns:ChatTurns){return !!chat.unread||chat.readThrough!==undefined&&chat.readThrough!==chatStamp(chat,turns);}
 export function chatUpdated(chat:Chat,turns:ChatTurns){let updated=chat.updated||chat.created||0;for(const t of ownTurns(chat,turns))if(t.created>updated)updated=t.created;return updated;}
 export function chatState(chat:Chat,turns:ChatTurns){const own=ownTurns(chat,turns);if(own.some(t=>['waiting','needs-model'].includes(t.status)))return 'Needs input';if(own.some(t=>pendingTurn(t.status)))return 'Working';return ['failed','interrupted','partial'].includes(own.at(-1)?.status||'')?'Needs attention':own.length?'Completed':'New';}
+// The apps in the order of their tiles (those outside a folder first, then each folder's), and every chat's apps in
+// that order: a chat's first app is the one its row shows and the one it sits under when the list is grouped by app.
+export function tileOrder(apps:SavedApp[],groups:SavedAppGroup[]){return [...apps.filter(app=>!groups.some(group=>group.id===app.groupId)),...groups.flatMap(group=>apps.filter(app=>app.groupId===group.id))];}
+export function appsByChat(apps:SavedApp[],groups:SavedAppGroup[]){const map=new Map<string,SavedApp[]>();for(const app of tileOrder(apps,groups))for(const id of app.chatIds){const list=map.get(id);if(list)list.push(app);else map.set(id,[app]);}return map;}
 function name(value:unknown){if(typeof value!=='string'||!value.trim()||value.trim().length>100||/[\x00-\x1f]/.test(value))throw Error('Enter a name between 1 and 100 characters.');return value.trim();}
 export class Sidebar {
  constructor(private store:Store){}
@@ -36,7 +41,7 @@ export class Sidebar {
  settings(patch:any){
   if(!patch||typeof patch!=='object'||Object.keys(patch).some(k=>!['groupBy','sort','visibility','stateDays'].includes(k)))throw Error('Invalid sidebar settings.');
   const next={...this.preferences(),...patch};
-  if(!['folders','date','state','working-folder','none'].includes(next.groupBy)||!['updated','created','name','manual'].includes(next.sort)||!['active','archived','all'].includes(next.visibility)||![1,3,7,30].includes(next.stateDays))throw Error('Invalid sidebar settings.');
+  if(!['folders','app','date','state','working-folder','none'].includes(next.groupBy)||!['updated','created','name','manual'].includes(next.sort)||!['active','archived','all'].includes(next.visibility)||![1,3,7,30].includes(next.stateDays))throw Error('Invalid sidebar settings.');
   return this.store.put('settings',next);
  }
  group(action:string,args:any){
