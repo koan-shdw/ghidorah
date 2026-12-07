@@ -259,5 +259,8 @@
   ]},
   {"version":"0.1.50","date":"2026-11-27","notes":[
     "Fable usage credits that come back early now lift the limit, and chats stopped by it carry on by themselves"
+  ]},
+  {"version":"0.1.51","date":"2026-12-07","notes":[
+    "Chat list: each chat shows its app's icon, and Group by can sort chats by app"
   ]}
 ]
