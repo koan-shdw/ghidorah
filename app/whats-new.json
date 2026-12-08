@@ -262,5 +262,8 @@
   ]},
   {"version":"0.1.51","date":"2026-12-07","notes":[
     "Chat list: each chat shows its app's icon, and Group by can sort chats by app"
+  ]},
+  {"version":"0.1.52","date":"2026-12-08","notes":[
+    "Chat list: app icons now stay on each chat under its app heading and when you open one app's chats"
   ]}
 ]
