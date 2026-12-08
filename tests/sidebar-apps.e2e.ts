@@ -43,11 +43,11 @@ try{
   if(name==='Alpha')await fs.writeFile(path.join(data,'rows.png'),await page.locator('.sidebar').screenshot());
   await call('stop',{chatId:ids[name]});await wait(s=>['stopped','interrupted'].includes(s.turns.find((t:any)=>t.id===slow)?.status));
  }
- // Group by App, picked in the filter menu: a section per app in tile order, then No app; rows there carry no mark.
+ // Group by App, picked in the filter menu: a section per app in tile order, then No app; rows there keep their mark.
  await page.getByLabel('Sidebar filters',{exact:true}).click();await page.getByLabel('Group chats by',{exact:true}).selectOption('app');await wait(s=>s.sidebar.preferences.groupBy==='app');await page.getByLabel('Sidebar filters',{exact:true}).click();
- const sections=()=>page.locator('.projects>.sidebar-section:not(.sidebar-pinned)').evaluateAll(nodes=>nodes.map(node=>({label:node.querySelector('.folder-name')?.textContent,count:node.querySelector('.group-label small')?.textContent,mark:!!node.querySelector('.group-label .chat-app-icon'),rows:[...node.querySelectorAll('.sidebar-chat-title')].map(t=>t.textContent),marks:node.querySelectorAll('.sidebar-chat .chat-app').length})));
+ const sections=()=>page.locator('.projects>.sidebar-section:not(.sidebar-pinned)').evaluateAll(nodes=>nodes.map(node=>({label:node.querySelector('.folder-name')?.textContent,count:node.querySelector('.group-label small')?.textContent,mark:!!node.querySelector('.group-label .chat-app-icon'),rows:[...node.querySelectorAll('.sidebar-chat-title')].map(t=>t.textContent),marks:[...node.querySelectorAll('.sidebar-chat .chat-app')].map(a=>a.querySelector('.chat-app-icon')?.getAttribute('aria-label')||'none')})));
  await page.locator('.app-label').first().waitFor();
- assert.deepEqual(await sections(),[{label:'Frame Studio',count:'2',mark:true,rows:['Alpha','Bravo'],marks:0},{label:'Lens',count:'1',mark:true,rows:['Charlie'],marks:0},{label:'No app',count:'1',mark:false,rows:['Delta'],marks:0}]);
+ assert.deepEqual(await sections(),[{label:'Frame Studio',count:'2',mark:true,rows:['Alpha','Bravo'],marks:['Frame Studio','Frame Studio, Lens']},{label:'Lens',count:'1',mark:true,rows:['Charlie'],marks:['Lens']},{label:'No app',count:'1',mark:false,rows:['Delta'],marks:['none']}]);
  await fs.writeFile(path.join(data,'by-app.png'),await page.locator('.sidebar').screenshot());
  // A pinned chat keeps its mark; selecting a range still follows the list's order.
  await call('sidebarChat',{action:'pin',chatId:ids.Charlie,pinned:true});await page.locator('.sidebar-pinned [data-chat-id="'+ids.Charlie+'"] .chat-app-icon').waitFor();assert.deepEqual((await sections()).map(s=>s.label),['Frame Studio','No app']);
@@ -56,9 +56,9 @@ try{
  assert.deepEqual(await page.locator('.chat-link[aria-pressed="true"]').evaluateAll(nodes=>nodes.map(n=>n.closest<HTMLElement>('[data-chat-id]')!.dataset.chatId)),[ids.Alpha,ids.Bravo,ids.Charlie]);
  // The setting is kept, and an unknown one is refused.
  await assert.rejects(call('sidebarSettings',{groupBy:'apps'}),/Invalid sidebar settings/);assert.equal((await call('state')).sidebar.preferences.groupBy,'app');
- // Inside one app the rows carry no mark and the list is one section.
+ // Inside one app the rows keep their mark, that app's first, and the list is one section.
  await page.getByLabel('Show chats for Lens',{exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('.sidebar-chat').length===2);
- assert.equal(await page.locator('.chat-app').count(),0);assert.deepEqual(await rows().locator('.sidebar-chat-title').allTextContents(),['Bravo','Charlie']);assert.equal(await page.locator('.app-label').count(),0);
+ assert.deepEqual(await rows().locator('.chat-app-icon').evaluateAll(nodes=>nodes.map(n=>[n.getAttribute('aria-label'),n.textContent])),[['Lens, Frame Studio','LE'],['Lens','LE']]);assert.equal(await row('Bravo').locator('.chat-app-more').textContent(),'+1');assert.deepEqual(await rows().locator('.sidebar-chat-title').allTextContents(),['Bravo','Charlie']);assert.equal(await page.locator('.app-label').count(),0);
  assert.ok(frame.id&&lens.id);assert.deepEqual(errors,[]);
  await fs.writeFile(path.join(data,'verified.json'),JSON.stringify({noAppsUnchanged:true,picture:true,initials:true,secondApp:true,outline:true,titlesAligned:true,hoverCard:true,stateOnCorner:true,groupByApp:true,pinnedMark:true,rangeSelection:true,settingKept:true,insideOneApp:true},null,2));console.log('PASS sidebar app marks and Group by App');console.log(data);
 }finally{await app.evaluate(({app})=>app.quit()).catch(()=>{});await app.close().catch(()=>{});fake.stdin.end('\n');lines.close();await host.host('delete_key');execFileSync(PYTHON,['-c',"import sys;sys.path.insert(0,'backend');import windows_credentials as v;v.delete(sys.argv[1])",namespace+'/encryption'],{windowsHide:true});}
