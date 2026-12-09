@@ -47,7 +47,8 @@ models. Chats, keys and settings stay where they are across updates.
   permission takes Allow once or Deny right there. A message that Claude's usage limit stops waits and is sent again
   by itself when the limit resets, and work the limit stopped, agents included, carries on by itself a minute after
   the reset. A button on a waiting message opens the account's own usage page for limit resets and usage credits,
-  and the message goes once either is used.
+  and the message goes once either is used. Gemini's limits lift by themselves too: a per-minute limit waits inside
+  the reply, and a daily one lifts at Google's refill at midnight Pacific time.
 - **Voice and remote.** Dictation and live voice. Dictation is heard by Whisper on this PC, or by Deepgram or
   ElevenLabs on your own key, and bars or a line move in the message box while you talk; Enter or the send arrow
   sends what you said. Replies are read aloud by Kokoro on this PC, or by Zonos 3 Mini on your own Zyphra key.
