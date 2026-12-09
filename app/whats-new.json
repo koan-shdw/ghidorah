@@ -265,5 +265,8 @@
   ]},
   {"version":"0.1.52","date":"2026-12-08","notes":[
     "Chat list: app icons now stay on each chat under its app heading and when you open one app's chats"
+  ]},
+  {"version":"0.1.53","date":"2026-12-09","notes":[
+    "Gemini: a usage limit now lifts by itself when Google allows it again, and messages it stopped are sent then"
   ]}
 ]
