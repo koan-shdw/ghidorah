@@ -1,6 +1,7 @@
 """Mandatory account checks against Electron main before physical provider requests."""
 import json
 import hashlib
+import math
 import re
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
@@ -87,7 +88,14 @@ def install(connection, destinations):
             from alibaba_connection import refusal
             surface = refusal(body, who['model']) or surface
         elif who['provider'] == 'gemini' and response.status_code == 429:
-            from gemini_quota import refusal
+            from gemini_quota import per_minute, refusal, retry_delay
+            if per_minute(body):
+                # Waited out inside the reply: Google's RetryInfo (a minute when it gives none) becomes the
+                # Retry-After the engine's backoff and the Gemini adapter read, and no block is saved that
+                # would refuse the retry.
+                if 'retry-after' not in response.headers:
+                    response.headers['retry-after'] = str(math.ceil(retry_delay(body) or 60))
+                return
             surface = refusal(body, who['model']) or surface
         if surface:
             # Persistence acknowledgement precedes the SDK's retry/fallback decision.

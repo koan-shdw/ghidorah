@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {Store} from '../app/store';
-import {AccountHealth,blockedFor,healthOf} from '../app/availability';
+import {AccountHealth,blockedFor,googleRefill,healthOf} from '../app/availability';
+import {limitReset} from '../app/limit-pause';
 
 test('OpenAI API credit and ChatGPT subscription refusals remain separate across restart',()=>{
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'tris-openai-health-')),file=path.join(directory,'chat.sqlite');let store=new Store(file),health=new AccountHealth(store);
@@ -109,11 +110,56 @@ test('Gemini quota preserves model scope, shared quota and explicit recovery wit
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'tris-gemini-health-')),store=new Store(path.join(directory,'chat.sqlite')),health=new AccountHealth(store);
  const model='api:gemini:gemini-3.8-flash',other='api:gemini:gemini-3.8-pro';
  try{
-  health.hermes(model,{error_surface:{provider:'gemini',layer:'provider',code:'model_quota_exhausted'}});
-  assert.equal(blockedFor(health.rows(),model)?.reason,'limit');assert.equal(blockedFor(health.rows(),model)?.resetAt,null);assert.equal(blockedFor(health.rows(),other),undefined);
+  health.hermes(model,{error_surface:{provider:'gemini',layer:'provider',code:'model_quota_exhausted',window:'day'}});
+  const refill=googleRefill(Date.now());
+  assert.equal(blockedFor(health.rows(),model)?.reason,'limit');assert.equal(blockedFor(health.rows(),model)?.resetAt,refill,'a daily limit ends at Google\'s refill');assert.equal(blockedFor(health.rows(),other),undefined);
+  assert.equal(limitReset(health.rows(),model),refill,'a message it stops waits for the refill');
   health.clear('gemini',['auth'],Date.now());assert.ok(blockedFor(health.rows(),model));assert.equal(healthOf('Connected',blockedFor(health.rows(),model)),'limited');
   health.hermes(model,{error_surface:{provider:'gemini',layer:'provider',code:'rate_limit'}});assert.equal(blockedFor(health.rows(),other),undefined);
-  health.hermes(model,{error_surface:{provider:'gemini',layer:'provider',code:'quota_exhausted'}});assert.equal(blockedFor(health.rows(),other)?.reason,'limit');assert.equal(blockedFor(health.rows(),'api:xai:grok-4.6'),undefined);
+  // The reply that block stopped ends with its time; that must not spread the block to every Gemini model.
+  health.hermes(model,{error_surface:{provider:'gemini',layer:'provider',code:'rate_limit',resets_at:refill/1000}});assert.equal(blockedFor(health.rows(),other),undefined);
+  health.hermes(model,{error_surface:{provider:'gemini',layer:'provider',code:'quota_exhausted',window:'day'}});assert.equal(blockedFor(health.rows(),other)?.reason,'limit');assert.equal(blockedFor(health.rows(),'api:xai:grok-4.6'),undefined);
   health.clear('gemini',['limit'],Date.now());assert.equal(blockedFor(health.rows(),model),undefined);assert.equal(blockedFor(health.rows(),other),undefined);
+ }finally{store.db.close();fs.rmSync(directory,{recursive:true,force:true});}
+});
+
+test('a Gemini limit Google does not name waits a minute, twice as long at each refusal the same Google day, never past the refill',()=>{
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'tris-gemini-wait-')),store=new Store(path.join(directory,'chat.sqlite')),health=new AccountHealth(store);
+ // 17:00 Pacific on 8 December: seven hours to the refill.
+ const real=Date.now;let now=Date.UTC(2026,11,9,1);Date.now=()=>now;
+ const model='api:gemini:gemini-4-neon',other='api:gemini:gemini-4-pro',refill=Date.UTC(2026,11,9,8);
+ const refuse=(surface={})=>health.hermes(model,{error_surface:{provider:'gemini',layer:'provider',code:'model_quota_exhausted',window:'unknown',...surface}});
+ try{
+  assert.equal(googleRefill(now),refill);
+  refuse({retry_after:2});const waits:number[]=[];
+  while(now<refill){
+   const row=blockedFor(health.rows(),model)!;waits.push((row.resetAt!-now)/60000);now=row.resetAt!;
+   assert.equal(blockedFor(health.rows(),model),undefined,'it lifts at its time');if(now<refill)refuse();
+  }
+  assert.deepEqual(waits,[1,2,4,8,16,32,64,128,165],'nine refused requests until the refill');
+  refuse();assert.equal(blockedFor(health.rows(),model)?.resetAt,now+60000,'Google\'s next day starts over at a minute');
+  now+=1000;refuse();assert.equal(blockedFor(health.rows(),model)?.resetAt,now+120000);
+  health.clear('gemini',['limit'],now);now+=1000;refuse();assert.equal(blockedFor(health.rows(),model)?.resetAt,now+60000,'Retry in Settings starts it over');
+  health.hermes(model,{error_surface:{provider:'gemini',layer:'provider',code:'quota_exhausted',window:'unknown',retry_after:90}});
+  assert.equal(blockedFor(health.rows(),other)?.resetAt,now+90000,'a longer delay from Google is kept, for the whole key');
+ }finally{Date.now=real;store.db.close();fs.rmSync(directory,{recursive:true,force:true});}
+});
+
+test('Google refills at midnight Pacific through summer time, and a Gemini block saved with no end lifts at the first refill',()=>{
+ assert.equal(googleRefill(Date.UTC(2026,11,9,3)),Date.UTC(2026,11,9,8),'winter');
+ assert.equal(googleRefill(Date.UTC(2026,6,1,12)),Date.UTC(2026,6,2,7),'summer');
+ assert.equal(googleRefill(Date.UTC(2026,2,7,20)),Date.UTC(2026,2,8,8),'the day summer time starts');
+ assert.equal(googleRefill(Date.UTC(2026,2,8,12)),Date.UTC(2026,2,9,7),'the first summer day');
+ assert.equal(googleRefill(Date.UTC(2026,9,31,20)),Date.UTC(2026,10,1,7),'the day summer time ends');
+ assert.equal(googleRefill(Date.UTC(2026,10,1,12)),Date.UTC(2026,10,2,8),'the first winter day');
+ assert.equal(googleRefill(Date.UTC(2026,11,31,20)),Date.UTC(2027,0,1,8),'the year turns');
+ assert.equal(googleRefill(Date.UTC(2026,11,9,8)),Date.UTC(2026,11,10,8),'at a refill, the next one');
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'tris-gemini-old-')),store=new Store(path.join(directory,'chat.sqlite')),health=new AccountHealth(store);
+ const model='api:gemini:gemini-4-neon';
+ try{
+  store.put('availability',{id:'gemini:limit:'+model,provider:'gemini',key:'limit',scope:model,reason:'limit',blocked:true,observedAt:Date.UTC(2026,11,8,1),resetAt:null});
+  assert.equal(blockedFor(health.rows(),model,Date.UTC(2026,11,8,7))?.resetAt,Date.UTC(2026,11,8,8));
+  assert.equal(limitReset(health.rows(),model,Date.UTC(2026,11,8,7)),Date.UTC(2026,11,8,8),'a message it stops waits for that refill');
+  assert.equal(blockedFor(health.rows(),model,Date.UTC(2026,11,8,8)),undefined,'and goes then');
  }finally{store.db.close();fs.rmSync(directory,{recursive:true,force:true});}
 });

@@ -8,6 +8,20 @@ export interface Availability {
  reason:'auth'|'credit'|'limit'|'model';resetAt:number|null;observedAt:number;
  /** Claude itself refused a message on this limit. A Claude limit row without it was set by the usage meter. */
  refused?:boolean;
+ /** A Gemini limit Google did not name per day: how long this block waits (see `geminiLimit`). */
+ wait?:number;
+}
+// Google refills the Gemini API's daily limits at midnight Pacific (aistudio.google.com/docs/rate-limits, read
+// 2026-12-09). Read from the real zone, so summer time moves it with Pacific clocks.
+const pacific=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hourCycle:'h23',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric'});
+/** The Pacific wall clock at `at`, written as if it were UTC. */
+function pacificWall(at:number){const part=Object.fromEntries(pacific.formatToParts(at).map(p=>[p.type,p.value]));return Date.UTC(+part.year,+part.month-1,+part.day,+part.hour,+part.minute,+part.second);}
+/** The first Google daily refill (midnight Pacific) after `at`. */
+export function googleRefill(at:number){
+ const today=new Date(pacificWall(at)),midnight=Date.UTC(today.getUTCFullYear(),today.getUTCMonth(),today.getUTCDate()+1);
+ // The zone's offset, read at a first guess and again at the answer; summer time never changes at midnight.
+ const offset=(instant:number)=>pacificWall(instant)-Math.floor(instant/1000)*1000,guess=midnight-offset(midnight);
+ return midnight-offset(guess);
 }
 export function resetTime(value:unknown){const time=typeof value==='number'?value*1000:typeof value==='string'?Date.parse(value):NaN;return Number.isFinite(time)&&time>0&&time<=8.64e15?time:null;}
 export function affects(row:Availability,model:string,provider=providerFor(model)){return row.provider===provider&&(row.scope==='account'||row.scope===model||(['opus','sonnet'].includes(row.scope)&&model.toLowerCase().includes(row.scope)));}
@@ -36,12 +50,25 @@ export function modelStatus(state:Snapshot,model:string){
 }
 export class AccountHealth {
  constructor(private store:Store){}
- rows(){return this.store.all<Availability>('availability');}
- observe(provider:string,key:string,reason:Availability['reason'],blocked:boolean,observedAt=Date.now(),resetAt:number|null=null,scope='account',refused=false){
+ // A Gemini limit saved before 2026-12-09 has no end and held until Retry: it ends at the first refill after it.
+ rows(){return this.store.all<Availability>('availability').map(row=>row.provider==='gemini'&&row.reason==='limit'&&row.blocked&&row.resetAt===null?{...row,resetAt:googleRefill(row.observedAt)}:row);}
+ observe(provider:string,key:string,reason:Availability['reason'],blocked:boolean,observedAt=Date.now(),resetAt:number|null=null,scope='account',refused=false,wait?:number){
   const id=provider+':'+key+':'+scope,previous=this.rows().find(row=>row.id===id);
   // A check started before a newer request failed cannot restore the account.
   if(previous&&previous.observedAt>observedAt)return;
-  this.store.put('availability',{id,provider,key,scope,reason,blocked,observedAt,resetAt,...(blocked&&refused?{refused:true}:{})});
+  this.store.put('availability',{id,provider,key,scope,reason,blocked,observedAt,resetAt,...(blocked&&refused?{refused:true}:{}),...(blocked&&wait?{wait}:{})});
+ }
+ /** Google refused Gemini on a quota (backend/gemini_quota.py; per-minute limits never get here, the reply waits them
+  * out). A limit Google names per day ends at its next refill. One it does not name waits Google's retry delay, at
+  * least a minute, and twice as long at each new refusal the same Google day, never past the refill: a daily limit
+  * costs about ten refused requests a day, a short one lifts soon (Koan 2026-12-09). */
+ private geminiLimit(scope:string,surface:any){
+  const now=Date.now(),refill=googleRefill(now);
+  if(surface.window==='day'){this.observe('gemini','limit','limit',true,now,refill,scope);return;}
+  const previous=this.rows().find(row=>row.id==='gemini:limit:'+scope),delay=Number(surface.retry_after)*1000;
+  const again=previous?.blocked&&previous.wait&&googleRefill(previous.observedAt)===refill;
+  const wait=again?previous!.wait!*2:Math.max(60000,Number.isFinite(delay)?delay:0);
+  this.observe('gemini','limit','limit',true,now,Math.min(now+wait,refill),scope,false,wait);
  }
  clear(provider:string,keys:string[],observedAt:number,model?:string){
   for(const row of this.rows())if(row.provider===provider&&keys.includes(row.key)&&(!model||affects(row,model)))this.observe(provider,row.key,row.reason,false,observedAt,null,row.scope);
@@ -49,11 +76,14 @@ export class AccountHealth {
  hermes(model:string,payload:any,provider=providerFor(model)){
   const surface=payload.error_surface;
   if(surface?.provider&&surface.provider!==provider)return;
-  if(surface?.code==='model_quota_exhausted')this.observe(provider,'limit','limit',true,Date.now(),resetTime(surface.resets_at),model);
+  if(provider==='gemini'&&['model_quota_exhausted','quota_exhausted'].includes(surface?.code))this.geminiLimit(surface.code==='model_quota_exhausted'?model:'account',surface);
+  else if(surface?.code==='model_quota_exhausted')this.observe(provider,'limit','limit',true,Date.now(),resetTime(surface.resets_at),model);
   else if(surface?.code==='quota_exhausted')this.observe(provider,'limit','limit',true,Date.now(),resetTime(surface.resets_at));
   else if(payload.billing&&!payload.billing.unverified||surface?.layer==='billing'&&surface.code!=='billing_unverified')this.observe(provider,'billing',provider==='deepseek'||isApiProvider(provider)&&provider!=='nous'&&!provider.endsWith('-oauth')?'credit':'limit',true,Date.now(),resetTime(surface?.resets_at));
   else if(surface?.layer==='auth')this.observe(provider,'auth','auth',true);
-  else if(surface?.code==='rate_limit'&&resetTime(surface.resets_at)!==null)this.observe(provider,'limit','limit',true,Date.now(),resetTime(surface.resets_at));
+  // A Gemini reply a saved block stopped ends with that block's time: saving it again here would widen a one-model
+  // block to every Gemini model.
+  else if(surface?.code==='rate_limit'&&resetTime(surface.resets_at)!==null&&!(provider==='gemini'&&blockedFor(this.rows(),model,Date.now(),provider)))this.observe(provider,'limit','limit',true,Date.now(),resetTime(surface.resets_at));
   else if(['model_not_found','model_entitlement'].includes(surface?.code))this.observe(provider,'model','model',true,Date.now(),null,model);
  }
  claude(model:string,event:any,started:number){
