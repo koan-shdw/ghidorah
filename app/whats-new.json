@@ -277,5 +277,11 @@
     "Voice: a mark in each chat's title bar shows who is speaking and how many are waiting",
     "The Room: a new window for every chat's voice, with Hold the line, Skip, Read in turn, and Hold to talk to any chat",
     "The Room shows a reply's pictures under its words, and a reply's pictures are no longer read aloud as text"
+  ]},
+  {"version":"0.1.56","date":"2026-12-12","notes":[
+    "The Room: the microphone works now, so Hold to talk is no longer refused",
+    "The Room: a button under Chats on the left rail opens it at any time, and a pin in its title bar keeps it above your other windows",
+    "The Room: pressing another chat stops whoever is speaking, and a reply left half heard picks up where you left it when you press its chat again",
+    "The Room: a reply you have heard is not read again when you press its chat, and Play again reads it from the start"
   ]}
 ]
