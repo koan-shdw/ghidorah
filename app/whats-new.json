@@ -271,5 +271,11 @@
   ]},
   {"version":"0.1.54","date":"2026-12-12","notes":[
     "Voice: the reply voice now stops in every window when you start to dictate, and stays quiet until you finish"
+  ]},
+  {"version":"0.1.55","date":"2026-12-12","notes":[
+    "Voice: replies from every window now wait in one line and are read one at a time, and the reading carries on after you dictate",
+    "Voice: a mark in each chat's title bar shows who is speaking and how many are waiting",
+    "The Room: a new window for every chat's voice, with Hold the line, Skip, Read in turn, and Hold to talk to any chat",
+    "The Room shows a reply's pictures under its words, and a reply's pictures are no longer read aloud as text"
   ]}
 ]
