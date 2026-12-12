@@ -51,8 +51,12 @@ models. Chats, keys and settings stay where they are across updates.
   the reply, and a daily one lifts at Google's refill at midnight Pacific time.
 - **Voice and remote.** Dictation and live voice. Dictation is heard by Whisper on this PC, or by Deepgram or
   ElevenLabs on your own key, and bars or a line move in the message box while you talk; Enter or the send arrow
-  sends what you said. Replies are read aloud by Kokoro on this PC, or by Zonos 3 Mini on your own Zyphra key, and
-  the voice stops in every window when you start to dictate.
+  sends what you said. Replies are read aloud by Kokoro on this PC, or by Zonos 3 Mini on your own Zyphra key. Every
+  window shares one line of voices, so replies are read one at a time and none is dropped; the voice gives way while
+  you dictate and carries on after. A mark in each chat's title bar shows who is speaking and how many are waiting.
+- **The Room.** One window for every chat's voice, opened from that mark. The chat that has the floor is large, with
+  its reply lit as it is read and its pictures under the words; the others are tiles in the order they will be read.
+  Hold the line, Skip, Read in turn, and hold Talk (or Space) to say something to any chat without opening it.
 - **From your phone.** Over Telegram every chat has its own thread with a short name. A text typed there goes to that
   chat, the reply shows while it is written with Stop, and approvals are answered there with a code. A thread's icon
   shows its chat working, needing you or held by the limit, and a pinned Home message lists them all. Voice notes,
