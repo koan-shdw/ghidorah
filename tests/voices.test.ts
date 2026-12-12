@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
+import {speaker} from '../app/speaker';
 import {spokenPieces,spokenText} from '../app/spoken-text';
 import {render} from '../app/voice-effects';
 import {VoiceWorker,type SpokenEvent} from '../app/voice-worker';
@@ -139,4 +140,33 @@ test('a new runtime starts a fresh worker, and a worker that dies tells its wind
  assert.equal(worker.loaded,false);
  const third=worker.speak('k2','c',1,request);await settle();children[2].emit('exit',1);
  await assert.rejects(third,/did not start/);
+});
+
+// Koan 2026-12-12: the voice gives way to the microphone. Main sends every window a hush when a dictation starts.
+test('a hush stops what the window is saying, drops the replies waiting to be read, and tells the Voices editor',async()=>{
+ const calls:[string,any][]=[],sources:any[]=[];let hear:(event:SpokenEvent)=>void=()=>{};
+ class Context {currentTime=0;destination={};resume=async()=>{};
+  createBuffer(_channels:number,samples:number){const data=new Float32Array(samples);return {duration:samples/24000,getChannelData:()=>data};}
+  createBufferSource(){const source={buffer:null as any,onended:null as (()=>void)|null,stopped:false,connect(){},start(){},stop(){source.stopped=true;}};sources.push(source);return source;}
+ }
+ const held=[Object.getOwnPropertyDescriptor(globalThis,'window'),Object.getOwnPropertyDescriptor(globalThis,'AudioContext')];
+ Object.defineProperty(globalThis,'window',{value:{desktop:{invoke:async(method:string,args:any)=>{calls.push([method,args]);return {started:true};},onSpeech:(handler:(event:SpokenEvent)=>void)=>{hear=handler;return()=>{};}}},configurable:true});
+ Object.defineProperty(globalThis,'AudioContext',{value:Context,configurable:true});
+ try{
+  const voice=newVoice('v1','Test'),pcm=Buffer.from(new Int16Array(2400).fill(8000).buffer).toString('base64');
+  let told=0;const off=speaker.onHush(()=>told++);
+  const said=speaker.say('turn:one','Hello there.',voice);speaker.after('turn:two','A second reply.',voice,'two');
+  const id=calls[0][1].id;hear({id,type:'audio',index:0,rate:24000,pcm});
+  assert.equal(speaker.phase('turn:one'),'playing');assert.equal(sources.length,1);
+  hear({id:'',type:'hush'});
+  assert.equal(await said,false);assert.equal(speaker.key(),'');assert.ok(sources[0].stopped,'the sound already handed to the speakers stops');assert.equal(told,1);
+  hear({id,type:'audio',index:1,rate:24000,pcm});await settle();
+  assert.equal(sources.length,1,'a piece that arrives after the hush is not played');
+  assert.deepEqual(calls.map(call=>[call[0],call[1].id]),[['speakStart',id],['speakStop',id]],'the reply that waited is not read afterwards');
+  // Listen still reads when asked, and a second hush stops that too; a listener that left is not told.
+  off();const again=speaker.say('turn:three','Hello again.',voice);assert.equal(speaker.phase('turn:three'),'loading');
+  hear({id:'',type:'hush'});assert.equal(await again,false);assert.equal(speaker.key(),'');assert.equal(told,1);
+ }finally{
+  for(const [at,name] of ['window','AudioContext'].entries())if(held[at])Object.defineProperty(globalThis,name,held[at]!);else Reflect.deleteProperty(globalThis,name);
+ }
 });

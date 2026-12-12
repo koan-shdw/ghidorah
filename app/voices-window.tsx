@@ -97,6 +97,8 @@ export function VoicesWindow(){
   return render(plain.current.samples,voice.fx);
  }
  function halt(){turn.current++;player.current?.pause();setPlaying(false);setLoading(false);if(speaker.key()==='editor')speaker.stop();}
+ // A dictation started in a chat: the editor's loop stops with every other voice.
+ useEffect(()=>speaker.onHush(()=>halt()),[]);
  async function toggle(){
   if(!draft)return;
   if(playing||loading){halt();return;}

@@ -28,7 +28,7 @@ import {existsSync,appendFileSync,writeFileSync,copyFileSync,rmSync} from 'node:
 import {appSummarySources,summaryRevision,summaryBatches,validateSummary,applyTodoTitles,appSummaryError,type AppSummary,type SummaryItem} from './app-summary';
 import {changeAppGroup,saveApp,removeApp,appTool,appFolderName,appTodo,listAppsTool,appTodoTool,appLinkTool,appUpdateTodoTool,appUpdateTool,directAppTools,updateAppTodo,linkAppChat,appChatContext,type AppTodo,type SavedApp} from './saved-apps';
 import {app,BrowserWindow,ipcMain,dialog,Tray,Menu,Notification,nativeImage,shell,powerMonitor,powerSaveBlocker,protocol,screen,globalShortcut,webContents} from 'electron';
-import {SpeechWorker} from './speech-worker';
+import {SpeechWorker,type SpeechEvent} from './speech-worker';
 import {VoiceWorker} from './voice-worker';
 import {ZonosSpeaker} from './zonos-speaker';
 import {OnlineDictation} from './online-dictation';
@@ -504,14 +504,27 @@ export let voiceWindow:BrowserWindow|null=null,voiceDesk:LiveVoiceDesk|null=null
 export let speechInstall:AbortController|null=null,speechProgress:number|null=null;
 // Dictation (R4): the speech worker, started on a composer's first focus or press and kept while dictation is used.
 // Its text goes only to the window that started the session.
+// The voice gives way to the microphone (Koan 2026-12-12). dictating: the dictations whose microphone is open, each
+// with its window. One that starts stops what every window is saying (hush), and while any is open the Speak replies
+// switch reads nothing aloud (speakStart). A dictation leaves the list when it finishes, is cancelled, ends by itself
+// or its window goes.
+export const dictating=new Map<string,number>();
+const dictated=(owner:number,event:SpeechEvent)=>{
+  if(event.id&&event.type!=='partial')dictating.delete(event.id);
+  const target=webContents.fromId(owner);if(target&&!target.isDestroyed())target.send('dictation',event);
+};
+function hush(id:string,owner:number){
+  dictating.set(id,owner);
+  for(const other of speakOwners){const target=webContents.fromId(other);if(target&&!target.isDestroyed())target.send('speech',{id:'',type:'hush'});}
+}
 export const speech=new SpeechWorker(key=>{
   const {model,runtime}=JSON.parse(key),child=spawn(backend.python,[path.join(root,'backend','host.py')],{windowsHide:true,stdio:'pipe',env:backend.environment()});
   child.stdin.write(JSON.stringify({operation:'speech_stream',credential_namespace:namespace,model,runtime})+'\n');return child;
-},(owner,event)=>{const target=webContents.fromId(owner);if(target&&!target.isDestroyed())target.send('dictation',event);},()=>emit());
+},dictated,()=>emit());
 // Dictation through an online engine (Koan 2026-11-15): Deepgram or ElevenLabs on the user's own key, when chosen in
 // Settings › Voice. Its text goes to the window that started it, in the local engine's own shape. listeningKeys:
 // each key as read from Credential Manager, held while the app runs.
-export const onlineDictation=new OnlineDictation((owner,event)=>{const target=webContents.fromId(owner);if(target&&!target.isDestroyed())target.send('dictation',event);});
+export const onlineDictation=new OnlineDictation(dictated);
 export const listeningKeys=new Map<OnlineEngine,string>();
 const dictationOwners=new Set<number>();
 // The voice that speaks replies (Koan 2026-11-15): one Kokoro worker, loaded on the first Listen and let go after ten
@@ -1763,8 +1776,11 @@ app.whenReady().then(async()=>{
     }
     // Dictation belongs to the window that started it; a window that closes or navigates takes its dictation along.
     if(method.startsWith('dictation')){
-      const owner=event.sender.id;
-      if(method==='dictationStart'&&!dictationOwners.has(owner)){dictationOwners.add(owner);const release=()=>{dictationOwners.delete(owner);speech.release(owner);onlineDictation.release(owner);};event.sender.once('destroyed',release);event.sender.on('did-start-navigation',()=>{speech.release(owner);onlineDictation.release(owner);});}
+      const owner=event.sender.id,id=String(args?.id);
+      if(method==='dictationStart'&&!dictationOwners.has(owner)){dictationOwners.add(owner);const release=()=>{speech.release(owner);onlineDictation.release(owner);for(const [open,other] of dictating)if(other===owner)dictating.delete(open);};event.sender.once('destroyed',()=>{dictationOwners.delete(owner);release();});event.sender.on('did-start-navigation',()=>release());}
+      // Every window stops speaking as the microphone opens, before the session is up; one that never opens holds nothing.
+      if(method==='dictationStart'){hush(id,owner);try{return await handlers[method]({...args,owner});}catch(error){dictating.delete(id);throw error;}}
+      if((method==='dictationFinish'||method==='dictationCancel')&&dictating.get(id)===owner)dictating.delete(id);
       return handlers[method]({...args,owner});
     }
     return handlers[method](args||{});

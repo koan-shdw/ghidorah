@@ -3,7 +3,9 @@
 // use, a Zonos voice is chosen, and replies are then read through Zyphra: Listen under a reply, the Voices window's
 // Play (asked once; the effects are added here), a refusal in words. Zyphra is a stand-in on this computer; the real
 // service is never called. The app is driven hidden and muted. The setup wizard's Voice step is the same card.
+// The voice gives way to the microphone (Koan 2026-12-12): a dictation in one window stops the voice in every window.
 import {_electron as electron,type Page,type Locator} from 'playwright';
+import {WebSocketServer,type WebSocket} from 'ws';
 import {execFileSync} from 'node:child_process';
 import {once} from 'node:events';
 import fs from 'node:fs/promises';
@@ -44,7 +46,11 @@ const zyphra=http.createServer((request,response)=>{
 });
 zyphra.listen(0,'127.0.0.1');await once(zyphra,'listening');
 const speech=()=>seen.filter(row=>row.url==='/api/v1/audio/speech');
-const instance=await electron.launch({executablePath:process.env.TRISMEGISTUS_EXE,args:process.env.TRISMEGISTUS_EXE?['--hidden']:[root,'--hidden'],env:{...process.env,TRISMEGISTUS_TEST_DATA:data,TRISMEGISTUS_TEST_ZYPHRA_URL:'http://127.0.0.1:'+(zyphra.address() as any).port+'/api/v1'}});
+// A stand-in for Deepgram's listening, so a dictation can be open while the voice is asked to speak.
+const ears={sockets:[] as WebSocket[],server:http.createServer(),wss:new WebSocketServer({noServer:true})};
+ears.server.on('upgrade',(request,socket,head)=>ears.wss.handleUpgrade(request,socket,head,ws=>{ears.sockets.push(ws);ws.on('error',()=>{});}));
+ears.server.listen(0,'127.0.0.1');await once(ears.server,'listening');
+const instance=await electron.launch({executablePath:process.env.TRISMEGISTUS_EXE,args:process.env.TRISMEGISTUS_EXE?['--hidden']:[root,'--hidden'],env:{...process.env,TRISMEGISTUS_TEST_DATA:data,TRISMEGISTUS_TEST_ZYPHRA_URL:'http://127.0.0.1:'+(zyphra.address() as any).port+'/api/v1',TRISMEGISTUS_TEST_DEEPGRAM_WS:'ws://127.0.0.1:'+(ears.server.address() as any).port}});
 // Nothing shows on the screen and nothing comes out of the speakers.
 await instance.evaluate(({app,BrowserWindow,webContents})=>{BrowserWindow.prototype.show=function(){};BrowserWindow.prototype.showInactive=function(){};BrowserWindow.prototype.focus=function(){};for(const contents of webContents.getAllWebContents())contents.setAudioMuted(true);app.on('web-contents-created',(_event,contents)=>contents.setAudioMuted(true));});
 const capture=async(ending:string,name:string)=>{const png=await instance.evaluate(async({BrowserWindow},ending)=>{const view=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith(ending))!;await view.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});await new Promise(r=>setTimeout(r,150));return (await view.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG().toString('base64');},ending);await fs.writeFile(path.join(data,name+'.png'),Buffer.from(png,'base64'));};
@@ -127,6 +133,30 @@ try{
  assert.equal(await voices.locator('.voices-wave.is-live').count(),1);assert.equal(speech().length,beforePlay+1,'an effect is added here, so Zyphra is not asked again');
  await capture('#voices','voices-zonos');
  await voices.getByLabel('Stop',{exact:true}).click();assert.equal(await voices.locator('.voices-wave.is-live').count(),0);
+
+ // The voice gives way to the microphone: a dictation started in the main window stops the loop playing in this one.
+ // While it is open the Speak replies switch reads nothing and the reply counts as read; Listen still reads. The
+ // switch reads again once the dictation is cancelled, has ended by itself, or never opened.
+ await call('listeningKey',{engine:'deepgram',key:KEY});   // the listening stand-in takes any key
+ await page.evaluate(()=>{(window as any).dictated=[];window.desktop.onDictation(event=>(window as any).dictated.push(event));});
+ const voice=state.voices!.list[0],switched=(id:string,auto:string)=>call('speakStart',{id,pieces:['Hello.'],voice,auto});
+ await play.click();await voices.locator('.voices-wave.is-live').waitFor({timeout:30000});
+ const first=crypto.randomUUID();assert.deepEqual(await call('dictationStart',{id:first,chatId:chat.id,language:'en'}),{device:'deepgram'});
+ await voices.locator('.voices-wave.is-live').waitFor({state:'detached'});await play.waitFor();
+ assert.deepEqual(await switched('hush-during','reply-one'),{started:false},'nothing is read aloud over a dictation');
+ assert.deepEqual(await call('speakStart',{id:'hush-asked',pieces:['Hello.'],voice}),{started:true});assert.equal((await ended('hush-asked')).at(-1)!.type,'end','Listen still reads when it is pressed');
+ await call('dictationCancel',{id:first});
+ assert.deepEqual(await switched('hush-after','reply-two'),{started:true});await ended('hush-after');
+ assert.deepEqual(await switched('hush-late','reply-one'),{started:false},'the reply that was skipped stays unread');
+ const second=crypto.randomUUID(),lines=ears.sockets.length;await call('dictationStart',{id:second,chatId:chat.id,language:'en'});
+ while(ears.sockets.length===lines)await page.waitForTimeout(50);
+ assert.deepEqual(await switched('hush-second','reply-three'),{started:false});
+ ears.sockets.at(-1)!.terminate();
+ while(!await page.evaluate(id=>((window as any).dictated as any[]).some(event=>event.id===id&&event.type==='error'),second))await page.waitForTimeout(50);
+ assert.deepEqual(await switched('hush-ended','reply-four'),{started:true},'a dictation that ended by itself holds nothing');await ended('hush-ended');
+ await call('listeningDisconnect',{engine:'deepgram'});
+ await assert.rejects(call('dictationStart',{id:crypto.randomUUID(),chatId:chat.id,language:'en'}),/Set up listening in Settings › Voice first/);
+ assert.deepEqual(await switched('hush-refused','reply-five'),{started:true},'a dictation that never opened holds nothing');await ended('hush-refused');
  const closed=voices.waitForEvent('close');await voices.getByLabel('Close window',{exact:true}).click();await closed;
 
  // The setup wizard: the same card as its Voice step, and its row in the Summary.
@@ -143,10 +173,10 @@ try{
  assert.deepEqual(errors,[]);assert.equal(await instance.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().some(w=>w.isVisible())),false);
  assert.ok(seen.every(request=>request.method==='GET'?request.url==='/api/v1/models':request.url==='/api/v1/audio/speech'),'nothing else was asked of Zyphra');
  await call('voicesZonosDisconnect');assert.equal((await call('state')).voices.engine,'');
- await fs.writeFile(path.join(data,'verified.json'),JSON.stringify({list:true,keyTriedOnModelList:true,refusedKey:true,keyNotInWindow:true,engineInUse:true,disconnect:true,zonosVoice:true,onePieceAtATime:true,firstSentenceAlone:true,rate24k:true,refusalInWords:true,listen:true,voicesWindowAsksOnce:true,wizardStep:true,narrow:true},null,2));
- console.log('PASS zonos: the Reply voice list, the Zyphra key, the Zonos voice, replies read through the stand-in, the Voices window and the wizard step');console.log(data);
+ await fs.writeFile(path.join(data,'verified.json'),JSON.stringify({list:true,keyTriedOnModelList:true,refusedKey:true,keyNotInWindow:true,engineInUse:true,disconnect:true,zonosVoice:true,onePieceAtATime:true,firstSentenceAlone:true,rate24k:true,refusalInWords:true,listen:true,voicesWindowAsksOnce:true,givesWayToDictation:true,wizardStep:true,narrow:true},null,2));
+ console.log('PASS zonos: the Reply voice list, the Zyphra key, the Zonos voice, replies read through the stand-in, the Voices window, the voice giving way to a dictation and the wizard step');console.log(data);
 }catch(error){await capture('index.html','failure').catch(()=>{});await capture('#voices','failure-voices').catch(()=>{});console.log(data);throw error;}
 finally{
- await instance.evaluate(({app})=>app.quit()).catch(()=>{});await instance.close().catch(()=>{});zyphra.close();
- for(const name of ['encryption','zyphra'])try{execFileSync(path.join(root,'runtime/python/cpython-3.12.10-windows-x86_64-none/python.exe'),['-c',"import sys;sys.path.insert(0,'backend');import windows_credentials as v;v.delete(sys.argv[1])",'Trismegistus/Test/'+path.basename(data)+'/'+name],{cwd:root,windowsHide:true,stdio:'ignore'});}catch{/* never saved */}
+ await instance.evaluate(({app})=>app.quit()).catch(()=>{});await instance.close().catch(()=>{});zyphra.close();for(const ws of ears.sockets)ws.terminate();ears.server.close();
+ for(const name of ['encryption','zyphra','deepgram'])try{execFileSync(path.join(root,'runtime/python/cpython-3.12.10-windows-x86_64-none/python.exe'),['-c',"import sys;sys.path.insert(0,'backend');import windows_credentials as v;v.delete(sys.argv[1])",'Trismegistus/Test/'+path.basename(data)+'/'+name],{cwd:root,windowsHide:true,stdio:'ignore'});}catch{/* never saved */}
 }

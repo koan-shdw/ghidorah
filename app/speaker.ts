@@ -13,7 +13,7 @@ const GAP=0.22;   // seconds of quiet between two pieces
 type Job={key:string;id:string;voice:SavedVoice;raw:Float32Array[]|null;next:number;sources:Set<AudioBufferSourceNode>;heard:boolean;done:boolean;settle:(finished:boolean)=>void};
 type Waiting={key:string;pieces:string[];voice:SavedVoice;auto:string};
 let context:AudioContext|null=null,current:Job|null=null,connected=false,problem:{key:string;text:string}|null=null;
-const waiting:Waiting[]=[],listeners=new Set<()=>void>();
+const waiting:Waiting[]=[],listeners=new Set<()=>void>(),hushed=new Set<()=>void>();
 const notify=()=>{for(const listener of listeners)listener();};
 const reason=(error:unknown)=>String(error).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,'');
 
@@ -37,6 +37,8 @@ function halt(){
  void window.desktop.invoke('speakStop',{id:job.id}).catch(()=>{});finish(job,false,false);
 }
 function receive(event:SpokenEvent){
+ // The voice gives way to the microphone (Koan 2026-12-12): a dictation started in some window stops what this one says.
+ if(event.type==='hush'){waiting.length=0;halt();for(const listener of hushed)listener();return;}
  const job=current;if(!job||event.id!==job.id)return;
  if(event.type==='audio'&&event.pcm){
   const samples=pcmSamples(event.pcm);
@@ -49,9 +51,9 @@ function receive(event:SpokenEvent){
  }else if(event.type==='end'){job.done=true;if(job.raw||!job.sources.size)finish(job,true);}
  else if(event.type==='error'){problem={key:job.key,text:event.text||'The voice stopped.'};finish(job,false);}
 }
+function connect(){if(!connected){connected=true;window.desktop.onSpeech(receive);}}
 function start(key:string,pieces:string[],voice:SavedVoice,raw:boolean,auto?:string){
- halt();
- if(!connected){connected=true;window.desktop.onSpeech(receive);}
+ halt();connect();
  problem=null;
  if(!raw){context??=new AudioContext({sampleRate:RATE});void context.resume();}
  return new Promise<Float32Array[]|boolean>(resolve=>{
@@ -75,6 +77,8 @@ export const speaker={
   return Array.isArray(parts)&&parts.length?parts[0]:null;
  },
  stop(){waiting.length=0;halt();},
+ /** Told when a dictation stops this window's speech, for sound the window plays itself (the Voices editor's loop). */
+ onHush(listener:()=>void){connect();hushed.add(listener);return()=>{hushed.delete(listener);};},
  /** What is speaking in this window now, or ''. */
  key(){return current?.key||'';},
  /** '' when this key is not speaking, 'loading' until its first sound, then 'playing'. */

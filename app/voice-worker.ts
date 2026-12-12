@@ -3,7 +3,8 @@
 import type {ChildProcessWithoutNullStreams} from 'node:child_process';
 import {createInterface} from 'node:readline';
 
-export type SpokenEvent={id:string;type:'audio'|'end'|'error';index?:number;rate?:number;pcm?:string;text?:string};
+// hush: a dictation started in some window, so every window stops what it is saying (it names no speech: id is '').
+export type SpokenEvent={id:string;type:'audio'|'end'|'error'|'hush';index?:number;rate?:number;pcm?:string;text?:string};
 export type SpeakRequest={pieces:string[];a:string;b:string;balance:number;speed:number};
 
 export class VoiceWorker {

@@ -1,6 +1,6 @@
 // voices handlers: the saved voices, the Speak replies switch and speaking (Koan 2026-11-15); main.ts spreads them
 // into handlers. Installing and the Voices window are in main.ts, which holds their state.
-import {autoSpoken,backend,emit,holdZyphraKey,speaker,store,voiceInstall,zonosSpeaker} from '../../main';
+import {autoSpoken,backend,dictating,emit,holdZyphraKey,speaker,store,voiceInstall,zonosSpeaker} from '../../main';
 import {isReplyEngine,isZonosVoice} from '../../reply-engines';
 import type {SavedApp} from '../../saved-apps';
 import {checkVoice,readVoices,speakRequest} from '../../voices';
@@ -67,8 +67,9 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
     const request=speakRequest(pieces,voice);
     if(auto!==undefined){
       if(typeof auto!=='string'||!auto||auto.length>80)throw Error('Invalid speech.');
-      if(autoSpoken.has(auto))return {started:false};
-      autoSpoken.add(auto);
+      // While a window dictates the switch reads nothing aloud: the reply counts as read, and Listen still reads it.
+      const quiet=autoSpoken.has(auto)||dictating.size>0;autoSpoken.add(auto);
+      if(quiet)return {started:false};
     }
     if(reply.engine==='zonos'){speaker.release(owner);await zonosSpeaker.speak(id,owner,{pieces:request.pieces,voice:reply.zonos.voice});}
     else{zonosSpeaker.release(owner);await speaker.speak(voiceKey(),id,owner,request);}
