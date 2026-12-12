@@ -54,9 +54,12 @@ models. Chats, keys and settings stay where they are across updates.
   sends what you said. Replies are read aloud by Kokoro on this PC, or by Zonos 3 Mini on your own Zyphra key. Every
   window shares one line of voices, so replies are read one at a time and none is dropped; the voice gives way while
   you dictate and carries on after. A mark in each chat's title bar shows who is speaking and how many are waiting.
-- **The Room.** One window for every chat's voice, opened from that mark. The chat that has the floor is large, with
-  its reply lit as it is read and its pictures under the words; the others are tiles in the order they will be read.
-  Hold the line, Skip, Read in turn, and hold Talk (or Space) to say something to any chat without opening it.
+- **The Room.** One window for every chat's voice, opened from that mark or from its button under Chats on the left
+  rail, and kept above your other windows if you pin it. The chat that has the floor is large, with its reply lit as
+  it is read and its pictures under the words; the others are tiles in the order they will be read. Pressing another
+  chat stops whoever is speaking; a reply left half heard picks up where you left it when you press its chat again,
+  and Play again reads one from the start. Hold the line, Skip, Read in turn, and hold Talk (or Space) to say
+  something to any chat without opening it.
 - **From your phone.** Over Telegram every chat has its own thread with a short name. A text typed there goes to that
   chat, the reply shows while it is written with Stop, and approvals are answered there with a code. A thread's icon
   shows its chat working, needing you or held by the limit, and a pinned Home message lists them all. Voice notes,
