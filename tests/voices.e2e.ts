@@ -113,7 +113,7 @@ try{
   await pollState(page,s=>s.turns.some(row=>row.id===next&&row.status==='completed'));
   await page.locator('[data-turn-id="'+next+'"]').getByRole('button',{name:'Stop reading',exact:true}).waitFor({timeout:60000});await page.locator('[data-turn-id="'+next+'"]').getByRole('button',{name:'Listen to this reply',exact:true}).waitFor({timeout:90000});
   assert.ok((await events(page)).includes('end'));
-  assert.deepEqual(await call('speakStart',{id:'again',pieces:['Hello.'],voice:state.voices!.list[0],auto:next}),{started:false},'a reply the switch has read is not read by another window');
+  assert.deepEqual(await call('lineJoin',{id:next,key:'turn:'+next,pieces:['Hello.'],voice:state.voices!.list[0],chatId:chat.id}),{joined:false},'a reply the switch has read is not read by another window');
  }
  // A chat in its own window has the same chat bar, so the same switch and the same Listen. The switch is one for
  // every chat: what one window sets, the other shows. A reply that finishes there is read there, not in the main

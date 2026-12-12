@@ -7,7 +7,6 @@
 // language and hold setting.
 import React,{useEffect,useRef,useState} from 'react';
 import {SidebarIcon} from './kit';
-import {speaker} from './speaker';
 
 export const HOLD_MS=500,SILENCE_MS=60000,LIMIT_MS=10*60*1000,TAIL_MS=350;
 // Koan 2026-11-14, three faults: the first words were lost, the last word was cut, and Done gave up on a long one.
@@ -73,8 +72,6 @@ export function useDictation({chatId,draft,change,input}:{chatId:string;draft:st
  function put(current:Run,text:string){const spliced=spliceDictation(current.before,current.after,text);live.current.change(spliced.value);requestAnimationFrame(()=>{const box=input.current;if(box&&document.activeElement===box)box.setSelectionRange(spliced.caret,spliced.caret);});}
  async function start(){
   if(run.current)return;
-  // The voice gives way to the microphone: what this window is saying stops at the press; main stops the other windows.
-  speaker.stop();
   const box=input.current,value=live.current.draft,focused=!!box&&document.activeElement===box,from=focused?box!.selectionStart:value.length,to=focused?box!.selectionEnd:value.length;
   const id=crypto.randomUUID(),pcm:Int16Array[]=[];let queued=0,silentSince=0,stream:MediaStream|null=null,context:AudioContext|null=null,closed=false,ready=false;
   const stop=()=>{closed=true;stream?.getTracks().forEach(track=>track.stop());void context?.close().catch(()=>{});};

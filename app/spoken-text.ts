@@ -2,11 +2,14 @@
 // are read by their text, a bare address by its site. The text is cut into short pieces so the first sound comes
 // quickly: the first sentence alone, then sentences together up to about 220 characters.
 const LIMIT=6000,PIECE=220,LONGEST=400;
+// A picture or page shown in the reply (message-previews.ts): a line of its own, never read aloud.
+const PREVIEW=/^[ \t]*::preview\{file="([^"\r\n]+)"\}[ \t]*$/gm,FENCE=/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?(?:\n[ \t]*\1[ \t]*(?=\n|$)|(?![\s\S]))/gm;
 
 /** A reply as plain sentences, one per line where the reply breaks lines. */
 export function spokenText(markdown:string){
  let text=markdown.replace(/\r\n?/g,'\n')
-  .replace(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?(?:\n[ \t]*\1[ \t]*(?=\n|$)|(?![\s\S]))/gm,'\n')   // fenced code, closed or not
+  .replace(FENCE,'\n')                                                                 // fenced code, closed or not
+  .replace(PREVIEW,'')
   .replace(/<!--[\s\S]*?-->/g,' ')
   .replace(/!\[([^\]]*)\]\([^)]*\)/g,'$1')                                             // images by their description
   .replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')                                              // links by their text
@@ -41,4 +44,11 @@ export function spokenPieces(markdown:string){
   if(last>=1&&pieces[last].length+1+sentence.length<=PIECE)pieces[last]+=' '+sentence;else pieces.push(sentence);
  }
  return pieces;
+}
+/** The pictures and pages a reply shows, in order, each with the piece of spokenPieces it comes after (the first
+ * piece when it opens the reply), so a window can light a picture while the voice is at it. */
+export function spokenPictures(markdown:string){
+ const text=markdown.replace(/\r\n?/g,'\n').replace(FENCE,found=>found.replace(/[^\n]/g,' ')),pictures:{href:string;piece:number}[]=[];
+ for(const found of text.matchAll(PREVIEW))pictures.push({href:found[1],piece:Math.max(0,spokenPieces(text.slice(0,found.index)).length-1)});
+ return pictures.slice(0,24);
 }

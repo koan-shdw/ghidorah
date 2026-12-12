@@ -141,7 +141,7 @@ export function VoicesWindow(){
  function playRow(voice:SavedVoice){
   const key='row:'+voice.id;
   if(speaker.key()===key){speaker.stop();return;}
-  halt();setError('');void speaker.say(key,SAMPLE,voice).then(()=>{const problem=speaker.problem(key);if(problem)setError(problem);});
+  halt();setError('');void speaker.say(key,SAMPLE,voice,'',voice.name+' voice').then(()=>{const problem=speaker.problem(key);if(problem)setError(problem);});
  }
  async function add(voice:SavedVoice){flush();halt();try{await call('voicesSave',{voice});setView(held=>held&&!held.list.some(row=>row.id===voice.id)?{...held,list:[...held.list,voice]}:held);setCurrentId(voice.id);setDraft(voice);}catch(problem){fail(problem);}}
  const free=(name:string)=>{const taken=new Set(rows.map(voice=>voice.name.toLowerCase()));if(!taken.has(name.toLowerCase()))return name;for(let n=2;;n++){const next=name.slice(0,36)+' '+n;if(!taken.has(next.toLowerCase()))return next;}};

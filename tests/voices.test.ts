@@ -142,30 +142,49 @@ test('a new runtime starts a fresh worker, and a worker that dies tells its wind
  await assert.rejects(third,/did not start/);
 });
 
-// Koan 2026-12-12: the voice gives way to the microphone. Main sends every window a hush when a dictation starts.
-test('a hush stops what the window is saying, drops the replies waiting to be read, and tells the Voices editor',async()=>{
- const calls:[string,any][]=[],sources:any[]=[];let hear:(event:SpokenEvent)=>void=()=>{};
+// Koan 2026-12-12: one voice for the whole app. A window puts what it wants read in main's line and reads only when
+// main gives it the floor; when the floor is taken back it stops and says where, and carries on from there later.
+test('a window reads when it is given the floor, stops when the floor is taken back, and carries on from that piece',async()=>{
+ const calls:[string,any][]=[],sources:any[]=[];let hear:(event:any)=>void=()=>{};
  class Context {currentTime=0;destination={};resume=async()=>{};
   createBuffer(_channels:number,samples:number){const data=new Float32Array(samples);return {duration:samples/24000,getChannelData:()=>data};}
   createBufferSource(){const source={buffer:null as any,onended:null as (()=>void)|null,stopped:false,connect(){},start(){},stop(){source.stopped=true;}};sources.push(source);return source;}
  }
  const held=[Object.getOwnPropertyDescriptor(globalThis,'window'),Object.getOwnPropertyDescriptor(globalThis,'AudioContext')];
- Object.defineProperty(globalThis,'window',{value:{desktop:{invoke:async(method:string,args:any)=>{calls.push([method,args]);return {started:true};},onSpeech:(handler:(event:SpokenEvent)=>void)=>{hear=handler;return()=>{};}}},configurable:true});
+ Object.defineProperty(globalThis,'window',{value:{desktop:{invoke:async(method:string,args:any)=>{calls.push([method,args]);return {joined:true};},onSpeech:(handler:(event:any)=>void)=>{hear=handler;return()=>{};}}},configurable:true});
  Object.defineProperty(globalThis,'AudioContext',{value:Context,configurable:true});
  try{
   const voice=newVoice('v1','Test'),pcm=Buffer.from(new Int16Array(2400).fill(8000).buffer).toString('base64');
+  const last=(method:string)=>calls.filter(call=>call[0]===method).at(-1)![1],count=(method:string)=>calls.filter(call=>call[0]===method).length;
   let told=0;const off=speaker.onHush(()=>told++);
-  const said=speaker.say('turn:one','Hello there.',voice);speaker.after('turn:two','A second reply.',voice,'two');
-  const id=calls[0][1].id;hear({id,type:'audio',index:0,rate:24000,pcm});
-  assert.equal(speaker.phase('turn:one'),'playing');assert.equal(sources.length,1);
-  hear({id:'',type:'hush'});
-  assert.equal(await said,false);assert.equal(speaker.key(),'');assert.ok(sources[0].stopped,'the sound already handed to the speakers stops');assert.equal(told,1);
-  hear({id,type:'audio',index:1,rate:24000,pcm});await settle();
-  assert.equal(sources.length,1,'a piece that arrives after the hush is not played');
-  assert.deepEqual(calls.map(call=>[call[0],call[1].id]),[['speakStart',id],['speakStop',id]],'the reply that waited is not read afterwards');
-  // Listen still reads when asked, and a second hush stops that too; a listener that left is not told.
-  off();const again=speaker.say('turn:three','Hello again.',voice);assert.equal(speaker.phase('turn:three'),'loading');
-  hear({id:'',type:'hush'});assert.equal(await again,false);assert.equal(speaker.key(),'');assert.equal(told,1);
+  // Listen: the reply goes to the line as asked for by hand, and nothing sounds until main says play.
+  const said=speaker.say('turn:one','Hello there. And a second piece here. A third one too. And a fourth to be sure.',voice,'chat-1');
+  const join=last('lineJoin'),pieces:string[]=join.pieces;
+  assert.deepEqual({key:join.key,chatId:join.chatId,now:join.now},{key:'turn:one',chatId:'chat-1',now:true});assert.ok(pieces.length>=2);
+  assert.equal(speaker.phase('turn:one'),'loading');assert.equal(count('speakStart'),0);
+  hear({id:join.id,type:'play',key:'turn:one',pieces,voice,from:0});
+  assert.deepEqual(last('speakStart').pieces,pieces);let sound=last('speakStart').id;
+  hear({id:sound,type:'audio',index:0,rate:24000,pcm});assert.equal(speaker.phase('turn:one'),'playing');
+  sources[0].onended!();await settle();assert.deepEqual(last('linePiece'),{id:join.id,piece:1},'main hears which piece is being read');
+  // The floor is taken back in the second piece: the sound stops, main hears where, and the reply is not over.
+  hear({id:sound,type:'audio',index:1,rate:24000,pcm});
+  hear({id:join.id,type:'yield'});
+  assert.ok(sources[1].stopped,'the sound already handed to the speakers stops');assert.equal(speaker.key(),'');
+  assert.deepEqual(last('lineAt'),{id:join.id,at:1});assert.equal(last('speakStop').id,sound);assert.equal(count('lineEnded'),0);
+  assert.equal(speaker.phase('turn:one'),'loading','it waits for the floor');
+  // A dictation's hush is for sound outside the line (the Voices editor): the editor hears of it.
+  hear({id:'',type:'hush'});assert.equal(told,1);off();
+  // The floor comes back: it reads from the piece it was stopped in, to the end.
+  hear({id:join.id,type:'play',key:'turn:one',pieces,voice,from:1});
+  assert.deepEqual(last('speakStart').pieces,pieces.slice(1));sound=last('speakStart').id;
+  for(let index=0;index<pieces.length-1;index++)hear({id:sound,type:'audio',index,rate:24000,pcm});
+  hear({id:sound,type:'end'});for(const source of sources.slice(2))source.onended!();
+  assert.equal(await said,true);assert.deepEqual(last('lineEnded'),{id:join.id,finished:true});assert.equal(speaker.phase('turn:one'),'');
+  // Speak replies: the reply joins the end of the line under its message's id. Stop takes back what was asked by hand.
+  speaker.after('turn:two','A second reply.',voice,'two','chat-1');
+  assert.deepEqual({id:last('lineJoin').id,chatId:last('lineJoin').chatId,now:last('lineJoin').now},{id:'two',chatId:'chat-1',now:undefined});
+  const waiting=speaker.say('turn:three','Hello again.',voice),asked=last('lineJoin').id;
+  speaker.stop();assert.equal(await waiting,false);assert.deepEqual(last('lineRemove'),{id:asked});assert.equal(speaker.phase('turn:three'),'');
  }finally{
   for(const [at,name] of ['window','AudioContext'].entries())if(held[at])Object.defineProperty(globalThis,name,held[at]!);else Reflect.deleteProperty(globalThis,name);
  }

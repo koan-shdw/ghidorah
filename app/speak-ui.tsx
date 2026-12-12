@@ -26,13 +26,14 @@ export function ListenButton({turn,state,call}:{turn:Turn;state:Snapshot;call:Ca
  const key='turn:'+turn.id,phase=useSpeaking(key),problem=useSyncExternalStore(speaker.subscribe,()=>speaker.problem(key)),voices=state.voices,text=replyAloud(turn,state);
  if(!voices||!text.trim())return null;
  const voice=voiceForChat(voices,chatOf(state,turn.chatId));
- return <><button aria-pressed={!!phase} aria-label={phase?'Stop reading':'Listen to this reply'} title={phase?'Stop reading':voices.ready?'Read this reply aloud · '+voice.name:'Install the voice to hear replies'} onClick={()=>{if(phase)speaker.stop();else if(!voices.ready)void call('voicesOpen').catch(()=>{});else void speaker.say(key,text,voice);}}><Icon name={phase?'stop':'speaker'}/>{phase==='loading'?'Starting…':phase?'Stop':'Listen'}</button>{problem&&<span className="speak-problem" role="alert">{problem}</span>}</>;
+ return <><button aria-pressed={!!phase} aria-label={phase?'Stop reading':'Listen to this reply'} title={phase?'Stop reading':voices.ready?'Read this reply aloud · '+voice.name:'Install the voice to hear replies'} onClick={()=>{if(phase)speaker.stop();else if(!voices.ready)void call('voicesOpen').catch(()=>{});else void speaker.say(key,text,voice,turn.chatId,'',turn.id);}}><Icon name={phase?'stop':'speaker'}/>{phase==='loading'?'Starting…':phase?'Stop':'Listen'}</button>{problem&&<span className="speak-problem" role="alert">{problem}</span>}</>;
 }
 
 /** Speak replies has two parts since the switch moved into the chat's Options menu (Koan 2026-11-19): the reader, which
  * stays mounted with the chat so replies are read while the menu is closed, and the switch, a row of that menu.
  * Once on, a reply that finishes while its chat is on screen is read aloud. One switch for every chat. A chat open in
- * its own window or a split pane is read there: `elsewhere` keeps the main view's copy quiet. */
+ * its own window or a split pane is read there: `elsewhere` keeps the main view's copy quiet. The reply joins the
+ * app's one line (voice-line.ts), so windows take turns. */
 export function SpeakRepliesReader({state,chatId,turns,elsewhere=false}:{state:Snapshot;chatId:string;turns:Turn[];elsewhere?:boolean}){
  const voices=state.voices,on=!!voices?.speakReplies&&!!voices.ready,seen=useRef<Map<string,string>|null>(null);
  useEffect(()=>{
@@ -41,7 +42,7 @@ export function SpeakRepliesReader({state,chatId,turns,elsewhere=false}:{state:S
   // Only a reply seen at work and now finished: opening a chat never reads its old replies.
   for(const turn of turns){
    if(turn.chatId!==chatId||turn.parentTurnId||turn.automatic||turn.contextSnapshot||!working(before.get(turn.id)||'')||!done(turn))continue;
-   const text=replyAloud(turn,state);if(text.trim())speaker.after('turn:'+turn.id,text,voiceForChat(voices,chatOf(state,chatId)),turn.id);
+   const text=replyAloud(turn,state);if(text.trim())speaker.after('turn:'+turn.id,text,voiceForChat(voices,chatOf(state,chatId)),turn.id,chatId);
   }
  },[turns,on]);
  return null;
@@ -63,7 +64,7 @@ export function AppVoice({app,state,call}:{app:SavedApp;state:Snapshot;call:Call
  const own=voices.list.some(voice=>voice.id===app.voice)?app.voice!:'',standard=voices.list.find(voice=>voice.id===voices.defaultId)||voices.list[0],voice=voices.list.find(row=>row.id===own)||standard;
  return <div className="app-voice"><span>Voice</span>
   <ChoiceMenu label="This app's voice" value={own} options={{'':'Default · '+standard.name,...Object.fromEntries(voices.list.map(row=>[row.id,row.name]))}} onChange={id=>void call('savedAppSave',{id:app.id,voice:id}).catch(()=>{})}/>
-  <Button variant="outline" iconOnly icon={phase?'stop':'play'} aria-pressed={!!phase} aria-label={phase?'Stop':'Play this app\'s voice'} title={voices.ready?(phase?'Stop':'Play this app\'s voice'):'Install the voice to hear it'} onClick={()=>{if(phase)speaker.stop();else if(!voices.ready)void call('voicesOpen').catch(()=>{});else void speaker.say(key,SAMPLE,voice);}}/>
+  <Button variant="outline" iconOnly icon={phase?'stop':'play'} aria-pressed={!!phase} aria-label={phase?'Stop':'Play this app\'s voice'} title={voices.ready?(phase?'Stop':'Play this app\'s voice'):'Install the voice to hear it'} onClick={()=>{if(phase)speaker.stop();else if(!voices.ready)void call('voicesOpen').catch(()=>{});else void speaker.say(key,SAMPLE,voice,'',app.name+' voice');}}/>
   <Button variant="outline" title="Make and change voices" onClick={()=>void call('voicesOpen').catch(()=>{})}>Voices…</Button>
  </div>;
 }

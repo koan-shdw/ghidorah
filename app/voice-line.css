@@ -1,0 +1,37 @@
+/* The app's one line of voices (Koan 2026-12-12): the mark in a chat's title bar and the list under it. The Room's own
+   window is room.css. */
+.line-mark{position:relative;display:inline-flex;flex:none;-webkit-app-region:no-drag}
+.line-pill{display:inline-flex;align-items:center;gap:var(--space-3);height:var(--h-sm);padding:0 var(--space-5) 0 var(--space-4);border:1px solid var(--line);border-radius:var(--r-pill);background:var(--surface);color:var(--text);font-size:var(--fs-ui);white-space:nowrap}
+.line-pill:hover{background:var(--raised)}
+.line-mark.is-quiet>.line-pill{border-color:var(--danger)}
+.line-wave{display:inline-flex;align-items:center;gap:var(--space-1);height:var(--space-6);color:var(--muted)}
+.line-wave i{width:2px;height:100%;border-radius:var(--r-sm);background:currentColor;animation:line-wave 1s ease-in-out infinite}
+.line-wave i:nth-child(2){animation-delay:-.78s}
+.line-wave i:nth-child(3){animation-delay:-.35s}
+.line-wave i:nth-child(4){animation-delay:-.6s}
+.line-wave i:nth-child(5){animation-delay:-.15s}
+.line-wave.is-still i{animation-play-state:paused}
+.line-mark.is-speaking .line-wave{color:var(--green)}
+.line-mark.is-quiet .line-wave{color:var(--danger)}
+@keyframes line-wave{0%,100%{transform:scaleY(.25)}50%{transform:scaleY(1)}}
+/* In a pane's own bar the mark sits at the right, before the Workspace switch. */
+.chat-window-actions>.line-mark{margin-left:auto}
+.chat-window-actions>.line-mark+.workspace-switch{margin-left:var(--space-2)}
+.line-tiles{display:flex}
+.line-tile{display:block;flex:none;width:var(--line-tile);height:var(--line-tile)}
+.line-tiles>.line-tile+.line-tile{margin-left:calc(var(--space-2)*-1)}
+/* The list hangs from the mark, laid over the window (the title bar clips its own children); its top edge is clear
+   so the pointer can cross from the mark onto it. */
+.line-pop{position:fixed;z-index:var(--z-popover);display:none;width:300px;padding-top:var(--space-3);-webkit-app-region:no-drag}
+.line-mark:hover>.line-pop,.line-mark:focus-within>.line-pop{display:block}
+.line-pop-panel{padding:var(--space-3);border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-popover);font-size:var(--fs-ui);white-space:normal}
+.line-pop-panel h3{margin:var(--space-3) var(--space-4) var(--space-2);color:var(--muted);font-size:var(--fs-meta);font-weight:var(--fw-strong);letter-spacing:.8px;text-transform:uppercase}
+.line-item{display:flex;align-items:center;gap:var(--space-4);padding:var(--space-3) var(--space-4)}
+.line-item-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.line-order{display:inline-grid;place-items:center;min-width:18px;height:18px;flex:none;border-radius:var(--r-pill);background:var(--unread);color:var(--on-overlay);font-size:var(--fs-meta);font-weight:700;font-variant-numeric:tabular-nums}
+.line-pop-actions{display:flex;gap:var(--space-3);margin-top:var(--space-3);padding:var(--space-3) var(--space-2) var(--space-1);border-top:1px solid var(--line)}
+.line-pop-actions>button{display:inline-flex;align-items:center;gap:var(--space-3);height:var(--h);padding:0 var(--space-5);border:1px solid var(--line);border-radius:var(--r);color:var(--text);font-size:var(--fs-ui)}
+.line-pop-actions>button:hover:not(:disabled){background:var(--raised)}
+.line-pop-actions>button:disabled{opacity:.4}
+.line-pop-actions .sidebar-icon{width:var(--icon-sm);height:var(--icon-sm);flex:0 0 var(--icon-sm)}
+@media(prefers-reduced-motion:reduce){.line-wave i{animation:none}}

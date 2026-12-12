@@ -29,6 +29,7 @@ import {appSummarySources,summaryRevision,summaryBatches,validateSummary,applyTo
 import {changeAppGroup,saveApp,removeApp,appTool,appFolderName,appTodo,listAppsTool,appTodoTool,appLinkTool,appUpdateTodoTool,appUpdateTool,directAppTools,updateAppTodo,linkAppChat,appChatContext,type AppTodo,type SavedApp} from './saved-apps';
 import {app,BrowserWindow,ipcMain,dialog,Tray,Menu,Notification,nativeImage,shell,powerMonitor,powerSaveBlocker,protocol,screen,globalShortcut,webContents} from 'electron';
 import {SpeechWorker,type SpeechEvent} from './speech-worker';
+import {VoiceLine} from './voice-line';
 import {VoiceWorker} from './voice-worker';
 import {ZonosSpeaker} from './zonos-speaker';
 import {OnlineDictation} from './online-dictation';
@@ -136,7 +137,8 @@ import {connectionsHandlers} from './main/handlers/connections';
 import {pluginsHandlers} from './main/handlers/plugins';
 import {settingsHandlers} from './main/handlers/settings';
 import {voicesHandlers} from './main/handlers/voices';
-import {voicesRow,voicesView,zyphraEndpoint,zyphraKey} from './main/voices';
+import {roomView,voicesRow,voicesView,zyphraEndpoint,zyphraKey} from './main/voices';
+import {SPEED,type SavedVoice} from './voices';
 import {sharingHandlers} from './main/handlers/sharing';
 import {windowsHandlers} from './main/handlers/windows';
 import {workspaceHandlers} from './main/handlers/workspace';
@@ -505,16 +507,17 @@ export let speechInstall:AbortController|null=null,speechProgress:number|null=nu
 // Dictation (R4): the speech worker, started on a composer's first focus or press and kept while dictation is used.
 // Its text goes only to the window that started the session.
 // The voice gives way to the microphone (Koan 2026-12-12). dictating: the dictations whose microphone is open, each
-// with its window. One that starts stops what every window is saying (hush), and while any is open the Speak replies
-// switch reads nothing aloud (speakStart). A dictation leaves the list when it finishes, is cancelled, ends by itself
-// or its window goes.
-export const dictating=new Map<string,number>();
+// with its window. One that starts takes the floor from the app's one voice line (line.hush) and stops what plays
+// outside the line (the hush event); the line carries on when the last one closes. A dictation leaves the list when
+// it finishes, is cancelled, ends by itself or its window goes.
+const dictating=new Map<string,number>();
+function dictationOver(ids:string[]){for(const id of ids)dictating.delete(id);if(!dictating.size)line.hush(false);}
 const dictated=(owner:number,event:SpeechEvent)=>{
-  if(event.id&&event.type!=='partial')dictating.delete(event.id);
+  if(event.id&&event.type!=='partial')dictationOver([event.id]);
   const target=webContents.fromId(owner);if(target&&!target.isDestroyed())target.send('dictation',event);
 };
 function hush(id:string,owner:number){
-  dictating.set(id,owner);
+  dictating.set(id,owner);line.hush(true);
   for(const other of speakOwners){const target=webContents.fromId(other);if(target&&!target.isDestroyed())target.send('speech',{id:'',type:'hush'});}
 }
 export const speech=new SpeechWorker(key=>{
@@ -543,7 +546,37 @@ export const heldZyphraKey=()=>zyphraHeld,holdZyphraKey=(key:string)=>{zyphraHel
 export const zonosSpeaker=new ZonosSpeaker(()=>zyphraKey(),(owner,event)=>{const target=webContents.fromId(owner);if(target&&!target.isDestroyed())target.send('speech',event);},()=>zyphraEndpoint());
 export const autoSpoken=new Set<string>();
 const speakOwners=new Set<number>();
-export const voicesMethods=new Set(['voicesState','voicesSave','voicesRemove','voicesDefault','voicesInstall','voicesInstallCancel','speakStart','speakStop','window']);
+// One voice for the whole app (Koan 2026-12-12): voice-line.ts keeps the line and this wires it to the windows. The
+// window that asked plays its own entry when it is given the floor. lineWatchers: the windows that show the line (the
+// mark in a title bar, the Room); each is told when it changes.
+const lineWatchers=new Set<number>();
+const toWindow=(owner:number,channel:string,payload:unknown)=>{const target=webContents.fromId(owner);if(target&&!target.isDestroyed())target.send(channel,payload);};
+export const line:VoiceLine=new VoiceLine({
+  // The line's reading speed is added to the voice's own, within what a voice may have.
+  play:(owner,entry)=>toWindow(owner,'speech',{id:entry.id,type:'play',key:entry.key,pieces:entry.pieces,voice:line.rate===1?entry.voice:{...entry.voice as SavedVoice,speed:Math.min(SPEED.max,Math.round((entry.voice as SavedVoice).speed*line.rate*20)/20)},from:entry.from}),
+  yield:(owner,id)=>toWindow(owner,'speech',{id,type:'yield'}),
+  drop:(owner,id)=>toWindow(owner,'speech',{id,type:'drop'}),
+  changed:()=>{const view=line.view();for(const id of lineWatchers)toWindow(id,'voice-line',view);},
+},owner=>{const target=webContents.fromId(owner);return !!target&&!target.isDestroyed();});
+export function watchLine(owner:number){
+  if(!lineWatchers.has(owner)){lineWatchers.add(owner);webContents.fromId(owner)?.once('destroyed',()=>lineWatchers.delete(owner));}
+  return line.view();
+}
+export const voicesMethods=new Set(['voicesState','voicesSave','voicesRemove','voicesDefault','voicesInstall','voicesInstallCancel','speakStart','speakStop','lineJoin','lineEnded','lineAt','linePiece','lineRemove','window']);
+// The Room (Koan 2026-12-12; his pick: version 6 of its mockup): one window for every chat's voice, opened from the
+// mark in a title bar. It may watch and steer the line, dictate to a chat, send what was said and bring a chat's own
+// window forward; nothing else. roomSent: what it was last told about the chats.
+export let roomWindow:BrowserWindow|null=null;
+let roomSent='';
+export const roomMethods=new Set(['roomState','roomSend','roomOpenChat','roomPicture','lineState','lineJoin','lineEnded','lineAt','linePiece','lineRemove','lineHold','lineSkip','linePlay','lineTurns','lineRate','speakStart','speakStop','dictationStart','dictationAudio','dictationFinish','dictationCancel','dictationWarm','window']);
+export function openRoom(parent:BrowserWindow=win){
+  if(roomWindow&&!roomWindow.isDestroyed()){if(roomWindow.isMinimized())roomWindow.restore();roomWindow.show();roomWindow.focus();return;}
+  const owner=parent.isDestroyed()?win:parent,bounds=owner.getBounds(),area=screen.getDisplayMatching(bounds).workArea;
+  roomSent='';
+  const view=roomWindow=new BrowserWindow({...visibleWindowBounds({x:bounds.x+Math.round((bounds.width-960)/2),y:bounds.y+90,width:960,height:600},area),minWidth:760,minHeight:520,show:false,frame:false,title:'Room',icon:nativeImage.createFromPath(path.join(app.getAppPath(),'assets/icon.png')),backgroundColor:'#141413',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
+  view.webContents.setWindowOpenHandler(()=>({action:'deny'}));view.webContents.on('will-navigate',event=>event.preventDefault());
+  view.on('closed',()=>{if(roomWindow===view)roomWindow=null;});view.once('ready-to-show',()=>view.show());void view.loadFile(path.join(__dirname,'index.html'),{hash:'room'});
+}
 // The Voices window (his pick: version 2 of the voice menu): one at a time, beside the window it was opened from.
 export function openVoices(parent:BrowserWindow=win){
   if(voicesWindow&&!voicesWindow.isDestroyed()){if(voicesWindow.isMinimized())voicesWindow.restore();voicesWindow.show();voicesWindow.focus();return;}
@@ -837,7 +870,7 @@ export function emit(){
   const resets=[...health.rows().filter(row=>row.blocked&&row.reason==='limit'&&row.resetAt!==null&&row.resetAt>Date.now()).map(row=>row.resetAt!),...store.where<Turn>('turn','status','queued').filter(turn=>turn.resume&&turn.resume.at>Date.now()).map(turn=>turn.resume!.at),...carryTimes()];
   const next=resets.length?Math.min(...resets):null;
   if(next!==scheduledReset){clearTimeout(resetTimer);scheduledReset=next;if(next!==null){resetTimer=setTimeout(()=>{scheduledReset=null;emit();},Math.min(next-Date.now()+10,2147483647));resetTimer.unref();}}
-  if(updateTimer)return;updateTimer=setTimeout(()=>{updateTimer=null;if(!quitting)workNotifications?.scan(alwaysOn().desktopNotifications,notificationChatVisible,showWorkNotice,()=>{if(alwaysOn().questionSound&&!namespace.startsWith('Trismegistus/Test/'))shell.beep();});let shared:ReturnType<typeof snapshot>|undefined;const light=()=>shared??=snapshot({tools:false});for(const w of BrowserWindow.getAllWindows())if(!w.isDestroyed()&&!closingWindows.has(w)){if(w===voicesWindow){const voices=voicesView(),text=JSON.stringify(voices);if(text!==voicesSent){voicesSent=text;sendState(w,{voices});}continue;}const job=[...jobWindows].find(([,window])=>window===w)?.[0];const chat=[...chatWindows].find(([,window])=>window===w)?.[0];const workspace=[...workspaceWindows.values()].find(entry=>entry.window===w);if(w===win)sendMainState(w,light());else if(workspace||job||chat)sendState(w,workspace?workspaceWindowState(workspace,light()):job?.startsWith('agent:')?agentSnapshot(job.slice(6),light()):job?jobSnapshot(job,light()):chatSnapshot(chat!,light()));}},32);
+  if(updateTimer)return;updateTimer=setTimeout(()=>{updateTimer=null;if(!quitting)workNotifications?.scan(alwaysOn().desktopNotifications,notificationChatVisible,showWorkNotice,()=>{if(alwaysOn().questionSound&&!namespace.startsWith('Trismegistus/Test/'))shell.beep();});let shared:ReturnType<typeof snapshot>|undefined;const light=()=>shared??=snapshot({tools:false});for(const w of BrowserWindow.getAllWindows())if(!w.isDestroyed()&&!closingWindows.has(w)){if(w===voicesWindow){const voices=voicesView(),text=JSON.stringify(voices);if(text!==voicesSent){voicesSent=text;sendState(w,{voices});}continue;}if(w===roomWindow){const room=roomView(light()),text=JSON.stringify(room);if(text!==roomSent){roomSent=text;sendState(w,{room});}continue;}const job=[...jobWindows].find(([,window])=>window===w)?.[0];const chat=[...chatWindows].find(([,window])=>window===w)?.[0];const workspace=[...workspaceWindows.values()].find(entry=>entry.window===w);if(w===win)sendMainState(w,light());else if(workspace||job||chat)sendState(w,workspace?workspaceWindowState(workspace,light()):job?.startsWith('agent:')?agentSnapshot(job.slice(6),light()):job?jobSnapshot(job,light()):chatSnapshot(chat!,light()));}},32);
 }
 // Outputs saved whole by earlier versions move to their own table a few rows at a time, after the window is up
 // (store.splitResults, OUTPUTS 2026-11-09): 15 rows take about 25 ms, so typing never waits; the whole pass over a
@@ -1535,6 +1568,7 @@ export const handlers:Record<string,(args:any)=>any>={
     }finally{clearInterval(timer);voiceInstall=null;installing=false;voiceProgress=null;emit();}
   },
   voicesOpen(){openVoices();},
+  roomOpen(){openRoom();},
   // Dictation on an NVIDIA graphics card: NVIDIA's CUDA 12 libraries (1.3 GB) join the speech runtime, on this click.
   // The worker tries the card on its next start and falls back to the processor if the card does not answer.
   async speechGpuInstall(){
@@ -1656,6 +1690,7 @@ app.whenReady().then(async()=>{
   browserPreviews=new BrowserPreviews(store,data,defaultFolder,url=>shell.openExternal(url));
   inlinePreviews=new InlinePreviews(store,data);protocol.handle('tris-inline',request=>inlinePreviews.response(request));
   for(const c of store.all<Chat>('chat'))store.update<Chat>('chat',c.id,{runtimeId:null});
+  line.inTurn((voicesRow() as {readInTurn?:unknown}).readInTurn!==false);
   backend=new Backend(root,data,namespace,()=>{
     if(['failed','stopped'].includes(backend.status)){void background?.lost('The backend stopped. Inspect effects before retrying.');void syncWake();}
     if(backend.status==='failed'){
@@ -1689,13 +1724,31 @@ app.whenReady().then(async()=>{
     if(voiceWindow&&event.sender===voiceWindow.webContents){if(event.senderFrame!==event.sender.mainFrame||event.senderFrame?.url!==pathToFileURL(path.join(__dirname,'index.html')).href+'#voice')throw Error('Request refused');return voiceRequest(method,args||{});}
     // Speech belongs to the window that asked for it; a window that closes or navigates takes its speech along.
     const speakFor=(owner:Electron.WebContents)=>{
-      if(!speakOwners.has(owner.id)){speakOwners.add(owner.id);const id=owner.id;owner.once('destroyed',()=>{speakOwners.delete(id);speaker.release(id);zonosSpeaker.release(id);});owner.on('did-start-navigation',()=>{speaker.release(id);zonosSpeaker.release(id);});}
+      if(!speakOwners.has(owner.id)){speakOwners.add(owner.id);const id=owner.id;owner.once('destroyed',()=>{speakOwners.delete(id);speaker.release(id);zonosSpeaker.release(id);line.release(id);});owner.on('did-start-navigation',()=>{speaker.release(id);zonosSpeaker.release(id);line.release(id);});}
       return handlers[method]({...args,owner:owner.id});
     };
+    const spoken=method==='speakStart'||method==='speakStop'||method.startsWith('line');
+    // Dictation belongs to the window that started it; a window that closes or navigates takes its dictation along.
+    const dictate=async()=>{
+      const owner=event.sender.id,id=String(args?.id);
+      if(method==='dictationStart'&&!dictationOwners.has(owner)){dictationOwners.add(owner);const release=()=>{speech.release(owner);onlineDictation.release(owner);dictationOver([...dictating].filter(([,other])=>other===owner).map(([open])=>open));};event.sender.once('destroyed',()=>{dictationOwners.delete(owner);release();});event.sender.on('did-start-navigation',()=>release());}
+      // Every window stops speaking as the microphone opens, before the session is up; one that never opens holds nothing.
+      if(method==='dictationStart'){hush(id,owner);try{return await handlers[method]({...args,owner});}catch(error){dictationOver([id]);throw error;}}
+      if((method==='dictationFinish'||method==='dictationCancel')&&dictating.get(id)===owner)dictationOver([id]);
+      return handlers[method]({...args,owner});
+    };
+    // The Room asks only for what the Room does. It talks to any chat, so the rule that a chat open in its own
+    // window is written there does not hold it back.
+    if(roomWindow&&event.sender===roomWindow.webContents){
+      if(event.senderFrame!==event.sender.mainFrame||event.senderFrame?.url!==pathToFileURL(path.join(__dirname,'index.html')).href+'#room'||!roomMethods.has(method))throw Error('Request refused');
+      if(method==='window'){if(args?.action==='close')roomWindow.close();else if(args?.action==='minimize')roomWindow.minimize();return;}
+      if((folderChanging||checkpointChanging)&&(method==='roomSend'||method==='dictationStart'))throw Error(folderChanging?'Wait for the working folder change to finish.':'Wait for file restoration to finish.');
+      return spoken?speakFor(event.sender):method.startsWith('dictation')?dictate():handlers[method](args||{});
+    }
     if(voicesWindow&&event.sender===voicesWindow.webContents){
       if(event.senderFrame!==event.sender.mainFrame||event.senderFrame?.url!==pathToFileURL(path.join(__dirname,'index.html')).href+'#voices'||!voicesMethods.has(method))throw Error('Request refused');
       if(method==='window'){if(args?.action==='close')voicesWindow.close();else if(args?.action==='minimize')voicesWindow.minimize();else if(args?.action==='maximize')voicesWindow.isMaximized()?voicesWindow.unmaximize():voicesWindow.maximize();return;}
-      return method==='speakStart'||method==='speakStop'?speakFor(event.sender):handlers[method](args||{});
+      return spoken?speakFor(event.sender):handlers[method](args||{});
     }
 
     const job=[...jobWindows].find(([,window])=>window.webContents===event.sender)?.[0],chatView=[...chatWindows].find(([,window])=>window.webContents===event.sender)?.[0],workspace=[...workspaceWindows.values()].find(entry=>entry.window.webContents===event.sender),expected=pathToFileURL(path.join(__dirname,'index.html')).href+(workspace?'#workspace='+workspace.info.view:job?'#'+modelWindowHash(job):chatView?'#chat='+chatView:'');
@@ -1709,8 +1762,10 @@ app.whenReady().then(async()=>{
       if(owned&&args?.chatId!==owned&&args?.chatId!==chatId)throw Error("Voice belongs to this window's chat.");openVoice(chatId,BrowserWindow.fromWebContents(event.sender)||win);return;
     }
     // Every window that shows replies may have them read aloud, flip Speak replies and open the Voices window.
-    if(method==='speakStart'||method==='speakStop')return speakFor(event.sender);
+    // The line of voices is the app's: any window may put a reply in it, watch it, hold it or skip in it.
+    if(spoken)return speakFor(event.sender);
     if(method==='voicesOpen'){openVoices(BrowserWindow.fromWebContents(event.sender)||win);return;}
+    if(method==='roomOpen'){openRoom(BrowserWindow.fromWebContents(event.sender)||win);return;}
     if(method==='voicesSpeakReplies')return handlers.voicesSpeakReplies(args||{});
     if(job?.startsWith('agent:'))return agentWindowRequest(job.slice(6),method,args||{});
     if(!job&&method==='workspaceDraft'){if(typeof args?.dirty!=='boolean')throw Error('Invalid editor state.');if(args.dirty)workspaceDrafts.add(event.sender.id);else workspaceDrafts.delete(event.sender.id);return;}
@@ -1774,15 +1829,7 @@ app.whenReady().then(async()=>{
       else if(method==='chooseTurnModel'){if(store.get<Turn>('turn',args?.id).chatId!==job)throw Error('This message belongs to another job.');}
       else throw Error('This action is unavailable in a side window.');
     }
-    // Dictation belongs to the window that started it; a window that closes or navigates takes its dictation along.
-    if(method.startsWith('dictation')){
-      const owner=event.sender.id,id=String(args?.id);
-      if(method==='dictationStart'&&!dictationOwners.has(owner)){dictationOwners.add(owner);const release=()=>{speech.release(owner);onlineDictation.release(owner);for(const [open,other] of dictating)if(other===owner)dictating.delete(open);};event.sender.once('destroyed',()=>{dictationOwners.delete(owner);release();});event.sender.on('did-start-navigation',()=>release());}
-      // Every window stops speaking as the microphone opens, before the session is up; one that never opens holds nothing.
-      if(method==='dictationStart'){hush(id,owner);try{return await handlers[method]({...args,owner});}catch(error){dictating.delete(id);throw error;}}
-      if((method==='dictationFinish'||method==='dictationCancel')&&dictating.get(id)===owner)dictating.delete(id);
-      return handlers[method]({...args,owner});
-    }
+    if(method.startsWith('dictation'))return dictate();
     return handlers[method](args||{});
   };
   ipcMain.handle('app',(event,method,args)=>timing.on?timing.timeAsync('ipc:'+method,()=>appRequest(event,method,args)):appRequest(event,method,args));
