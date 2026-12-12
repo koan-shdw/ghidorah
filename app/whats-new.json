@@ -268,5 +268,8 @@
   ]},
   {"version":"0.1.53","date":"2026-12-09","notes":[
     "Gemini: a usage limit now lifts by itself when Google allows it again, and messages it stopped are sent then"
+  ]},
+  {"version":"0.1.54","date":"2026-12-12","notes":[
+    "Voice: the reply voice now stops in every window when you start to dictate, and stays quiet until you finish"
   ]}
 ]
