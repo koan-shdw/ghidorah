@@ -21,7 +21,7 @@ export function voicesView():VoicesView{
 /** What the Room is told about the chats (room.ts): the most recently used, each with its state and its voice. */
 export function roomView(state:{chats:Chat[];turns:Turn[]}):RoomView{
  const voices=voicesView();
- return {chats:roomChats(state.chats,state.turns,store.all<SavedApp>('saved-app'),chat=>voiceForChat(voices,chat).name),engine:voices.engine,listening:!!listeningView().engine};
+ return {chats:roomChats(state.chats,state.turns,store.all<SavedApp>('saved-app'),chat=>voiceForChat(voices,chat).name),engine:voices.engine,listening:!!listeningView().engine,onTop:(voicesRow() as {roomOnTop?:unknown}).roomOnTop===true};
 }
 // A test copy may point Zyphra at a stand-in on this computer; nothing else replaces the real service.
 export function zyphraEndpoint(){return voiceTestEndpoint('TRISMEGISTUS_TEST_ZYPHRA_URL')||ZYPHRA_URL;}

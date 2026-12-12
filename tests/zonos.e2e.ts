@@ -21,7 +21,10 @@ import {pollState} from './fixtures/poll-state';
 
 const root=process.cwd(),data=await fs.mkdtemp(path.join(root,'work/zonos-')),folder=await fs.mkdtemp(path.join(os.tmpdir(),'tris-zonos-'));
 const store=new Store(path.join(data,'chat.sqlite')),project=store.project(folder),chat=store.chat(project.id),turn=store.accept(crypto.randomUUID(),chat.id,'How did it go?');
-store.update<Turn>('turn',turn.id,{text:'Done. The update is out.\n\nTwo things are still open.',status:'completed'});store.db.close();
+store.update<Turn>('turn',turn.id,{text:'Done. The update is out.\n\nTwo things are still open.',status:'completed'});
+// A second chat, so the Room has another to turn to.
+const other=store.chat(project.id),otherTurn=store.accept(crypto.randomUUID(),other.id,'What is next?');
+store.update<Turn>('turn',otherTurn.id,{text:'Nothing yet.',status:'completed'});store.db.close();
 // A picture in the chat's working folder, for a reply that shows one (the Room).
 await fs.copyFile(path.join(root,'assets/icon.png'),path.join(folder,'shot.png'));
 const KEY='synthetic-zyphra-regression-credential';
@@ -178,23 +181,35 @@ try{
  await until(now=>!now.speaking,'the sample read to its end by the Voices window');await pill.waitFor({state:'detached'});
  assert.deepEqual((await lineNow()).heard,['line-a'],'a voice sample is not kept as heard');
 
- // The Room: one window for every chat's voice, opened from the mark. It asks only for what the Room does.
- const roomOpened=instance.waitForEvent('window');await call('roomOpen');const room=await roomOpened;await room.waitForLoadState('domcontentloaded');assert.match(room.url(),/#room$/);room.setDefaultTimeout(15000);await room.addStyleTag({content:NO_TRANSITIONS});errorsIn(room,'room');
+ // The Room: one window for every chat's voice. Its button sits on the rail under Chats (Koan 2026-12-12) and opens
+ // it with nothing playing; the mark opens it too. It asks only for what the Room does.
+ assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('.app-rail button')].slice(0,3).map(button=>button.getAttribute('aria-label'))),['Sidebar','Chats','The Room']);
+ const roomOpened=instance.waitForEvent('window');await page.evaluate(()=>{(document.querySelector('.app-rail button[aria-label="The Room"]') as HTMLElement).click();});const room=await roomOpened;await room.waitForLoadState('domcontentloaded');assert.match(room.url(),/#room$/);room.setDefaultTimeout(15000);await room.addStyleTag({content:NO_TRANSITIONS});errorsIn(room,'room');
+ // The Room may use the microphone, as a chat's window may (Koan 2026-12-12: the Room was refused it); the Voices
+ // window, which never listens, may not.
+ const microphone=(view:Page)=>view.evaluate(()=>navigator.permissions.query({name:'microphone' as PermissionName}).then(status=>status.state));
+ assert.deepEqual([await microphone(page),await microphone(room),await microphone(voices)],['granted','granted','denied']);
  const tap=(selector:string)=>room.evaluate(selector=>{(document.querySelector(selector) as HTMLElement).click();},selector);
- const card=room.locator('.room-card');await card.first().waitFor();assert.equal(await card.count(),1);assert.equal(await card.locator('b').innerText(),named);
- assert.equal(await card.locator('small').innerText(),'Heard');assert.equal((await room.locator('.room-card-pics').innerText()).trim(),'1','the tile says how many pictures the reply holds');
+ const mine='.room-card[data-chat-id="'+chat.id+'"]',theirs='.room-card[data-chat-id="'+other.id+'"]',otherNamed=(await pollState(page,()=>true)).chats.find(row=>row.id===other.id)!.title;
+ const card=room.locator(mine);await card.waitFor();assert.equal(await room.locator('.room-card').count(),2);assert.equal(await card.locator('b').innerText(),named);assert.equal(await room.locator(theirs).locator('b').innerText(),otherNamed);
+ assert.equal(await card.locator('small').innerText(),'Heard');assert.equal(await room.locator(theirs).locator('small').innerText(),'Quiet');assert.equal((await card.locator('.room-card-pics').innerText()).trim(),'1','the tile says how many pictures the reply holds');
+ // Always on top: a pin in the title bar; the window obeys it.
+ const onTop=()=>instance.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('#room'))!.isAlwaysOnTop());
+ assert.equal(await onTop(),false);await tap('.room-pin');await room.locator('.room-pin[aria-pressed=true]').waitFor();assert.equal(await onTop(),true);
+ await tap('.room-pin');await room.locator('.room-pin[aria-pressed=false]').waitFor();assert.equal(await onTop(),false);
  const bar=await room.evaluate(()=>({width:innerWidth,parts:[...document.querySelectorAll('.room-window>.titlebar>*,.room-window>.titlebar>.window-actions>*')].map(part=>{const box=part.getBoundingClientRect();return [part.className||part.getAttribute('aria-label'),Math.round(box.left),Math.round(box.right)];})}));
  assert.ok(bar.parts.every(part=>(part[2] as number)<=bar.width),'the title bar keeps its switch and buttons inside the window: '+JSON.stringify(bar));
  const reach=(name:string)=>bar.parts.find(part=>String(part[0]).includes(name))!;
  assert.ok((reach('kit-switch')[2] as number)<=(reach('Minimize')[1] as number)&&(reach('kit-switch')[2] as number)-(reach('kit-switch')[1] as number)>80,'the Read in turn switch shows whole, beside the window buttons: '+JSON.stringify(bar));
  await assert.rejects(room.evaluate(()=>window.desktop.invoke('state')),/Request refused/,'the Room may ask only for its own actions');
  await assert.rejects(room.evaluate(()=>window.desktop.invoke('voicesSave',{})),/Request refused/);
- // Pressing a heard chat reads its reply again, from the start, in the window it came from. The Room shows its words
- // lit piece by piece, and its picture under them.
- await tap('.room-card');await until(now=>now.speaking==='line-a','the heard reply read again');
+ // Pressing a chat whose reply has been heard picks it and reads nothing. Play again reads that reply from its start,
+ // in the window it came from. The Room shows its words lit piece by piece, and its picture under them.
+ await tap(mine);await room.locator(mine+'.is-picked').waitFor();await page.waitForTimeout(400);assert.equal((await lineNow()).speaking,'','a heard reply is not read again by a press');
+ await tap('.room-again');await until(now=>now.speaking==='line-a','the heard reply read again by Play again');
  await room.locator('.room-stage.is-speaking').waitFor();assert.equal(await room.locator('.room-who h2').innerText(),named);
  assert.match(await room.locator('.room-read span.on').innerText(),/^Slow one\./);assert.equal(await room.locator('.room-read span.on .room-mark').count(),1,'a mark sits in the words where the picture is spoken of');
- assert.equal(await room.locator('.room-card small').innerText(),'Speaking');assert.match(await room.locator('.room-summary').innerText(),/speaking/);
+ assert.equal(await card.locator('small').innerText(),'Speaking');assert.match(await room.locator('.room-summary').innerText(),/speaking/);
  const shot=room.locator('.room-pics .room-pic img');await shot.waitFor();assert.match((await shot.getAttribute('src'))!,/^tris-inline:\/\/[^/]+\/shot\.png$/);
  await room.waitForFunction(()=>(document.querySelector('.room-pics .room-pic img') as HTMLImageElement).naturalWidth>0);
  assert.equal(await room.locator('.room-pic.is-lit').count(),1,'the picture the voice has reached is lit');
@@ -207,12 +222,27 @@ try{
  assert.equal((await holdButton.boundingBox())!.width,holdWidth,'Hold the line and Carry on are one width');assert.equal((await lineNow()).held,true);
  await tap('.room-button.is-fixed');await room.locator('.room-stage.is-speaking').waitFor();
  await tap('.room-tools .room-button:not(.is-fixed)');await until(now=>!now.speaking,'the reply skipped from the Room');assert.equal(await room.locator('.room-read.is-idle').count(),1);
+ // Switching chats (Koan 2026-12-12). Pressing another chat stops whoever is speaking, who is set aside half heard and
+ // does not start again by itself. Pressing its chat again picks up in the part it was left in; Play again starts over.
+ assert.deepEqual(await call('lineJoin',{id:'line-d',key:'test:d',pieces:['Slow one.','Slow two.','Slow three.'],voice,chatId:chat.id}),{joined:true});
+ for(let n=0;n<400&&(await call('lineState')).speaking?.piece!==1;n++)await page.waitForTimeout(50);   // the first part is eight seconds long
+ assert.equal((await call('lineState')).speaking.piece,1,'the first part has been heard');
+ await tap(theirs);await until(now=>!now.speaking,'the voice stopped by turning to another chat');
+ assert.deepEqual((await call('lineState')).aside.map((row:any)=>row.id),['line-d']);
+ await room.locator(mine+'.is-aside').waitFor();assert.equal(await card.locator('small').innerText(),'Half heard');assert.equal(await room.locator('.room-who h2').innerText(),otherNamed,'the chat pressed is the one on the stage');
+ await page.waitForTimeout(500);assert.equal((await lineNow()).speaking,'','a reply set aside does not start again by itself');
+ const resumedAt=speech().length;await tap(mine);await until(now=>now.speaking==='line-d','the half heard reply picked up');
+ while(speech().length===resumedAt)await page.waitForTimeout(50);
+ assert.equal(speech()[resumedAt].body.input,'Slow two.','it picks up in the part it was left in');assert.equal((await call('lineState')).speaking.piece,1);
+ const againAt=speech().length;await tap('.room-again');while(speech().length===againAt)await page.waitForTimeout(50);
+ assert.equal(speech()[againAt].body.input,'Slow one.','Play again starts over');assert.equal((await call('lineState')).speaking.piece,0);
+ await call('lineSkip');await until(now=>!now.speaking&&now.heard[0]==='line-d','the reply skipped');
  // Read in turn off: a reply waits until its chat is pressed. The switch is kept.
  await room.evaluate(()=>window.desktop.invoke('lineTurns',{on:false}));
  assert.deepEqual(await call('lineJoin',{id:'line-c',key:'test:c',pieces:['Hello.'],voice,chatId:chat.id}),{joined:true});
  await page.waitForTimeout(300);assert.deepEqual({speaking:(await lineNow()).speaking,waiting:(await lineNow()).waiting},{speaking:'',waiting:['line-c']});
- await room.locator('.room-card.is-waiting').waitFor();assert.equal((await room.locator('.room-badge.is-order').innerText()).trim(),'1');
- await tap('.room-card');await until(now=>now.heard[0]==='line-c'&&!now.speaking,'the waiting reply read once pressed');
+ await room.locator(mine+'.is-waiting').waitFor();assert.equal((await room.locator('.room-badge.is-order').innerText()).trim(),'1');
+ await tap(mine);await until(now=>now.heard[0]==='line-c'&&!now.speaking,'the waiting reply read once pressed');
  await room.evaluate(()=>window.desktop.invoke('lineTurns',{on:true}));assert.equal((await call('lineState')).turns,true);
  // Talking from the Room: its dictation takes the floor like any other, and what it sends goes to the chat picked.
  const third=crypto.randomUUID();assert.deepEqual(await room.evaluate(({id,chatId})=>window.desktop.invoke('dictationStart',{id,chatId,language:'en'}),{id:third,chatId:chat.id}),{device:'deepgram'});
@@ -229,7 +259,7 @@ try{
  const talkLines=ears.sockets.length;await point('pointerdown');
  await room.locator('.room-stage.is-talk').waitFor();while(ears.sockets.length===talkLines)await page.waitForTimeout(50);
  assert.equal((await room.locator('.room-who small').innerText()).trim().toLowerCase(),'you, to');assert.equal(await room.locator('.room-who h2').innerText(),named,'the chat stays where it was');
- assert.equal(await room.locator('.room-card small').innerText(),'Listening to you');assert.match(await room.locator('.room-talk').innerText(),/Talking to/);
+ assert.equal(await card.locator('small').innerText(),'Listening to you');assert.match(await room.locator('.room-talk').innerText(),/Talking to/);
  await until(now=>now.quiet,'the line giving way while the Room listens');
  ears.sockets.at(-1)!.send(JSON.stringify({type:'Results',is_final:true,channel:{alternatives:[{transcript:'Carry on with that.'}]}}));
  await room.locator('.room-said',{hasText:'Carry on with that.'}).waitFor();assert.equal((await room.locator('.room-mine b').innerText()).trim().toLowerCase(),'you');

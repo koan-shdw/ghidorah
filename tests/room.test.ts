@@ -10,7 +10,7 @@ const chat=(id:string,updated:number,extra:Partial<Chat>={})=>({id,title:'Chat '
 const turn=(chatId:string,status:string,created=5)=>({id:chatId+'-'+status,chatId,status,created,prompt:'',text:''}) as unknown as Turn;
 const row=(id:string,chatId:string):LineRow=>({id,chatId,title:'Chat '+chatId,app:'',pieces:2,pictures:0});
 const spoken=(id:string,chatId:string):LineSpoken=>({...row(id,chatId),turnId:'',text:['One.','Two.'],piece:0,shown:[]});
-const line=(patch:Partial<LineView>={}):LineView=>({speaking:null,paused:null,waiting:[],heard:[],held:false,quiet:false,turns:true,rate:1,...patch});
+const line=(patch:Partial<LineView>={}):LineView=>({speaking:null,paused:null,waiting:[],aside:[],heard:[],held:false,quiet:false,turns:true,rate:1,...patch});
 
 test('the Room is offered the six most recently used chats, each with its state, its app and its voice',()=>{
  const chats=[chat('a',10),chat('b',30),chat('c',99,{archived:true}),chat('d',98,{parentChatId:'a'}),chat('e',20),...['f','g','h','i'].map((id,index)=>chat(id,index+1))];
@@ -23,17 +23,21 @@ test('the Room is offered the six most recently used chats, each with its state,
 });
 
 test('a tile says where its chat stands in the line, and keeps its place while the Room is open',()=>{
- const room:RoomView={chats:['a','b','c'].map(id=>({id,title:'Chat '+id,app:'',voice:'Heart',state:id==='c'?'working' as const:'quiet' as const})),engine:'kokoro',listening:true};
+ const room:RoomView={chats:['a','b','c'].map(id=>({id,title:'Chat '+id,app:'',voice:'Heart',state:id==='c'?'working' as const:'quiet' as const})),engine:'kokoro',listening:true,onTop:false};
  const first=roomTiles(room,line(),[]);
  assert.deepEqual(first.map(tile=>[tile.id,tile.stand]),[['a','quiet'],['b','quiet'],['c','working']]);
- // b speaks, a and a chat the Room was not offered (x) wait, c was heard but is working again.
+ // b speaks, a and a chat the Room was not offered (x) wait, c was heard but is working again. entry is what a press
+ // reads on; again is what Play again reads from its start.
  const busy=line({speaking:spoken('s1','b'),waiting:[row('w1','x'),row('w2','a')],heard:[row('h1','c')]});
  const tiles=roomTiles(room,busy,first.map(tile=>tile.id));
- assert.deepEqual(tiles.map(tile=>[tile.id,tile.stand,tile.order,tile.entry]),[['a','waiting',2,'w2'],['b','speaking',0,'s1'],['c','working',0,'h1'],['x','waiting',1,'w1']],'known chats keep their seats; a newcomer sits after them');
+ assert.deepEqual(tiles.map(tile=>[tile.id,tile.stand,tile.order,tile.entry,tile.again]),[['a','waiting',2,'w2',''],['b','speaking',0,'','s1'],['c','working',0,'','h1'],['x','waiting',1,'w1','']],'known chats keep their seats; a newcomer sits after them');
  assert.equal(tiles[3].title,'Chat x');
+ // b was left half heard for a: a press on b reads on, a press on c (heard) reads nothing, Play again reads either.
+ const left=roomTiles({...room,chats:room.chats.map(own=>({...own,state:'quiet' as const}))},line({speaking:spoken('w2','a'),aside:[row('s1','b')],heard:[row('h1','c')]}),tiles.map(tile=>tile.id));
+ assert.deepEqual(left.map(tile=>[tile.id,tile.stand,tile.entry,tile.again]),[['a','speaking','','w2'],['b','aside','s1','s1'],['c','heard','','h1']]);
  // The line empties: the heard ones say so, and nobody moves.
  const after=roomTiles({...room,chats:room.chats.map(own=>({...own,state:'quiet' as const}))},line({heard:[row('s1','b'),row('h1','c')]}),tiles.map(tile=>tile.id));
- assert.deepEqual(after.map(tile=>[tile.id,tile.stand,tile.entry]),[['a','quiet',''],['b','heard','s1'],['c','heard','h1'],['x','quiet','']].filter(([id])=>id!=='x'),'a chat that is neither offered nor in the line leaves');
+ assert.deepEqual(after.map(tile=>[tile.id,tile.stand,tile.entry,tile.again]),[['a','quiet','',''],['b','heard','','s1'],['c','heard','','h1']],'a chat that is neither offered nor in the line leaves');
  // More chats in the line than tiles: every one of them is shown.
  const many=line({waiting:['a','b','c','x','y'].map((id,index)=>row('w'+index,id))});
  assert.deepEqual(roomTiles(room,many,[],3).map(tile=>tile.id),['a','b','c','x','y']);

@@ -8,7 +8,7 @@ import type {LineRow,LineView} from './voice-line';
 import './voice-line.css';
 
 type Call=(method:string,args?:any)=>Promise<any>;
-const EMPTY:LineView={speaking:null,paused:null,waiting:[],heard:[],held:false,quiet:false,turns:true,rate:1};
+const EMPTY:LineView={speaking:null,paused:null,waiting:[],aside:[],heard:[],held:false,quiet:false,turns:true,rate:1};
 let view=EMPTY,watching=false;
 const listeners=new Set<()=>void>();
 function watch(listener:()=>void){

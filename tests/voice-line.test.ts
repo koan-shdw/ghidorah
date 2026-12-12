@@ -6,9 +6,9 @@ import {VoiceLine,type LineEntry} from '../app/voice-line';
 function setup(){
  const log:string[]=[],gone=new Set<number>();let changes=0;
  const line=new VoiceLine({play:(owner,entry)=>log.push(`play ${entry.id} in ${owner} from ${entry.from}`),yield:(owner,id)=>log.push(`yield ${id} in ${owner}`),drop:(owner,id)=>log.push(`drop ${id} in ${owner}`),changed:()=>changes++},owner=>!gone.has(owner));
- const entry=(id:string,owner:number,now=false):Omit<LineEntry,'from'|'piece'|'stopped'>=>({id,chatId:'chat-'+id,turnId:'turn-'+id,key:'turn:'+id,owner,pieces:['One.','Two.','Three.'],pictures:id==='a'?[{href:'shot.png',piece:1}]:[],voice:{},now,title:'Chat '+id,app:'App'});
- const take=()=>log.splice(0),names=()=>{const view=line.view();return {speaking:view.speaking?.id||'',waiting:view.waiting.map(row=>row.id),heard:view.heard.map(row=>row.id)};};
- return {line,log,gone,entry,take,names,changes:()=>changes};
+ const entry=(id:string,owner:number,now=false,chatId='chat-'+id):Omit<LineEntry,'from'|'piece'|'stopped'>=>({id,chatId,turnId:'turn-'+id,key:'turn:'+id,owner,pieces:['One.','Two.','Three.'],pictures:id==='a'?[{href:'shot.png',piece:1}]:[],voice:{},now,title:'Chat '+id,app:'App'});
+ const take=()=>log.splice(0),names=()=>{const view=line.view();return {speaking:view.speaking?.id||'',waiting:view.waiting.map(row=>row.id),heard:view.heard.map(row=>row.id)};},aside=()=>line.view().aside.map(row=>row.id);
+ return {line,log,gone,entry,take,names,aside,changes:()=>changes};
 }
 
 test('replies from different windows are read one at a time, in the order they came, each once',()=>{
@@ -40,19 +40,47 @@ test('recording takes the floor back; the reply waits at the front and carries o
 });
 
 test('Hold the line, Skip, and hearing one now',()=>{
- const {line,entry,take,names}=setup();
+ const {line,entry,take,names,aside}=setup();
  line.join(entry('a',1));line.join(entry('b',2));line.join(entry('c',3));take();
  line.hold(true);assert.deepEqual(take(),['yield a in 1']);assert.equal(line.view().held,true);
  line.ended('a',1,false);line.ended('a',2);assert.deepEqual(names().waiting,['a','b','c'],'a reply stopped by the hold waits on; another window cannot end it');
  // Hearing one now lets go of the hold: it jumps the line, and the others keep their order.
  assert.equal(line.play('c',9),true);assert.deepEqual(take(),['play c in 3 from 0']);assert.equal(line.view().held,false);assert.deepEqual(names().waiting,['a','b']);
- // Pressing another while one speaks: the speaker goes back to the front.
- assert.equal(line.play('b',9),true);assert.deepEqual(take(),['yield c in 3','play b in 2 from 0']);assert.deepEqual(names().waiting,['c','a']);
- line.skip();assert.deepEqual(take(),['yield b in 2','drop b in 2','play c in 3 from 0']);assert.deepEqual(names().heard,['b']);
+ // Pressing another while one speaks: the speaker is set aside, half heard, and does not come back by itself.
+ assert.equal(line.play('b',9),true);assert.deepEqual(take(),['yield c in 3','play b in 2 from 0']);assert.deepEqual(names().waiting,['a']);assert.deepEqual(aside(),['c']);
+ line.skip();assert.deepEqual(take(),['yield b in 2','drop b in 2','play a in 1 from 0']);assert.deepEqual(names().heard,['b']);
  // A heard reply is read again from its start; with its own window gone, the window that asked reads it.
- line.ended('c',3);line.ended('a',1);take();
+ line.ended('c',3);line.ended('a',1);take();assert.deepEqual(aside(),[],'a window that says a set-aside reply finished ends it');
  assert.equal(line.play('b',9),true);assert.deepEqual(take(),['play b in 2 from 0']);line.ended('b',2);take();
  assert.equal(line.play('nobody',9),false);
+});
+
+// Koan 2026-12-12: switching chats in the Room stops whoever is talking; a chat remembers where he got to.
+test('turning to another chat sets the speaker aside; its chat pressed again picks up where it was left',()=>{
+ const {line,entry,take,names,aside}=setup();
+ line.join(entry('a',1));line.join(entry('b',2));line.join(entry('c',3));line.progress('a',1,1);take();
+ assert.equal(line.play('b',9),true);assert.deepEqual(take(),['yield a in 1','play b in 2 from 0']);assert.deepEqual(aside(),['a']);assert.deepEqual(names().waiting,['c']);
+ line.at('a',1,2);   // its window says it was in the third piece when it stopped
+ line.ended('b',2);assert.deepEqual(take(),['play c in 3 from 0'],'the line goes on with those waiting; the one set aside stays aside');
+ // Turning to a chat with nothing to read just stops the voice.
+ line.away();assert.deepEqual(take(),['yield c in 3']);assert.deepEqual(names(),{speaking:'',waiting:[],heard:['b']});assert.deepEqual(aside(),['c','a']);
+ line.away();assert.deepEqual(take(),[],'with nobody speaking there is nothing to stop');
+ assert.equal(line.play('a',9),true);assert.deepEqual(take(),['play a in 1 from 2']);assert.deepEqual(aside(),['c']);
+ // Play again: from the start, also for the one speaking.
+ assert.equal(line.play('a',9,true),true);assert.deepEqual(take(),['yield a in 1','play a in 1 from 0']);assert.equal(line.view().speaking!.piece,0);
+ assert.equal(line.play('a',9),false,'pressing the one speaking changes nothing');
+ line.progress('a',1,2);assert.equal(line.play('c',9,true),true);assert.deepEqual(take(),['yield a in 1','play c in 3 from 0']);assert.deepEqual(aside(),['a']);
+ line.ended('c',3);take();assert.deepEqual(names().heard,['c','b']);
+ // A newer reply from a chat takes the place of the one of its replies set aside.
+ line.inTurn(false);assert.equal(line.join(entry('a2',1,false,'chat-a')),true);assert.deepEqual(take(),['drop a in 1']);assert.deepEqual(aside(),[]);assert.deepEqual(names().waiting,['a2']);
+ line.inTurn(true);assert.deepEqual(take(),['play a2 in 1 from 0']);
+ // With others waiting, turning away lets the next one speak. A voice sample turned away from simply ends.
+ line.join(entry('d',2));line.away();assert.deepEqual(take(),['yield a2 in 1','play d in 2 from 0']);assert.deepEqual(aside(),['a2']);
+ line.join(entry('sample',3,true,''));assert.deepEqual(take(),['yield d in 2','play sample in 3 from 0']);
+ line.away();assert.deepEqual(take(),['yield sample in 3','drop sample in 3','play d in 2 from 0']);assert.deepEqual(aside(),['a2']);
+ // Its window going takes a set-aside reply with it; switching Speak replies off drops the rest.
+ line.release(1);assert.deepEqual(aside(),[]);
+ line.play('c',9);line.away();take();assert.deepEqual(aside(),['c','d']);line.clear();assert.deepEqual(take(),['drop c in 3','drop d in 2']);assert.deepEqual(aside(),[]);
 });
 
 test('Listen takes the floor at once, even while the line is held, and the line goes on after it',()=>{

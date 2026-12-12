@@ -568,13 +568,14 @@ export const voicesMethods=new Set(['voicesState','voicesSave','voicesRemove','v
 // window forward; nothing else. roomSent: what it was last told about the chats.
 export let roomWindow:BrowserWindow|null=null;
 let roomSent='';
-export const roomMethods=new Set(['roomState','roomSend','roomOpenChat','roomPicture','lineState','lineJoin','lineEnded','lineAt','linePiece','lineRemove','lineHold','lineSkip','linePlay','lineTurns','lineRate','speakStart','speakStop','dictationStart','dictationAudio','dictationFinish','dictationCancel','dictationWarm','window']);
+export const roomMethods=new Set(['roomState','roomSend','roomOpenChat','roomPicture','lineState','lineJoin','lineEnded','lineAt','linePiece','lineRemove','lineHold','lineSkip','linePlay','lineAway','lineTurns','lineRate','roomPin','speakStart','speakStop','dictationStart','dictationAudio','dictationFinish','dictationCancel','dictationWarm','window']);
 export function openRoom(parent:BrowserWindow=win){
   if(roomWindow&&!roomWindow.isDestroyed()){if(roomWindow.isMinimized())roomWindow.restore();roomWindow.show();roomWindow.focus();return;}
   const owner=parent.isDestroyed()?win:parent,bounds=owner.getBounds(),area=screen.getDisplayMatching(bounds).workArea;
   roomSent='';
   const view=roomWindow=new BrowserWindow({...visibleWindowBounds({x:bounds.x+Math.round((bounds.width-960)/2),y:bounds.y+90,width:960,height:600},area),minWidth:760,minHeight:520,show:false,frame:false,title:'Room',icon:nativeImage.createFromPath(path.join(app.getAppPath(),'assets/icon.png')),backgroundColor:'#141413',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
   view.webContents.setWindowOpenHandler(()=>({action:'deny'}));view.webContents.on('will-navigate',event=>event.preventDefault());
+  if((voicesRow() as {roomOnTop?:unknown}).roomOnTop===true)view.setAlwaysOnTop(true);
   view.on('closed',()=>{if(roomWindow===view)roomWindow=null;});view.once('ready-to-show',()=>view.show());void view.loadFile(path.join(__dirname,'index.html'),{hash:'room'});
 }
 // The Voices window (his pick: version 2 of the voice menu): one at a time, beside the window it was opened from.
@@ -1659,8 +1660,9 @@ function window(){
   win.webContents.on('did-start-navigation',()=>previews.layout('',null));
   const trustedMedia=(contents:Electron.WebContents|null,url:string|undefined,mainFrame:boolean,allowWorkspace=false)=>{
     if(!contents||!mainFrame)return false;
-    const voice=voiceWindow?.webContents===contents,wake=wakeWindow?.webContents===contents,chat=[...chatWindows].find(([,window])=>window.webContents===contents)?.[0],job=[...jobWindows].find(([,window])=>window.webContents===contents)?.[0],workspace=allowWorkspace?[...workspaceWindows.values()].find(entry=>entry.window.webContents===contents)?.info.view:undefined;
-    return (wake||voice||contents===win.webContents||!!chat||!!job&&(!job.startsWith('agent:')||allowWorkspace)||!!workspace)&&url===pathToFileURL(path.join(__dirname,'index.html')).href+(wake?'#wake':voice?'#voice':workspace?'#workspace='+workspace:chat?'#chat='+chat:job?'#'+modelWindowHash(job):'');
+    // The Room listens too: Talk dictates to the chat picked (Koan 2026-12-12: it was refused the microphone).
+    const voice=voiceWindow?.webContents===contents,wake=wakeWindow?.webContents===contents,room=roomWindow?.webContents===contents,chat=[...chatWindows].find(([,window])=>window.webContents===contents)?.[0],job=[...jobWindows].find(([,window])=>window.webContents===contents)?.[0],workspace=allowWorkspace?[...workspaceWindows.values()].find(entry=>entry.window.webContents===contents)?.info.view:undefined;
+    return (wake||voice||room||contents===win.webContents||!!chat||!!job&&(!job.startsWith('agent:')||allowWorkspace)||!!workspace)&&url===pathToFileURL(path.join(__dirname,'index.html')).href+(wake?'#wake':voice?'#voice':room?'#room':workspace?'#workspace='+workspace:chat?'#chat='+chat:job?'#'+modelWindowHash(job):'');
   };
   win.webContents.session.setPermissionCheckHandler((contents,permission,_origin,details)=>trustedMedia(contents,details.requestingUrl,details.isMainFrame,permission==='clipboard-sanitized-write')&&(permission==='clipboard-sanitized-write'||permission==='media'&&details.mediaType==='audio'));
   win.webContents.session.setPermissionRequestHandler((contents,permission,callback,details)=>callback(trustedMedia(contents,details.requestingUrl,details.isMainFrame,permission==='clipboard-sanitized-write')&&(permission==='clipboard-sanitized-write'||permission==='media'&&'mediaTypes' in details&&details.mediaTypes?.length===1&&details.mediaTypes[0]==='audio')));

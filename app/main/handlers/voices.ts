@@ -1,6 +1,6 @@
 // voices handlers: the saved voices, the Speak replies switch and speaking (Koan 2026-11-15); main.ts spreads them
 // into handlers. Installing and the Voices window are in main.ts, which holds their state.
-import {autoSpoken,backend,emit,holdZyphraKey,inlinePreviews,line,speaker,store,voiceInstall,watchLine,zonosSpeaker} from '../../main';
+import {autoSpoken,backend,emit,holdZyphraKey,inlinePreviews,line,roomWindow,speaker,store,voiceInstall,watchLine,zonosSpeaker} from '../../main';
 import {isReplyEngine,isZonosVoice} from '../../reply-engines';
 import type {SavedApp} from '../../saved-apps';
 import type {Chat,Turn} from '../../types';
@@ -85,7 +85,9 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
   lineRemove({id,owner}){line.remove(String(id),owner);},
   lineHold({on}){line.hold(on===true);},
   lineSkip(){line.skip();},
-  linePlay({id,owner}){return {playing:line.play(String(id),owner)};},
+  // again: from the start (Play again); else a waiting reply from its start and one left half heard from where it was.
+  linePlay({id,again,owner}){return {playing:line.play(String(id),owner,again===true)};},
+  lineAway(){line.away();},
   // Read in turn is kept with the voices; the reading speed lasts while the app runs.
   lineTurns({on}){if(typeof on!=='boolean')throw Error('Choose on or off.');store.put('settings',{...voicesRow(),readInTurn:on});line.inTurn(on);},
   lineRate({rate}){if(!RATES.includes(rate))throw Error('Choose a reading speed from the list.');line.speed(rate);},
@@ -98,6 +100,8 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
     if(!chat||chat.archived||chat.parentChatId)throw Error('Choose an available chat.');
     return submitTurn({id,chatId,text:text.trim()});
   },
+  // Keep the Room above the other windows; the choice is kept with the voices.
+  roomPin({on}){if(typeof on!=='boolean')throw Error('Choose on or off.');store.put('settings',{...voicesRow(),roomOnTop:on});if(roomWindow&&!roomWindow.isDestroyed())roomWindow.setAlwaysOnTop(on);emit();},
   // A picture of the reply being read, for the Room to show: the same grant a chat gets for a picture in its text.
   async roomPicture({turnId,href}){
     const turn=typeof turnId==='string'?store.all<Turn>('turn').find(row=>row.id===turnId):undefined;
