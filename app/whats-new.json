@@ -283,5 +283,14 @@
     "The Room: a button under Chats on the left rail opens it at any time, and a pin in its title bar keeps it above your other windows",
     "The Room: pressing another chat stops whoever is speaking, and a reply left half heard picks up where you left it when you press its chat again",
     "The Room: a reply you have heard is not read again when you press its chat, and Play again reads it from the start"
+  ]},
+  {"version":"0.1.57","date":"2026-12-15","notes":[
+    "The Room: the speed button works now, also for voices already at their top speed, and it changes the reply being read",
+    "The Room: a chat's newest reply plays straight away after you talk over the old one",
+    "The Room: a long reply scrolls and follows the part being read, and a chat's last reply stays on screen, greyed, once heard",
+    "The Room: Skip in the big chat's corner ends its reply, and so does talking to that chat",
+    "The Room: tiles show each chat's title under its app, and the app's icon stays right",
+    "The Room: a box under the chat's name shows its model and lets you pick another",
+    "A step that read a picture shows a small thumbnail on its row; click it to open the picture"
   ]}
 ]
