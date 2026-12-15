@@ -84,6 +84,7 @@
           "speech-requirements.txt",
           "speech-gpu-requirements.txt",
           "voices-requirements.txt",
+          "voices-japanese-requirements.txt",
           "kokoro-voice.json",
           "whisper-models.json",
           "wake-model.json",

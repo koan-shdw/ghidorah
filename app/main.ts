@@ -137,7 +137,7 @@ import {connectionsHandlers} from './main/handlers/connections';
 import {pluginsHandlers} from './main/handlers/plugins';
 import {settingsHandlers} from './main/handlers/settings';
 import {voicesHandlers} from './main/handlers/voices';
-import {roomApps,roomView,voicesRow,voicesView,zyphraEndpoint,zyphraKey} from './main/voices';
+import {addJapaneseReader,roomApps,roomView,voicesRow,voicesView,zyphraEndpoint,zyphraKey} from './main/voices';
 import {sharingHandlers} from './main/handlers/sharing';
 import {windowsHandlers} from './main/handlers/windows';
 import {workspaceHandlers} from './main/handlers/workspace';
@@ -1559,9 +1559,9 @@ export const handlers:Record<string,(args:any)=>any>={
       timer=setInterval(()=>void fs.readFile(progress,'utf8').then(text=>{const value=JSON.parse(text),fraction=value.done/value.total;if(Number.isFinite(fraction)&&fraction>=0&&fraction<=1&&voiceInstall===controller){voiceProgress=fraction;emit();}}).catch(()=>{}),1000);
       let runtime=pluginRuntime();
       if(featureInstalled('voices'))try{await backend.host('plugin_runtime_check',{runtime},controller.signal);}catch(error){if(controller.signal.aborted)throw error;runtime=null;}
-      if(!runtime||!featureInstalled('voices')){
+      if(!runtime||!featureInstalled('voices')||!featureInstalled('voices-japanese')){
         // The graphics card libraries, where installed, are laid down again with everything else: allow their time.
-        const features=[...new Set([...((runtime as any)?.features||[]),'voices'])];
+        const features=[...new Set([...((runtime as any)?.features||[]),'voices','voices-japanese'])];
         runtime=await backend.host('plugin_runtime_prepare',{sources:store.all<NativePluginInstall>('native-plugin').filter(row=>row.enabled&&row.hermes).map(row=>row.directory),features},controller.signal,features.includes('speech-gpu')?2700000:undefined);
       }
       await backend.host('voice_model_install',{},controller.signal);
@@ -1860,6 +1860,7 @@ app.whenReady().then(async()=>{
   if(remoteSettings().enabled)void remoteStart().catch(()=>{remoteSave({enabled:false});emit();});
   if(store.all<Routine>('routine').length)setTimeout(()=>void routinesTick(),5000).unref();
   setTimeout(appWatchTick,30000).unref();
+  setTimeout(()=>void addJapaneseReader(),20000).unref();
   const savedWindows=store.all<{id:string;windows?:SavedChatWindow[]}>('settings').find(row=>row.id==='chat-windows')?.windows;
   if(Array.isArray(savedWindows))for(const saved of savedWindows){if(saved&&typeof saved.chatId==='string'&&store.all<Chat>('chat').some(chat=>chat.id===saved.chatId&&!chat.parentChatId))openChatWindow(saved.chatId,saved,process.argv.includes('--hidden'));}
   saveChatWindows();

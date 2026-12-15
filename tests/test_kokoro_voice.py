@@ -98,6 +98,41 @@ class Voices(unittest.TestCase):
         self.assertEqual(kokoro_voice.language('af_heart', 'bf_emma', 51), 'en-gb')
 
 
+class Japanese(unittest.TestCase):
+    def test_a_piece_is_cut_where_the_language_changes(self):
+        self.assertEqual(kokoro_voice.runs('Plain English, 10 of them.'), [(False, 'Plain English, 10 of them.')])
+        self.assertEqual(kokoro_voice.runs('今日は晴れです。'), [(True, '今日は晴れです。')])
+        self.assertEqual(kokoro_voice.runs('She says 「10月です。」 and leaves.'), [(False, 'She says'), (True, '「10月です。」'), (False, 'and leaves.')])
+        self.assertEqual(kokoro_voice.runs('今日 (晴れ).'), [(True, '今日'), (True, '晴れ')], 'marks alone are not a run')
+
+    def test_the_reader_is_this_feature_and_a_folder_without_it_still_speaks(self):
+        lock = json.loads((Path(kokoro_voice.__file__).with_name('feature-wheels.json')).read_text(encoding='utf-8'))
+        self.assertIn('misaki', lock['features']['voices-japanese'])
+        self.assertFalse(set(lock['features']['voices']) & set(lock['features']['voices-japanese']), 'a voice installed before the reader still counts as installed')
+        asked, saved = [], list(kokoro_voice.READER)
+
+        class Model(Kokoro):
+            def create(self, text, **options):
+                asked.append((text, options.get('is_phonemes', False)))
+                return [0.5] * 10, 24000
+        job = {'a': 'bf_emma', 'b': '', 'balance': 0, 'speed': 1}
+        try:
+            import numpy  # noqa: F401  (the bundled Python has it only in the runtime folder)
+        except ImportError:
+            self.skipTest('numpy is in the runtime folder only')
+        try:
+            kokoro_voice.READER[:] = [None]
+            kokoro_voice.speak(Model(), 'It is 今日.', job)
+            self.assertEqual(asked, [('It is 今日.', False)], 'as before')
+            asked.clear()
+            kokoro_voice.READER[:] = [lambda text: ('kjoː', None)]
+            pcm = kokoro_voice.speak(Model(), 'It is 今日.', job)
+            self.assertEqual(asked, [('It is', False), ('kjoː', True)])
+            self.assertEqual(len(pcm), 2 * (20 + int(kokoro_voice.RATE * kokoro_voice.GAP)))
+        finally:
+            kokoro_voice.READER[:] = saved
+
+
 class Worker(unittest.TestCase):
     def run_worker(self, stream, speak=None):
         events, saved_emit, saved_speak = [], kokoro_voice.emit, kokoro_voice.speak

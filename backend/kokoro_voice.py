@@ -5,9 +5,14 @@ window's Install click, like the whisper models. Main sends JSON lines on stdin 
 way dictation does. A voice is one Kokoro voice, or two blended at any point, at a speed. Text arrives already cut
 into short pieces so the first sound is quick; each piece goes back as 24 kHz mono 16-bit PCM in base64. The effects
 (robot, whisper and the rest) are added by the window that plays the sound.
+
+Japanese (Koan 2026-12-16): the English reader names Japanese characters instead of saying them, so the Japanese runs
+of a piece go through misaki's Japanese reader and reach the same voice as ready-made sounds. A runtime folder without
+that reader (the voices-japanese feature) speaks as before. Video Dancer's kokoroWorker.ts holds the same code.
 """
 import base64
 import json
+import re
 import sys
 import threading
 from pathlib import Path
@@ -16,6 +21,11 @@ SOURCE = Path(__file__).resolve().parent
 MODEL = json.loads((SOURCE / 'kokoro-voice.json').read_text(encoding='utf-8'))
 RATE = 24000
 PIECES, PIECE = 400, 2000    # the most pieces in one request, and the longest piece in characters
+GAP = 0.18                   # seconds of quiet where a piece changes language
+# A run of Japanese: kana or kanji, with the digits and Japanese marks that sit against them.
+KANA_KANJI = '぀-ヿ㐀-䶿一-鿿々〆'
+JAPANESE = re.compile('[「『（0-9０-９]*[' + KANA_KANJI + '][' + KANA_KANJI + '0-9０-９　-。「-』！（）？…〜]*')
+SAYABLE = re.compile(r'[^\W_]')
 
 
 def directory(root):
@@ -84,11 +94,57 @@ def language(a, b='', balance=0):
     return 'en-gb' if (b if b and balance > 50 else a).startswith('b') else 'en-us'
 
 
+def runs(piece):
+    """The piece as (japanese, text) runs in order, without the ones that hold nothing to say."""
+    out, at = [], 0
+    for match in JAPANESE.finditer(piece):
+        out += [(False, piece[at:match.start()]), (True, match.group())]
+        at = match.end()
+    out.append((False, piece[at:]))
+    return [(japanese, text.strip()) for japanese, text in out if SAYABLE.search(text)]
+
+
+READER = []
+
+
+def reader():
+    """misaki's Japanese reader, loaded at the first Japanese run. None in a runtime folder that has not got it."""
+    if not READER:
+        try:
+            from misaki.cutlet import Cutlet
+            READER.append(Cutlet())
+        except Exception:
+            READER.append(None)
+    return READER[0]
+
+
+def sounds(read, text):
+    """Japanese text as Kokoro's sounds; '' when the reader cannot take it."""
+    try:
+        return read(text)[0]
+    except Exception:
+        return ''
+
+
 def speak(kokoro, piece, job):
     import numpy as np
-    audio, _ = kokoro.create(piece, voice=style(kokoro, job['a'], job['b'], job['balance']), speed=job['speed'],
-                             lang=language(job['a'], job['b'], job['balance']))
-    return (np.clip(np.asarray(audio, np.float32), -1, 1) * 32767).astype('<i2').tobytes()
+    voice, lang = style(kokoro, job['a'], job['b'], job['balance']), language(job['a'], job['b'], job['balance'])
+    read = reader() if JAPANESE.search(piece) else None
+    parts = []
+    for japanese, text in (runs(piece) if read else [(False, piece)]):
+        try:
+            if japanese:
+                audio, _ = kokoro.create(sounds(read, text), voice=voice, speed=job['speed'], is_phonemes=True)
+            else:
+                audio, _ = kokoro.create(text, voice=voice, speed=job['speed'], lang=lang)
+        except ValueError:
+            continue  # a run with nothing sayable in it
+        if parts:
+            parts.append(np.zeros(int(RATE * GAP), np.float32))
+        parts.append(np.asarray(audio, np.float32))
+    if not parts:
+        raise ValueError('Nothing sayable.')
+    return (np.clip(np.concatenate(parts), -1, 1) * 32767).astype('<i2').tobytes()
 
 
 def run(kokoro, lines=sys.stdin):

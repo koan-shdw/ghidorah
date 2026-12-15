@@ -70,6 +70,15 @@
       "phonemizer",
       "protobuf",
       "typing-extensions"
+    ],
+    "voices-japanese": [
+      "addict",
+      "fugashi",
+      "jaconv",
+      "misaki",
+      "mojimoji",
+      "regex",
+      "unidic-lite"
     ]
   },
   "packages": {
@@ -422,6 +431,55 @@
       "url": "https://files.pythonhosted.org/packages/da/90/022c79d6e5e6f843268c10b84d4a021ee3afba0621d3c176d3ff2024bfc8/dlinfo-2.0.0-py3-none-any.whl",
       "sha256": "b32cc18e3ea67c0ca9ca409e5b41eed863bd1363dbc9dd3de90fedf11b61e7bc",
       "size": 3654
+    },
+    "misaki": {
+      "version": "0.9.4",
+      "file": "misaki-0.9.4-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/82/ec/0ee4110ddb54278b8f21c40a140370ae8f687036c4edf578316602697c56/misaki-0.9.4-py3-none-any.whl",
+      "sha256": "90e2eeb169786c014c429e5058d2ea6bcd02d651f2a24450ba6c9ffc0f8da15a",
+      "size": 3617774
+    },
+    "addict": {
+      "version": "2.4.0",
+      "file": "addict-2.4.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/6a/00/b08f23b7d7e1e14ce01419a467b583edbb93c6cdb8654e54a9cc579cd61f/addict-2.4.0-py3-none-any.whl",
+      "sha256": "249bb56bbfd3cdc2a004ea0ff4c2b6ddc84d53bc2194761636eb314d5cfa5dfc",
+      "size": 3832
+    },
+    "regex": {
+      "version": "2026.12.10",
+      "file": "regex-2026.12.10-cp312-cp312-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/2d/ac/fbac7b635a8364889b546431a0d481d6a4380271c10b23ac5d5be0c9a916/regex-2026.12.10-cp312-cp312-win_amd64.whl",
+      "sha256": "9c62b0cedc9fbb00e25db50576b3ed85e867eaad02c2f1ffad87e1f889b9aa85",
+      "size": 285286
+    },
+    "fugashi": {
+      "version": "1.5.2",
+      "file": "fugashi-1.5.2-cp312-cp312-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/d7/ce/b18879c94c6267981a65792045321a1d71b849893b40d7e8356e0b55542c/fugashi-1.5.2-cp312-cp312-win_amd64.whl",
+      "sha256": "936d710166c5b05064ec2ce0eb347fff7a0cf102c33989012fad205346943402",
+      "size": 508407
+    },
+    "jaconv": {
+      "version": "0.5.0",
+      "file": "jaconv-0.5.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/3b/da/9657d637bcacdbaf6a914ce504000da5639f9d945f8d3552a940f021d6c0/jaconv-0.5.0-py3-none-any.whl",
+      "sha256": "2914114fe761ca49fc7089e25e6ad4a400c26f262ffce84e13b176916b71610a",
+      "size": 16831
+    },
+    "mojimoji": {
+      "version": "0.0.13",
+      "file": "mojimoji-0.0.13-cp312-cp312-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/e0/da/aa46aa90ddeab3a00b8c36d5f3d64b630a0a1fa8ad6468f10365ffbb80a2/mojimoji-0.0.13-cp312-cp312-win_amd64.whl",
+      "sha256": "6e442d6dcfb2fc1a08eea86da80ebe71ad63fbc4217fa4faede7023c0b51d055",
+      "size": 42280
+    },
+    "unidic-lite": {
+      "version": "1.0.8",
+      "file": "unidic_lite-1.0.8-py3-none-any.whl",
+      "url": "https://github.com/koan-shdw/ghidorah/releases/download/unidic-lite-1.0.8/unidic_lite-1.0.8-py3-none-any.whl",
+      "sha256": "5e705efb960fdb7e5328bd91f531352af1f857cfd9be0e969c352e72a143f04b",
+      "size": 47658928
     }
   }
 }

@@ -1,0 +1,12 @@
+# The voice's Japanese reader (Koan 2026-12-16): Japanese in a reply is said as Japanese, in the voice that is speaking.
+# Installed with the voice; a voice installed before it picks it up by itself. Its own feature, so that voice keeps
+# speaking meanwhile. Every wheel is pinned by URL and SHA256 in feature-wheels.json. unidic-lite has no ready-made wheel
+# on PyPI: ours is its PyPI source built unchanged, kept on this repo's releases (tag unidic-lite-1.0.8, a pre-release).
+# misaki[ja] is not used: it brings pyopenjtalk and a large dictionary, and kokoro_voice.py needs neither.
+misaki==0.9.4
+addict==2.4.0
+regex==2026.12.10
+fugashi==1.5.2
+jaconv==0.5.0
+mojimoji==0.0.13
+unidic-lite==1.0.8

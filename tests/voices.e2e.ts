@@ -93,7 +93,10 @@ try{
   await voices.getByText('The voice is a one-time download').waitFor({state:'detached'});await heard(voices);await heard(page);
   // A row's play button: the sample in that voice, to its end.
   await voices.getByLabel('Play Flat robot, low',{exact:true}).click();await voices.getByLabel('Stop Flat robot, low',{exact:true}).waitFor({timeout:60000});await voices.getByLabel('Play Flat robot, low',{exact:true}).waitFor({timeout:60000});
-  assert.deepEqual([...new Set(await events(voices))].sort(),['audio','end']);
+  assert.deepEqual([...new Set(await events(voices))].sort(),['audio','end','play'],'the line gives the window the floor, then its sound');
+  // A Japanese line is said as Japanese: about 2.5 s, where the English reader takes 12 to name its characters.
+  const japanese=await voices.evaluate(voice=>new Promise<number>((resolve,reject)=>{let seconds=0;window.desktop.onSpeech((event:any)=>{if(event.id!=='japanese')return;if(event.type==='audio')seconds+=atob(event.pcm).length/2/event.rate;else if(event.type==='end')resolve(seconds);else if(event.type==='error')reject(Error(event.text));});window.desktop.invoke('speakStart',{id:'japanese',pieces:['今日は晴れです。散歩に行こう。'],voice}).catch(reject);}),{...state.voices!.list[0],a:'bm_lewis',b:'bm_fable',balance:50,speed:1});
+  assert.ok(japanese>1&&japanese<4,'the Japanese line took '+japanese+' s');
   // The editor's Play loops the sample; a slider moved while it plays keeps it playing, and Stop stops it.
   await voices.locator('.voices-pick',{hasText:'Flat robot, high'}).click();await voices.getByLabel('Play this voice',{exact:true}).click();await voices.locator('.voices-wave.is-live').waitFor({timeout:60000});assert.equal(await voices.locator('.voices-wave-hint').count(),0);
   const drawn=()=>voices.locator('.voices-wave canvas').evaluate((canvas:HTMLCanvasElement)=>{const pixels=canvas.getContext('2d')!.getImageData(0,0,canvas.width,canvas.height).data;let inked=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i])inked++;return inked;});
@@ -105,7 +108,7 @@ try{
   await voices.getByLabel('Stop',{exact:true}).click();assert.equal(await voices.locator('.voices-wave.is-live').count(),0);
   // Listen under a reply reads it to the end in the chat's voice, without the code block.
   await page.locator('[data-chat-id="'+chat.id+'"] .chat-link').click();await listen.click();await page.getByRole('button',{name:'Stop reading',exact:true}).waitFor({timeout:60000});await capture('index.html','listen-playing');
-  await listen.waitFor({timeout:90000});assert.deepEqual([...new Set(await events(page))].sort(),['audio','end']);assert.equal((await events(page)).filter(type=>type==='audio').length,2,'two pieces: the first sentence, then the rest');
+  await listen.waitFor({timeout:90000});assert.deepEqual([...new Set(await events(page))].sort(),['audio','end','play']);assert.equal((await events(page)).filter(type=>type==='audio').length,2,'two pieces: the first sentence, then the rest');
   await listen.click();await page.getByRole('button',{name:'Stop reading',exact:true}).click();await listen.waitFor();
   // Speak replies: a reply that finishes while its chat is on screen is read aloud by itself, once.
   await (await chatOptions(page)).getByRole('switch',{name:'Speak replies',exact:true}).click();state=await pollState(page,s=>!!s.voices!.speakReplies&&!!s.claude?.models?.length);

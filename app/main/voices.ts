@@ -1,6 +1,7 @@
 // voices: the saved voices and the voice that speaks replies (Koan 2026-11-15); module state stays in main.ts.
-import {backend,claude,heldZyphraKey,holdZyphraKey,pluginRuntime,store,voiceInstall,voiceProgress} from '../main';
+import {backend,claude,emit,heldZyphraKey,holdZyphraKey,installing,pluginRuntime,pluginsChanging,quitting,store,voiceInstall,voiceProgress} from '../main';
 import {modelLabel} from '../models';
+import type {NativePluginInstall} from '../native-plugins';
 import {picker} from '../pickers';
 import {readReplyEngine} from '../reply-engines';
 import {ROOM_TILES,roomChats,roomModels,type RoomView} from '../room';
@@ -16,6 +17,18 @@ import {listeningView,voiceTestEndpoint} from './voice';
 export function voicesRow():VoicesRow{return store.all<any>('settings').find(row=>row.id==='voices')||{id:'voices'};}
 /** Kokoro's packages are in the runtime folder and its model passed its check on the last Install. */
 export function voicesInstalled(){return featureInstalled('voices')&&voicesRow().installed===true;}
+/** A voice installed before its Japanese reader existed (Koan 2026-12-16) picks the reader up by itself, once a start.
+ * The new runtime folder is made beside the one in use and holds nothing up: the voice speaks as before until it is
+ * there, and goes on so when it cannot be had. An install or a plugin change meanwhile wins; the next start tries again. */
+export async function addJapaneseReader(){
+ if(!voicesInstalled()||featureInstalled('voices-japanese')||installing||pluginsChanging)return;
+ const before=pluginRuntime() as any,features=[...new Set([...before.features,'voices-japanese'])];
+ try{
+  const runtime=await backend.host('plugin_runtime_prepare',{sources:store.all<NativePluginInstall>('native-plugin').filter(row=>row.enabled&&row.hermes).map(row=>row.directory),features},undefined,features.includes('speech-gpu')?2700000:undefined);
+  if(quitting||installing||pluginsChanging||(pluginRuntime() as any)?.hash!==before.hash)return;
+  store.put('settings',{id:'plugin-runtime',runtime});emit();
+ }catch(error){console.warn('The voice\'s Japanese reader was not added:',backend.scrubber.text(String(error)).slice(0,600));}
+}
 /** The reply engine in use (Koan 2026-11-16: Kokoro or Zonos 3 Mini) and the Zonos voice. */
 export function replyEngine(){return readReplyEngine(voicesRow(),voicesInstalled());}
 export function voicesView():VoicesView{
