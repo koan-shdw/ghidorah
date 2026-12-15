@@ -35,6 +35,12 @@ test('a voice is checked before it is saved or spoken',()=>{
  assert.deepEqual(speakRequest(['Hello.'],{...voice,a:'am_onyx',b:'bf_emma',balance:37,speed:1.3}),{pieces:['Hello.'],a:'am_onyx',b:'bf_emma',balance:37,speed:1.3});
  assert.deepEqual(speakRequest(['Hello.'],{...voice,b:'bf_emma',balance:0}),{pieces:['Hello.'],a:'af_heart',b:'',balance:0,speed:1},'a second voice at nothing is one voice');
  for(const pieces of [[],[''],['x'.repeat(2001)],Array(401).fill('a'),'Hello.',[1]])assert.throws(()=>speakRequest(pieces,voice));
+ // The line's reading speed is added to the voice's own, past what a saved voice may have (Koan 2026-12-13: for a
+ // voice saved at 1.4, the most a voice may have, the speed button changed nothing while it was held inside that).
+ assert.deepEqual([1,1.2,1.4].map(rate=>speakRequest(['Hello.'],{...voice,speed:1.4},rate).speed),[1.4,1.68,1.96]);
+ assert.deepEqual([1,1.2,1.4].map(rate=>speakRequest(['Hello.'],{...voice,speed:1.35},rate).speed),[1.35,1.62,1.89]);
+ assert.equal(speakRequest(['Hello.'],voice,1.2).speed,1.2);
+ for(const rate of [3,0,-1,'1.4',null,undefined,NaN])assert.equal(speakRequest(['Hello.'],{...voice,speed:1.4},rate).speed,1.4,'a speed that is not offered changes nothing');
 });
 
 test('a voice is described in one line, and a chat speaks in its app\'s voice',()=>{
@@ -175,8 +181,9 @@ test('a window reads when it is given the floor, stops when the floor is taken b
   // A dictation's hush is for sound outside the line (the Voices editor): the editor hears of it.
   hear({id:'',type:'hush'});assert.equal(told,1);off();
   // The floor comes back: it reads from the piece it was stopped in, to the end.
-  hear({id:join.id,type:'play',key:'turn:one',pieces,voice,from:1});
-  assert.deepEqual(last('speakStart').pieces,pieces.slice(1));sound=last('speakStart').id;
+  // The line's reading speed goes with the request for the sound, beside the voice (Koan 2026-12-13).
+  hear({id:join.id,type:'play',key:'turn:one',pieces,voice,from:1,rate:1.4});
+  assert.deepEqual(last('speakStart').pieces,pieces.slice(1));assert.equal(last('speakStart').rate,1.4);assert.deepEqual(last('speakStart').voice,voice);sound=last('speakStart').id;
   for(let index=0;index<pieces.length-1;index++)hear({id:sound,type:'audio',index,rate:24000,pcm});
   hear({id:sound,type:'end'});for(const source of sources.slice(2))source.onended!();
   assert.equal(await said,true);assert.deepEqual(last('lineEnded'),{id:join.id,finished:true});assert.equal(speaker.phase('turn:one'),'');

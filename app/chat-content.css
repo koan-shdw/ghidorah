@@ -68,6 +68,15 @@
 .activity-group summary:focus-visible,.activity-file:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .activity-file:hover{color:var(--text);background:none}
 .activity-files{display:flex;flex-wrap:wrap;gap:var(--space-4);font-size:var(--fs-ui);color:var(--muted)}
+/* A picture a row read (Koan 2026-12-15): small on the row's line, larger in the open row; a click opens it large. */
+.activity-thumb{display:inline-flex;flex:none;min-width:1px;min-height:1px}
+.activity-thumb button{height:96px;padding:0;border:0;border-radius:var(--r-sm);background:none;box-shadow:0 0 0 1px var(--line);overflow:hidden;cursor:zoom-in}
+.activity-thumb.is-small{margin:-5px 0}
+.activity-thumb.is-small button{height:22px}
+.activity-thumb img{display:block;width:auto;height:100%;max-width:240px;object-fit:cover}
+.activity-thumb.is-small img{max-width:44px}
+.activity-thumb button:hover{box-shadow:0 0 0 1px var(--focus-line)}
+.activity-pictures{display:flex;flex-wrap:wrap;gap:var(--space-4)}
 .markdown .link-site-icon{display:inline-block;width:1em;height:1em;margin-right:.25em;vertical-align:-.12em;object-fit:contain}
 .user-message .user-markdown{font:inherit;white-space:normal}
 .user-markdown>:last-child{margin-bottom:0}

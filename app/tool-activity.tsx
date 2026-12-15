@@ -2,7 +2,7 @@
 // line ("Ran 12 actions · 1 failed", or the current action while it works), rows in plain words in one rounded box,
 // a row opens to its command and output, a read's lines or an edit's old and new lines. Tris's own internal steps
 // are not listed.
-import React,{useContext,useEffect,useState} from 'react';
+import React,{useContext,useEffect,useRef,useState} from 'react';
 import {ChatViewContext} from './chat-view';
 import type {ToolCall} from './types';
 import {toolResultFailed} from './tool-result';
@@ -55,6 +55,27 @@ export function activityInfo(tool:ToolCall){
 // A picture or document saved as its file (store.filePointers, both shapes): the file and its size.
 const placeOf=(part:any)=>part?.source?.type==='file'?part.source:typeof part?.file?.path==='string'&&typeof part.file.bytes==='number'?part.file:null;
 const placeText=(part:any)=>{const place=placeOf(part);return place?`${['document','pdf'].includes(part.type)?'Document':'Picture'}: ${place.path} (${Math.max(1,Math.round((place.bytes||0)/1024))} KB)`:'';};
+// The pictures a result holds as their files (Koan 2026-12-15): a row that read a picture shows it small.
+const pictureFile=/\.(png|jpe?g|gif|webp|avif|svg)$/i;
+export function resultPictures(value:any):string[]{
+ const parts=Array.isArray(value)?value:Array.isArray(value?.content)?value.content:[value];
+ return [...new Set<string>(parts.map((part:any)=>placeOf(part)?.path).filter((file:unknown):file is string=>typeof file==='string'&&pictureFile.test(file)))].slice(0,4);
+}
+// A picture a tool read, small; a click opens it large in the app. It is shown under the grant a chat gets for a
+// picture in its text (chatLink, inline), asked for when the row comes into sight; a file that has gone, or one a
+// chat may not open, shows nothing.
+function PictureThumb({turnId,file,small=false}:{turnId:string;file:string;small?:boolean}){
+ const spot=useRef<HTMLSpanElement>(null),[seen,setSeen]=useState(false),[url,setUrl]=useState('');
+ useEffect(()=>{const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)){setSeen(true);observer.disconnect();}},{rootMargin:'200px'});if(spot.current)observer.observe(spot.current);return()=>observer.disconnect();},[]);
+ useEffect(()=>{
+  if(!seen)return;let current=true,granted='';
+  const release=()=>{if(granted)void window.desktop.invoke('chatLink',{turnId,href:granted,inline:'close'}).catch(()=>{});};
+  void window.desktop.invoke('chatLink',{turnId,href:file,inline:true}).then(value=>{granted=value.url;if(!current)release();else if(value.kind==='image')setUrl(value.url);},()=>{});
+  return()=>{current=false;release();};
+ },[turnId,file,seen]);
+ const open=(event:React.MouseEvent)=>{event.preventDefault();event.stopPropagation();void window.desktop.invoke('chatLink',{turnId,href:file}).catch(()=>{});};
+ return <span ref={spot} className={'activity-thumb'+(small?' is-small':'')}>{url&&<button type="button" title={'Open '+base(file)} aria-label={'Open the picture '+base(file)} onClick={open}><img alt="" src={url} draggable={false} onError={()=>setUrl('')}/></button>}</span>;
+}
 // A result as the text a person reads.
 export function resultText(value:any):string{
  if(value==null)return '';
@@ -101,9 +122,11 @@ function ActionRow({row,open:initial,fileLink}:{row:Row;open:boolean;fileLink:(f
  // A pushed state carries long results cut; the open row shows the whole one.
  useEffect(()=>{if(open&&tool.resultCut&&!whole)void window.desktop.invoke('toolResult',{turnId:tool.turnId,id:tool.id}).then(result=>setWhole({result}),()=>{});},[open,tool.resultCut,tool.id,whole]);
  const shown=whole?{...activityInfo({...tool,result:whole.result}),tool:{...tool,result:whole.result}}:row;
+ // The pictures the row read: the first one small on its line, all of them larger when it is open.
+ const pictures=resultPictures(row.result),links=files.length?<div className="activity-files">{files.map(file=>fileLink(file,tool))}</div>:null;
  return <details className="activity" open={open} data-tool-id={tool.id} data-status={state} onToggle={event=>setOpen(event.currentTarget.open)}>
-  <summary><span className="activity-words">{words}</span>{counts&&<span className="activity-counts" aria-label={`${counts.added} lines added, ${counts.removed} lines removed`}><span>+{counts.added}</span> <span>−{counts.removed}</span></span>}{state==='running'&&<span className="activity-spin" role="status" aria-label="Running"/>}{state==='uncertain'&&<span className="activity-flag">needs checking</span>}{state==='stopped'&&<span className="activity-flag">stopped</span>}<span className="activity-chevron" aria-hidden="true">›</span>{time&&<span className="activity-time">{time}</span>}</summary>
-  {open&&<div className="activity-body"><Detail row={shown} fileLinks={files.length?<div className="activity-files">{files.map(file=>fileLink(file,tool))}</div>:null}/></div>}
+  <summary><span className="activity-words">{words}</span>{!open&&pictures[0]&&<PictureThumb small turnId={tool.turnId} file={pictures[0]}/>}{counts&&<span className="activity-counts" aria-label={`${counts.added} lines added, ${counts.removed} lines removed`}><span>+{counts.added}</span> <span>−{counts.removed}</span></span>}{state==='running'&&<span className="activity-spin" role="status" aria-label="Running"/>}{state==='uncertain'&&<span className="activity-flag">needs checking</span>}{state==='stopped'&&<span className="activity-flag">stopped</span>}<span className="activity-chevron" aria-hidden="true">›</span>{time&&<span className="activity-time">{time}</span>}</summary>
+  {open&&<div className="activity-body"><Detail row={shown} fileLinks={pictures.length?<>{links}<div className="activity-pictures">{pictures.map(file=><PictureThumb key={file} turnId={tool.turnId} file={file}/>)}</div></>:links}/></div>}
  </details>;
 }
 

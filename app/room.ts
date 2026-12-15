@@ -7,20 +7,38 @@ import type {SavedApp} from './saved-apps';
 import type {Chat,Turn} from './types';
 import type {LineRow,LineView} from './voice-line';
 
-/** A chat as the Room shows it. state: working (a reply is being written), needs (it waits for the owner), or quiet. */
-export interface RoomChat {id:string;title:string;app:string;voice:string;state:'working'|'needs'|'quiet'}
+/** A model a chat may answer with, as the Room's model box lists it (Koan 2026-12-15, his pick of the mockup's version
+ * 7). on: it answers the chat's next message, picked in its message box or always used. usable: it is connected and
+ * not held by a limit. */
+export interface RoomModel {id:string;label:string;on:boolean;usable:boolean}
+/** A chat as the Room shows it. state: working (a reply is being written), needs (it waits for the owner), or quiet.
+ * models: the chips of its message box. picker: who chooses the model when none of them is on. */
+export interface RoomChat {id:string;title:string;app:string;voice:string;state:'working'|'needs'|'quiet';models:RoomModel[];picker:string}
+/** A chat's models as its message box shows them: on for the one always used and for those picked. */
+export function roomModels(chat:Pick<Chat,'pool'|'selectedModels'|'selected'|'lockedModel'>,label:(model:string)=>string,usable:(model:string)=>boolean):RoomModel[]{
+ const picks=chat.selectedModels||(chat.selected?['deepseek-flash']:[]);
+ return (chat.pool||[]).map(id=>({id,label:label(id),on:id===chat.lockedModel||picks.includes(id),usable:usable(id)}));
+}
+/** What the model box says: the model that answers, how many when several do, or who picks when none is on. */
+export function modelSummary(chat:Pick<RoomChat,'models'|'picker'>){const on=chat.models.filter(model=>model.on);return on.length===1?on[0].label:on.length?on.length+' models':chat.picker+' picks';}
+/** Picking one model in the Room's box: it alone answers the chat from now on, as if its chip alone were picked in the
+ * chat's message box; null hands the choice back to the picker. A chat that always used a model (Always use) always
+ * uses the picked one instead, or none. */
+export function pickRoomModel(chat:Pick<Chat,'lockedModel'>,model:string|null):Pick<Chat,'selectedModels'|'selected'|'lockedModel'>{
+ return {selectedModels:model?[model]:[],selected:model==='deepseek-flash',...(chat.lockedModel&&chat.lockedModel!==model?{lockedModel:model}:{})};
+}
 /** engine: what reads replies aloud ('' when nothing is set up); listening: whether dictation is set up; onTop: the
  * Room is kept above the other windows. */
 export interface RoomView {chats:RoomChat[];engine:string;listening:boolean;onTop:boolean}
 export const ROOM_TILES=6;
 
 /** The chats the Room is offered: the most recently used, six of them. Side chats and archived chats are left out.
- * voiceOf: the name of the voice a chat is read in. */
-export function roomChats(chats:Chat[],turns:Turn[],apps:Pick<SavedApp,'name'|'chatIds'>[],voiceOf:(chat:Chat)=>string,limit=ROOM_TILES):RoomChat[]{
+ * voiceOf: the name of the voice a chat is read in. modelsOf: its models and who picks among them. */
+export function roomChats(chats:Chat[],turns:Turn[],apps:Pick<SavedApp,'name'|'chatIds'>[],voiceOf:(chat:Chat)=>string,limit=ROOM_TILES,modelsOf:(chat:Chat)=>Pick<RoomChat,'models'|'picker'>=()=>({models:[],picker:''})):RoomChat[]{
  const byChat=turnsByChat(turns);
  return chats.filter(chat=>!chat.archived&&!chat.parentChatId).sort((a,b)=>chatUpdated(b,byChat)-chatUpdated(a,byChat)).slice(0,limit).map(chat=>{
   const state=chatState(chat,byChat);
-  return {id:chat.id,title:chat.title,app:apps.find(app=>app.chatIds.includes(chat.id))?.name||'',voice:voiceOf(chat),state:state==='Needs input'?'needs':state==='Working'?'working':'quiet'};
+  return {id:chat.id,title:chat.title,app:apps.find(app=>app.chatIds.includes(chat.id))?.name||'',voice:voiceOf(chat),state:state==='Needs input'?'needs':state==='Working'?'working':'quiet',...modelsOf(chat)};
  });
 }
 
@@ -33,7 +51,7 @@ export interface RoomTile extends RoomChat {stand:'speaking'|'waiting'|'aside'|'
 export function roomTiles(room:RoomView,line:LineView,held:string[],limit=ROOM_TILES):RoomTile[]{
  const known=new Map(room.chats.map(chat=>[chat.id,chat]));
  const inLine:LineRow[]=[...(line.speaking?[line.speaking]:[]),...line.waiting,...line.aside];
- for(const row of [...inLine,...line.heard])if(row.chatId&&!known.has(row.chatId))known.set(row.chatId,{id:row.chatId,title:row.title,app:row.app,voice:'',state:'quiet'});
+ for(const row of [...inLine,...line.heard])if(row.chatId&&!known.has(row.chatId))known.set(row.chatId,{id:row.chatId,title:row.title,app:row.app,voice:'',state:'quiet',models:[],picker:''});
  const tile=(chat:RoomChat):RoomTile=>{
   const waiting=line.waiting.findIndex(row=>row.chatId===chat.id),aside=line.aside.find(row=>row.chatId===chat.id),heard=line.heard.find(row=>row.chatId===chat.id),again=aside?.id||heard?.id||'';
   if(line.speaking?.chatId===chat.id)return {...chat,stand:'speaking',order:0,entry:'',again:line.speaking.id};

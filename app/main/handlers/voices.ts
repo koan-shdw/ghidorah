@@ -3,6 +3,7 @@
 import {autoSpoken,backend,emit,holdZyphraKey,inlinePreviews,line,roomWindow,speaker,store,voiceInstall,watchLine,zonosSpeaker} from '../../main';
 import {isReplyEngine,isZonosVoice} from '../../reply-engines';
 import type {SavedApp} from '../../saved-apps';
+import {spokenPictures,spokenPieces} from '../../spoken-text';
 import type {Chat,Turn} from '../../types';
 import {RATES} from '../../voice-line';
 import {checkVoice,readVoices,speakRequest} from '../../voices';
@@ -10,7 +11,7 @@ import {checkZyphraKey} from '../../zonos-speaker';
 import {submitTurn} from '../context';
 import {projectFor,workingDirectory} from '../projects';
 import {snapshot} from '../snapshot';
-import {replyEngine,roomView,voiceKey,voicesInstalled,voicesRow,voicesView,zyphraEndpoint} from '../voices';
+import {replyEngine,roomApps,roomView,voiceKey,voicesInstalled,voicesRow,voicesView,zyphraEndpoint} from '../voices';
 
 export const voicesHandlers:Record<string,(args:any)=>any>={
   voicesState(){return {voices:voicesView()};},
@@ -88,12 +89,28 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
   // again: from the start (Play again); else a waiting reply from its start and one left half heard from where it was.
   linePlay({id,again,owner}){return {playing:line.play(String(id),owner,again===true)};},
   lineAway(){line.away();},
+  // Skip on a chat in the Room: whatever of that chat is speaking, half heard or waiting counts as heard.
+  lineDone({chatId}){return {done:line.done(String(chatId||''))};},
   // Read in turn is kept with the voices; the reading speed lasts while the app runs.
   lineTurns({on}){if(typeof on!=='boolean')throw Error('Choose on or off.');store.put('settings',{...voicesRow(),readInTurn:on});line.inTurn(on);},
   lineRate({rate}){if(!RATES.includes(rate))throw Error('Choose a reading speed from the list.');line.speed(rate);},
-  // The Room (room.ts): the chats it shows, with the apps' icons once, as it opens. What it sends goes to the chat
-  // as a typed message would.
-  roomState(){return {room:roomView(snapshot({tools:false})),apps:store.all<SavedApp>('saved-app').map(({name,icon,chatIds})=>({name,icon,chatIds}))};},
+  // The Room (room.ts): the chats it shows, with the apps' icons as it opens; main sends the apps again when they
+  // change (roomApps). What it sends goes to the chat as a typed message would.
+  roomState(){return {room:roomView(snapshot({tools:false})),apps:roomApps().apps};},
+  // A chat's last reply, for the Room to keep on its stage when nothing of the chat is being read (Koan 2026-12-13):
+  // its words in the pieces a voice reads, and its pictures. It comes from the chat itself, so a reply the Room never
+  // read is there too.
+  roomReply({chatId}){
+    const chat=typeof chatId==='string'?store.all<Chat>('chat').find(row=>row.id===chatId):undefined;
+    if(!chat||chat.archived)throw Error('Choose an available chat.');
+    const turns=store.where<Turn>('turn','chatId',chat.id),said=(turn:Turn)=>turn.status==='completed'||turn.status==='partial';
+    for(const turn of turns.filter(turn=>!turn.parentTurnId&&!turn.automatic&&!turn.contextSnapshot).sort((a,b)=>b.created-a.created)){
+      const text=turn.jobs?.length?turn.jobs.map(id=>turns.find(row=>row.id===id)).filter((job):job is Turn=>!!job&&said(job)&&!!job.text.trim()).map(job=>job.text).join('\n\n'):said(turn)?turn.text:'';
+      const pieces=spokenPieces(text);
+      if(pieces.length)return {turnId:turn.id,pieces,pictures:spokenPictures(text)};
+    }
+    return {turnId:'',pieces:[],pictures:[]};
+  },
   async roomSend({id,chatId,text}){
     if(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||typeof chatId!=='string'||typeof text!=='string'||!text.trim())throw Error('Say something to send.');
     const chat=store.all<Chat>('chat').find(row=>row.id===chatId);
@@ -111,11 +128,12 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
   // The sound itself, for the window that has the floor (or the Voices editor's plain take). The engine in use
   // speaks: Kokoro on this PC, or Zonos 3 Mini in its chosen voice (a saved voice's blend and speed are Kokoro's; its
   // effects are added either way).
-  async speakStart({id,pieces,voice,owner}){
+  // rate: the line's reading speed, on top of the voice's own (speakRequest).
+  async speakStart({id,pieces,voice,rate,owner}){
     const reply=replyEngine();
     if(!reply.engine)throw Error('Install the voice in Voices first.');
     if(typeof id!=='string'||!/^[A-Za-z0-9-]{1,80}$/.test(id)||!Number.isInteger(owner))throw Error('Invalid speech.');
-    const request=speakRequest(pieces,voice);
+    const request=speakRequest(pieces,voice,rate);
     if(reply.engine==='zonos'){speaker.release(owner);await zonosSpeaker.speak(id,owner,{pieces:request.pieces,voice:reply.zonos.voice});}
     else{zonosSpeaker.release(owner);await speaker.speak(voiceKey(),id,owner,request);}
     return {started:true};

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {roomChats,roomTiles,type RoomView} from '../app/room';
+import {modelSummary,pickRoomModel,roomChats,roomModels,roomTiles,type RoomView} from '../app/room';
 import {spokenPictures,spokenPieces} from '../app/spoken-text';
 import type {Chat,Turn} from '../app/types';
 import type {LineRow,LineSpoken,LineView} from '../app/voice-line';
@@ -17,13 +17,37 @@ test('the Room is offered the six most recently used chats, each with its state,
  const turns=[turn('b','running',40),turn('e','waiting',21),turn('a','completed',11),turn('f','needs-model',1)];
  const offered=roomChats(chats,turns,[{name:'Frame Studio',chatIds:['b']}],own=>own.id==='b'?'Ring machine':'Heart');
  assert.deepEqual(offered.map(own=>own.id),['b','e','a','i','h','g'],'newest first; archived chats and side chats are left out');
- assert.deepEqual(offered[0],{id:'b',title:'Chat b',app:'Frame Studio',voice:'Ring machine',state:'working'});
+ assert.deepEqual(offered[0],{id:'b',title:'Chat b',app:'Frame Studio',voice:'Ring machine',state:'working',models:[],picker:''});
  assert.deepEqual(offered.slice(1,3).map(own=>[own.id,own.app,own.voice,own.state]),[['e','','Heart','needs'],['a','','Heart','quiet']]);
  assert.equal(roomChats(chats,turns,[],()=>'',2).length,2);
+ const withModels=roomChats(chats,turns,[],()=>'',1,own=>({models:[{id:'m',label:'Model of '+own.id,on:true,usable:true}],picker:'Jev'}))[0];
+ assert.deepEqual([withModels.models[0].label,withModels.picker],['Model of b','Jev'],'each chat comes with its models and who picks among them');
+});
+
+// Koan 2026-12-15, his pick of the mockup's version 7: a box under the chat's name shows the model it answers with,
+// and one picked there answers the chat from now on.
+test('the model box: a chat\'s models as its message box shows them, and what picking one changes',()=>{
+ const label=(model:string)=>model.toUpperCase(),usable=(model:string)=>model!=='gone';
+ const models=(own:Partial<Chat>)=>roomModels(own as Chat,label,usable);
+ assert.deepEqual(models({pool:['a','b','gone'],selectedModels:['b']}),[{id:'a',label:'A',on:false,usable:true},{id:'b',label:'B',on:true,usable:true},{id:'gone',label:'GONE',on:false,usable:false}]);
+ assert.deepEqual(models({pool:['a','b'],selectedModels:['b'],lockedModel:'a'}).map(model=>model.on),[true,true],'the one always used answers as well as those picked');
+ assert.deepEqual(models({pool:['deepseek-flash','a'],selected:true}).map(model=>model.on),[true,false],'a chat from before model chips, with DeepSeek ticked');
+ assert.deepEqual(models({}),[]);
+ // What the box says.
+ const said=(own:Partial<Chat>)=>modelSummary({models:models(own),picker:'Jev'});
+ assert.deepEqual([said({pool:['a','b'],selectedModels:['b']}),said({pool:['a','b'],selectedModels:['a','b']}),said({pool:['a','b'],selectedModels:[]}),said({pool:['a'],selectedModels:['left-the-chat']})],['B','2 models','Jev picks','Jev picks']);
+ // Picking one: it alone is picked. Always use moves with it; a chat without one gets none.
+ assert.deepEqual(pickRoomModel({},'b'),{selectedModels:['b'],selected:false});
+ assert.deepEqual(pickRoomModel({lockedModel:null},'deepseek-flash'),{selectedModels:['deepseek-flash'],selected:true});
+ assert.deepEqual(pickRoomModel({lockedModel:'a'},'b'),{selectedModels:['b'],selected:false,lockedModel:'b'});
+ assert.deepEqual(pickRoomModel({lockedModel:'b'},'b'),{selectedModels:['b'],selected:false},'the one always used, picked again, stays as it is');
+ // Handing the choice back to the picker: nothing is picked and nothing is always used.
+ assert.deepEqual(pickRoomModel({lockedModel:'a'},null),{selectedModels:[],selected:false,lockedModel:null});
+ assert.deepEqual(pickRoomModel({},null),{selectedModels:[],selected:false});
 });
 
 test('a tile says where its chat stands in the line, and keeps its place while the Room is open',()=>{
- const room:RoomView={chats:['a','b','c'].map(id=>({id,title:'Chat '+id,app:'',voice:'Heart',state:id==='c'?'working' as const:'quiet' as const})),engine:'kokoro',listening:true,onTop:false};
+ const room:RoomView={chats:['a','b','c'].map(id=>({id,title:'Chat '+id,app:'',voice:'Heart',state:id==='c'?'working' as const:'quiet' as const,models:[],picker:''})),engine:'kokoro',listening:true,onTop:false};
  const first=roomTiles(room,line(),[]);
  assert.deepEqual(first.map(tile=>[tile.id,tile.stand]),[['a','quiet'],['b','quiet'],['c','working']]);
  // b speaks, a and a chat the Room was not offered (x) wait, c was heard but is working again. entry is what a press

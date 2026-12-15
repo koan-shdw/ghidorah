@@ -137,8 +137,7 @@ import {connectionsHandlers} from './main/handlers/connections';
 import {pluginsHandlers} from './main/handlers/plugins';
 import {settingsHandlers} from './main/handlers/settings';
 import {voicesHandlers} from './main/handlers/voices';
-import {roomView,voicesRow,voicesView,zyphraEndpoint,zyphraKey} from './main/voices';
-import {SPEED,type SavedVoice} from './voices';
+import {roomApps,roomView,voicesRow,voicesView,zyphraEndpoint,zyphraKey} from './main/voices';
 import {sharingHandlers} from './main/handlers/sharing';
 import {windowsHandlers} from './main/handlers/windows';
 import {workspaceHandlers} from './main/handlers/workspace';
@@ -552,8 +551,10 @@ const speakOwners=new Set<number>();
 const lineWatchers=new Set<number>();
 const toWindow=(owner:number,channel:string,payload:unknown)=>{const target=webContents.fromId(owner);if(target&&!target.isDestroyed())target.send(channel,payload);};
 export const line:VoiceLine=new VoiceLine({
-  // The line's reading speed is added to the voice's own, within what a voice may have.
-  play:(owner,entry)=>toWindow(owner,'speech',{id:entry.id,type:'play',key:entry.key,pieces:entry.pieces,voice:line.rate===1?entry.voice:{...entry.voice as SavedVoice,speed:Math.min(SPEED.max,Math.round((entry.voice as SavedVoice).speed*line.rate*20)/20)},from:entry.from}),
+  // The line's reading speed goes beside the voice, not into it: it is added to the voice's own when the sound is
+  // asked for (speakStart), past what a saved voice may have. Held inside that limit, the speed button changed
+  // nothing for a voice already saved at it (Koan 2026-12-13).
+  play:(owner,entry)=>toWindow(owner,'speech',{id:entry.id,type:'play',key:entry.key,pieces:entry.pieces,voice:entry.voice,from:entry.from,rate:line.rate}),
   yield:(owner,id)=>toWindow(owner,'speech',{id,type:'yield'}),
   drop:(owner,id)=>toWindow(owner,'speech',{id,type:'drop'}),
   changed:()=>{const view=line.view();for(const id of lineWatchers)toWindow(id,'voice-line',view);},
@@ -565,14 +566,15 @@ export function watchLine(owner:number){
 export const voicesMethods=new Set(['voicesState','voicesSave','voicesRemove','voicesDefault','voicesInstall','voicesInstallCancel','speakStart','speakStop','lineJoin','lineEnded','lineAt','linePiece','lineRemove','window']);
 // The Room (Koan 2026-12-12; his pick: version 6 of its mockup): one window for every chat's voice, opened from the
 // mark in a title bar. It may watch and steer the line, dictate to a chat, send what was said and bring a chat's own
-// window forward; nothing else. roomSent: what it was last told about the chats.
+// window forward; nothing else. roomSent: what it was last told about the chats. roomAppsSent: the mark of the apps
+// (names, icons, chats) it was last sent.
 export let roomWindow:BrowserWindow|null=null;
-let roomSent='';
-export const roomMethods=new Set(['roomState','roomSend','roomOpenChat','roomPicture','lineState','lineJoin','lineEnded','lineAt','linePiece','lineRemove','lineHold','lineSkip','linePlay','lineAway','lineTurns','lineRate','roomPin','speakStart','speakStop','dictationStart','dictationAudio','dictationFinish','dictationCancel','dictationWarm','window']);
+let roomSent='',roomAppsSent='';
+export const roomMethods=new Set(['roomState','roomSend','roomOpenChat','roomPicture','roomReply','roomModel','lineState','lineJoin','lineEnded','lineAt','linePiece','lineRemove','lineHold','lineSkip','linePlay','lineAway','lineDone','lineTurns','lineRate','roomPin','speakStart','speakStop','dictationStart','dictationAudio','dictationFinish','dictationCancel','dictationWarm','window']);
 export function openRoom(parent:BrowserWindow=win){
   if(roomWindow&&!roomWindow.isDestroyed()){if(roomWindow.isMinimized())roomWindow.restore();roomWindow.show();roomWindow.focus();return;}
   const owner=parent.isDestroyed()?win:parent,bounds=owner.getBounds(),area=screen.getDisplayMatching(bounds).workArea;
-  roomSent='';
+  roomSent=roomAppsSent='';
   const view=roomWindow=new BrowserWindow({...visibleWindowBounds({x:bounds.x+Math.round((bounds.width-960)/2),y:bounds.y+90,width:960,height:600},area),minWidth:760,minHeight:520,show:false,frame:false,title:'Room',icon:nativeImage.createFromPath(path.join(app.getAppPath(),'assets/icon.png')),backgroundColor:'#141413',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
   view.webContents.setWindowOpenHandler(()=>({action:'deny'}));view.webContents.on('will-navigate',event=>event.preventDefault());
   if((voicesRow() as {roomOnTop?:unknown}).roomOnTop===true)view.setAlwaysOnTop(true);
@@ -871,7 +873,7 @@ export function emit(){
   const resets=[...health.rows().filter(row=>row.blocked&&row.reason==='limit'&&row.resetAt!==null&&row.resetAt>Date.now()).map(row=>row.resetAt!),...store.where<Turn>('turn','status','queued').filter(turn=>turn.resume&&turn.resume.at>Date.now()).map(turn=>turn.resume!.at),...carryTimes()];
   const next=resets.length?Math.min(...resets):null;
   if(next!==scheduledReset){clearTimeout(resetTimer);scheduledReset=next;if(next!==null){resetTimer=setTimeout(()=>{scheduledReset=null;emit();},Math.min(next-Date.now()+10,2147483647));resetTimer.unref();}}
-  if(updateTimer)return;updateTimer=setTimeout(()=>{updateTimer=null;if(!quitting)workNotifications?.scan(alwaysOn().desktopNotifications,notificationChatVisible,showWorkNotice,()=>{if(alwaysOn().questionSound&&!namespace.startsWith('Trismegistus/Test/'))shell.beep();});let shared:ReturnType<typeof snapshot>|undefined;const light=()=>shared??=snapshot({tools:false});for(const w of BrowserWindow.getAllWindows())if(!w.isDestroyed()&&!closingWindows.has(w)){if(w===voicesWindow){const voices=voicesView(),text=JSON.stringify(voices);if(text!==voicesSent){voicesSent=text;sendState(w,{voices});}continue;}if(w===roomWindow){const room=roomView(light()),text=JSON.stringify(room);if(text!==roomSent){roomSent=text;sendState(w,{room});}continue;}const job=[...jobWindows].find(([,window])=>window===w)?.[0];const chat=[...chatWindows].find(([,window])=>window===w)?.[0];const workspace=[...workspaceWindows.values()].find(entry=>entry.window===w);if(w===win)sendMainState(w,light());else if(workspace||job||chat)sendState(w,workspace?workspaceWindowState(workspace,light()):job?.startsWith('agent:')?agentSnapshot(job.slice(6),light()):job?jobSnapshot(job,light()):chatSnapshot(chat!,light()));}},32);
+  if(updateTimer)return;updateTimer=setTimeout(()=>{updateTimer=null;if(!quitting)workNotifications?.scan(alwaysOn().desktopNotifications,notificationChatVisible,showWorkNotice,()=>{if(alwaysOn().questionSound&&!namespace.startsWith('Trismegistus/Test/'))shell.beep();});let shared:ReturnType<typeof snapshot>|undefined;const light=()=>shared??=snapshot({tools:false});for(const w of BrowserWindow.getAllWindows())if(!w.isDestroyed()&&!closingWindows.has(w)){if(w===voicesWindow){const voices=voicesView(),text=JSON.stringify(voices);if(text!==voicesSent){voicesSent=text;sendState(w,{voices});}continue;}if(w===roomWindow){const room=roomView(light()),text=JSON.stringify(room),known=roomApps(),next:{room?:typeof room;roomApps?:typeof known.apps}={};if(text!==roomSent){roomSent=text;next.room=room;}if(known.mark!==roomAppsSent){roomAppsSent=known.mark;next.roomApps=known.apps;}if(next.room||next.roomApps)sendState(w,next);continue;}const job=[...jobWindows].find(([,window])=>window===w)?.[0];const chat=[...chatWindows].find(([,window])=>window===w)?.[0];const workspace=[...workspaceWindows.values()].find(entry=>entry.window===w);if(w===win)sendMainState(w,light());else if(workspace||job||chat)sendState(w,workspace?workspaceWindowState(workspace,light()):job?.startsWith('agent:')?agentSnapshot(job.slice(6),light()):job?jobSnapshot(job,light()):chatSnapshot(chat!,light()));}},32);
 }
 // Outputs saved whole by earlier versions move to their own table a few rows at a time, after the window is up
 // (store.splitResults, OUTPUTS 2026-11-09): 15 rows take about 25 ms, so typing never waits; the whole pass over a
@@ -1745,6 +1747,9 @@ app.whenReady().then(async()=>{
       if(event.senderFrame!==event.sender.mainFrame||event.senderFrame?.url!==pathToFileURL(path.join(__dirname,'index.html')).href+'#room'||!roomMethods.has(method))throw Error('Request refused');
       if(method==='window'){if(args?.action==='close')roomWindow.close();else if(args?.action==='minimize')roomWindow.minimize();return;}
       if((folderChanging||checkpointChanging)&&(method==='roomSend'||method==='dictationStart'))throw Error(folderChanging?'Wait for the working folder change to finish.':'Wait for file restoration to finish.');
+      // Talking to a chat from the Room skips its reply (Koan 2026-12-13): once the microphone is open and the line
+      // has given way, whatever of that chat was speaking, half heard or waiting counts as heard.
+      if(method==='dictationStart'){const session=await dictate();line.done(String(args?.chatId||''));return session;}
       return spoken?speakFor(event.sender):method.startsWith('dictation')?dictate():handlers[method](args||{});
     }
     if(voicesWindow&&event.sender===voicesWindow.webContents){

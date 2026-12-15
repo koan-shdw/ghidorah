@@ -32,6 +32,7 @@ import {changeProjectMode,projectFor,requireStableFolder,workingDirectory} from 
 import {remoteBinding} from '../remote';
 import {dropLimitCarry} from '../limit-carry';
 import {openPage,pageUrl} from '../sharing';
+import {pickRoomModel} from '../../room';
 import {pendingTurn} from '../../sidebar';
 import {replyRow,stopDeadline} from '../turns';
 import {dialog,nativeImage,shell} from 'electron';
@@ -258,6 +259,21 @@ export const chatsHandlers:Record<string,(args:any)=>any>={
   selectorModel({chatId,model}){const c=store.get<Chat>('chat',chatId);if(model!==null&&(!(c.pool||[]).includes(model)||!availableModels().includes(model)))throw Error('Add an available model to this chat first.');store.update<Chat>('chat',chatId,{selector:model});emit();},
   modelLock({chatId,model}){const c=store.get<Chat>('chat',chatId);if(model!==null&&!(c.pool||[]).includes(model))throw Error('Add this model to the chat first.');const locked=model===null||c.lockedModel===model?null:model;store.update<Chat>('chat',chatId,{lockedModel:locked});store.put('model-lock',{id:randomUUID(),chatId,model:locked,created:Date.now()});emit();},
   modelSelection({chatId,selected,model='deepseek-flash'}){if(typeof selected!=='boolean')throw Error('Invalid model selection');const c=store.get<Chat>('chat',chatId);if(selected&&!availableModels().includes(model))throw Error(unavailableMessage(model));const picks=c.selectedModels||(c.selected?['deepseek-flash']:[]);const next=selected?[...new Set([...picks,model])]:picks.filter(m=>m!==model);store.transaction(()=>{store.update<Chat>('chat',chatId,{selectedModels:next,selected:next.includes('deepseek-flash')});store.put('model-choice',{id:randomUUID(),chatId,model,selected,created:Date.now()});});emit();},
+  // The Room's model box (Koan 2026-12-15, his pick of the Room mockup's version 7): one model answers the chat from
+  // now on, as if its chip alone were picked in the chat's message box; null hands the choice back to the picker
+  // (room.ts, pickRoomModel). Each chip that changes is recorded as its click would be, and a moved Always use too.
+  roomModel({chatId,model}){
+    const c=store.all<Chat>('chat').find(row=>row.id===chatId);
+    if(!c||c.archived||c.parentChatId)throw Error('Choose an available chat.');
+    if(model!==null&&(typeof model!=='string'||!(c.pool||[]).includes(model)))throw Error('Add this model to the chat first.');
+    if(model!==null&&!availableModels().includes(model))throw Error(unavailableMessage(model));
+    const picks=c.selectedModels||(c.selected?['deepseek-flash']:[]),next=pickRoomModel(c,model),now=next.selectedModels||[];
+    store.transaction(()=>{
+      store.update<Chat>('chat',c.id,next);
+      for(const changed of [...picks.filter(id=>!now.includes(id)),...now.filter(id=>!picks.includes(id))])store.put('model-choice',{id:randomUUID(),chatId:c.id,model:changed,selected:now.includes(changed),created:Date.now()});
+      if('lockedModel' in next)store.put('model-lock',{id:randomUUID(),chatId:c.id,model:next.lockedModel,created:Date.now()});
+    });emit();
+  },
   mode({projectId,mode}){requireStableFolder();return changeProjectMode(projectId,mode);},
   effort({chatId,effort,model='deepseek-flash'}){const allowed=claude.models?.find(item=>item.id===model)?.efforts||Object.keys(modelEfforts(model));if(!allowed.includes(effort))throw Error('Unsupported effort');const c=store.get<Chat>('chat',chatId);store.update<Chat>('chat',chatId,{...(model==='deepseek-flash'?{effort}:{}),efforts:{...c.efforts,[model]:effort}});emit();},
   group({projectId,name}){const title=String(name).trim(),group=title&&title!=='Ungrouped'?(sidebar.groups().find(g=>g.name===title)||sidebar.group('create',{name:title})):null;for(const chat of store.all<Chat>('chat'))if(chat.projectId===projectId&&!chat.parentChatId)sidebar.chat('move',{chatId:chat.id,groupId:group?.id||null});emit();},

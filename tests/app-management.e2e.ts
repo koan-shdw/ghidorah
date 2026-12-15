@@ -61,6 +61,14 @@ try{
  }
  const pinned=await call('newChat');await call('selectorModel',{chatId:pinned,model:'deepseek-flash'});await call('modelLock',{chatId:pinned,model:'deepseek-flash'});const pinnedTurn=crypto.randomUUID();await call('submit',{id:pinnedTurn,chatId:pinned,text:'Pinned model direct response',models:[]});const pinnedState=await pollState(page,s=>s.turns.some(t=>t.id===pinnedTurn&&t.status==='completed'));assert.equal(pinnedState.turns.find(t=>t.id===pinnedTurn)!.routingUsage,undefined);
  await call('modelLock',{chatId:pinned,model:null});const autoTurn=crypto.randomUUID();await call('submit',{id:autoTurn,chatId:pinned,text:'Automatic model selection',models:[]});const autoState=await pollState(page,s=>s.turns.some(t=>t.id===autoTurn&&t.status==='completed'));assert.equal(autoState.turns.find(t=>t.id===autoTurn)!.routingUsage?.engine,'selector');
+ // The Room's model box (Koan 2026-12-15): a model picked there is the chat's one picked model from now on, Always
+ // use moves with it, and its first row hands the choice back to the picker. Nothing is sent by picking.
+ const boxed=await call('newChat');await call('addModel',{chatId:boxed,model:'deepseek-flash'});
+ const boxedChat=async()=>{const own=(await call('state')).chats.find((c:any)=>c.id===boxed);return {picked:own.selectedModels||[],always:own.lockedModel??null};};
+ await call('roomModel',{chatId:boxed,model:'deepseek-flash'});assert.deepEqual(await boxedChat(),{picked:['deepseek-flash'],always:null});
+ await call('modelLock',{chatId:boxed,model:'deepseek-flash'});await call('roomModel',{chatId:boxed,model:'deepseek-flash'});assert.deepEqual(await boxedChat(),{picked:['deepseek-flash'],always:'deepseek-flash'},'picked again, the one always used stays');
+ await call('roomModel',{chatId:boxed,model:null});assert.deepEqual(await boxedChat(),{picked:[],always:null});
+ await assert.rejects(call('roomModel',{chatId:boxed,model:'gpt-not-in-this-chat'}),/Add this model to the chat first/);await assert.rejects(call('roomModel',{chatId:'nobody',model:null}),/Choose an available chat/);
  const requests=(await fs.readFile(records,'utf8')).trim().split('\n').map(line=>JSON.parse(line));
  const request=requests.find(r=>r.tools?.some((t:any)=>t.function?.name==='add_app_todo'));assert.ok(request,'No direct app tools on the provider request');
  for(const name of ['create_app','update_app','list_apps','add_app_todo','link_app_chat','update_app_todo'])assert.ok(request.tools.some((t:any)=>t.function?.name===name),name+' needs an unnecessary lookup');

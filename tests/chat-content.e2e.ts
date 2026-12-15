@@ -33,6 +33,9 @@ const answer = 42;
 
 <script>window.injectionRan=true</script><iframe src="https://example.org"></iframe><img src="https://example.org/tracker" onerror="window.injectionRan=true"><input value="injected"><form action="https://example.org">Hidden form</form>`;
 store.update<Turn>('turn',turn.id,{text,status:'completed'});store.put('tool',{id:'read-demo',turnId:turn.id,name:'read_file',args:{path:'demo.ts'},result:'first line\nsecond line\nthird line',status:'completed'});store.put('tool',{id:'command-demo',turnId:turn.id,name:'terminal',args:{command:'node --version'},result:'v22.0.0',status:'completed'});
+// A picture a tool read, saved as where the file is (store.filePointers), and one whose file has gone.
+await fs.copyFile(path.join(root,'assets/icon.png'),path.join(folder,'page.png'));
+for(const [id,name] of [['read-picture','page.png'],['read-gone','gone.png']])store.put('tool',{id,turnId:turn.id,name:'Read',args:{file_path:path.join(folder,name)},result:{type:'image',file:{type:'image/png',path:path.join(folder,name),bytes:22179}},status:'completed'});
 const group=store.accept(crypto.randomUUID(),chat.id,'Parallel example'),side=store.chat(project.id);store.update<Chat>('chat',side.id,{parentChatId:chat.id,groupTurnId:group.id});const job=store.accept(crypto.randomUUID(),side.id,'Side job');store.update<Turn>('turn',job.id,{parentTurnId:group.id,text:'[Side file](demo.ts:3)',status:'completed'});store.update<Turn>('turn',group.id,{jobs:[job.id],status:'completed'});store.db.close();
 const instance=await electron.launch({executablePath:process.env.TRISMEGISTUS_EXE,args:process.env.TRISMEGISTUS_EXE?['--hidden']:[root,'--hidden'],env:{...process.env,TRISMEGISTUS_TEST_DATA:data}});
 await instance.evaluate(({BrowserWindow})=>{BrowserWindow.prototype.show=function(){};BrowserWindow.prototype.showInactive=function(){};BrowserWindow.prototype.focus=function(){};});
@@ -45,6 +48,19 @@ try{
  await page.getByLabel('Close settings',{exact:true}).click();await page.locator('[data-chat-id="'+chat.id+'"] .chat-link').click();
  await page.getByRole('heading',{name:'Implementation ready'}).waitFor();assert.equal(await page.locator('.markdown table tbody tr').count(),1);assert.equal(await page.locator('.markdown input:checked:disabled').count(),1);assert.equal(await page.locator('.markdown input:not([type=checkbox]),.markdown script,.markdown img:not(.link-site-icon),.markdown iframe,.markdown form').count(),0);assert.equal(await page.evaluate(()=>(window as any).injectionRan),undefined);
  assert.equal(await page.locator('.activity[open]').count(),0);await page.locator('.activity-group > summary').first().click();await page.locator('[data-tool-id="read-demo"] summary').click();await page.locator('[data-tool-id="read-demo"] pre').filter({hasText:'first line'}).waitFor();await page.locator('[data-tool-id="read-demo"] summary').click();
+ // A row that read a picture shows it small on its line (Koan 2026-12-15), under the grant a chat gets for a
+ // picture in its text. Open, the row shows it larger
+ // beside the file's place; a click on it opens the picture and leaves the row as it was. A file that has gone shows
+ // no picture.
+ const pictureRow=page.locator('[data-tool-id="read-picture"]'),small=pictureRow.locator('summary .activity-thumb.is-small img');await small.waitFor();
+ assert.match((await small.getAttribute('src'))!,/^tris-inline:\/\/[^/]+\/page\.png$/);await page.waitForFunction(()=>(document.querySelector('[data-tool-id="read-picture"] summary .activity-thumb img') as HTMLImageElement).naturalWidth>0);
+ assert.equal(await page.locator('[data-tool-id="read-demo"] .activity-thumb').count(),0);assert.equal(await page.locator('[data-tool-id="read-gone"] .activity-thumb img').count(),0);
+ const lineHeight=async(id:string)=>Math.round((await page.locator('[data-tool-id="'+id+'"] summary').boundingBox())!.height);assert.equal(await lineHeight('read-picture'),await lineHeight('read-demo'),'the small picture does not make its row taller');
+ await pictureRow.locator('summary .activity-words').click();const larger=pictureRow.locator('.activity-pictures .activity-thumb img');await larger.waitFor();
+ assert.equal(await pictureRow.locator('summary .activity-thumb').count(),0,'open, the picture is shown once, larger');assert.match(await pictureRow.locator('pre').innerText(),/^Picture: .*page\.png \(22 KB\)/);
+ assert.equal(Math.round((await larger.boundingBox())!.height),96);await capture('tool-picture');
+ await larger.click();await page.locator('.preview-host,.preview-toolbar').first().waitFor();assert.equal(await page.locator('[data-tool-id="read-picture"][open]').count(),1);
+ await page.getByLabel('Hide workspace').click();await pictureRow.locator('summary .activity-words').click();
  await page.evaluate("Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copiedCode=text;}}});");
  await page.getByRole('button',{name:'Copy code',exact:true}).click();await page.getByRole('button',{name:'Copy code',exact:true}).filter({hasText:'Copied'}).waitFor();assert.equal(await page.evaluate(()=>(window as any).copiedCode),'const answer = 42;\n');
  const stableLink=await page.getByRole('link',{name:'documentation',exact:true}).elementHandle();await call('draft',{chatId:chat.id,text:'Status update stability check'});await page.waitForTimeout(300);assert.equal(await stableLink!.evaluate(link=>link.isConnected),true,'Unchanged Markdown must retain its DOM across status updates');assert.equal(await page.getByRole('button',{name:'Copy code',exact:true}).textContent(),'Copied');await call('draft',{chatId:chat.id,text:''});

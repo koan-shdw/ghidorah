@@ -25,9 +25,10 @@ export function useLine(){return useSyncExternalStore(watch,()=>view);}
 
 /** Five bars that move while a voice speaks. */
 export function LineWave({still=false}:{still?:boolean}){return <span className={'line-wave'+(still?' is-still':'')} aria-hidden="true"><i/><i/><i/><i/><i/></span>;}
-/** A chat's picture in the line: its app's icon, or two letters of the app (or the chat) on the house tile. */
+/** A chat's picture in the line: its app's icon, or two letters of the app (or the chat) on the house tile. A side
+ * chat is in no app's list of chats but is called by its parent's app, so the app is also found by that name. */
 export function LineTile({chatId,name,apps,size}:{chatId:string;name:string;apps?:Pick<SavedApp,'name'|'icon'|'chatIds'>[];size:number}){
- const app=apps?.find(row=>row.chatIds.includes(chatId));
+ const app=apps?.find(row=>row.chatIds.includes(chatId))||apps?.find(row=>row.name===name);
  return <span className="line-tile" style={{'--line-tile':size+'px',fontSize:Math.round(size*0.58)} as React.CSSProperties} aria-hidden="true"><span className="chat-app-icon">{app?.icon?<img alt="" src={app.icon} draggable={false}/>:<span>{(app?.name||name||'?').slice(0,2).toUpperCase()}</span>}</span></span>;
 }
 /** What the line calls a row: its app and its chat, or the chat alone. */

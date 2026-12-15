@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {activityInfo,ToolActivity,editLines,resultText,took} from '../app/tool-activity';
+import {activityInfo,ToolActivity,editLines,resultPictures,resultText,took} from '../app/tool-activity';
 import {ChatViewContext} from '../app/chat-view';
 import type {ToolCall} from '../app/types';
 const tool=(values:Partial<ToolCall>={}):ToolCall=>({id:'edit',turnId:'original-turn',name:'patch',args:{path:'app/file.ts'},result:{success:true,diff:'--- app/file.ts\n+++ app/file.ts\n@@ -1,2 +1,3 @@\n keep\n-old\n+new\n+++ payload'},status:'completed',...values});
@@ -38,6 +38,17 @@ test('A2: rows in plain words, internal steps hidden, a closed line that names t
  // A picture saved as its file (store.filePointers) reads as the file and its size, not as a wall of base64.
  assert.equal(resultText([{type:'image',source:{type:'file',path:'I:\\pics\\a.jpg',media_type:'image/jpeg',bytes:450000}}]),'Picture: I:\\pics\\a.jpg (439 KB)');
  assert.equal(resultText({type:'image',file:{type:'image/jpeg',originalSize:900000,path:'I:\\pics\\a.jpg',bytes:450000}}),'Picture: I:\\pics\\a.jpg (439 KB)');
+ // The row that read a picture shows it small (Koan 2026-12-15): the files of the pictures, each once, documents left out.
+ assert.deepEqual(resultPictures([{type:'text',text:'Read it.'},{type:'image',source:{type:'file',path:'I:\\pics\\a.jpg',bytes:450000}},{type:'image',source:{type:'file',path:'I:\\pics\\a.jpg',bytes:450000}}]),['I:\\pics\\a.jpg']);
+ assert.deepEqual(resultPictures({type:'image',file:{path:'I:\\pics\\page.PNG',bytes:9}}),['I:\\pics\\page.PNG']);
+ assert.deepEqual(resultPictures({content:[{type:'image',source:{type:'file',path:'I:\\pics\\b.webp',bytes:9}}]}),['I:\\pics\\b.webp']);
+ assert.deepEqual(resultPictures({type:'document',source:{type:'file',path:'I:\\docs\\a.pdf',bytes:9}}),[]);
+ for(const none of [null,'Picture: I:\\pics\\a.jpg (1 KB)',{output:'done'},[{type:'image',source:{type:'base64',data:'AAAA'}}]])assert.deepEqual(resultPictures(none),[]);
+ const withPicture=tool({id:'look',name:'Read',args:{file_path:'I:\\pics\\a.jpg'},result:{type:'image',file:{path:'I:\\pics\\a.jpg',bytes:450000}}});
+ const closed=renderToStaticMarkup(React.createElement(ToolActivity,{tools:[withPicture]}));assert.doesNotMatch(closed,/activity-thumb/,'a closed list draws no rows');
+ const opened=renderToStaticMarkup(React.createElement(ChatViewContext.Provider,{value:'verbose'},React.createElement(ToolActivity,{tools:[withPicture]})));
+ assert.match(opened,/class="activity-pictures"><span class="activity-thumb"><\/span>/,'the open row holds a place for the picture, filled once the chat is granted it');
+ assert.doesNotMatch(renderToStaticMarkup(React.createElement(ChatViewContext.Provider,{value:'verbose'},React.createElement(ToolActivity,{tools:[tool()]}))),/activity-thumb|activity-pictures/);
 
  const tools=[tool(),tool({id:'cmd',name:'terminal',args:{command:'node --version'},result:'v24',status:'running'}),tool({id:'failed',result:{success:false,error:'No files modified'}}),tool({id:'check',name:'inspect_action',status:'completed',result:'ok'})];
  const normal=renderToStaticMarkup(React.createElement(ToolActivity,{tools}));

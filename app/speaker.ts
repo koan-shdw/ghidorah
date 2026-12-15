@@ -49,7 +49,7 @@ function receive(event:SpokenEvent|LineEvent){
  // The voice gives way to the microphone (Koan 2026-12-12). Main takes the floor back from the line itself; a hush
  // stops what is outside the line (the Voices editor's take) and whoever plays sound of its own hears of it.
  if(event.type==='hush'){if(current&&!current.line)halt();for(const listener of hushed)listener();return;}
- if(event.type==='play'){void start(event.key,event.pieces.slice(event.from),event.voice as SavedVoice,false,event.id,event.from);return;}
+ if(event.type==='play'){void start(event.key,event.pieces.slice(event.from),event.voice as SavedVoice,false,event.id,event.from,event.rate);return;}
  if(event.type==='yield'){const job=current;if(job&&job.line===event.id){const at=job.from+job.ended;halt(false);void invoke('lineAt',{id:event.id,at}).catch(()=>{});}return;}
  if(event.type==='drop'){answered(event.id,false);return;}
  const job=current;if(!job||event.id!==job.id)return;
@@ -69,14 +69,15 @@ function receive(event:SpokenEvent|LineEvent){
  else if(event.type==='error'){problem={key:job.key,text:event.text||'The voice stopped.'};finish(job,false);}
 }
 function connect(){if(!connected){connected=true;window.desktop.onSpeech(receive);}}
-function start(key:string,pieces:string[],voice:SavedVoice,raw:boolean,line='',from=0){
+// rate: the line's reading speed, on top of the voice's own.
+function start(key:string,pieces:string[],voice:SavedVoice,raw:boolean,line='',from=0,rate=1){
  halt();connect();
  problem=null;
  if(!raw){context??=new AudioContext({sampleRate:RATE});void context.resume();}
  return new Promise<Float32Array[]|boolean>(resolve=>{
   const job:Job={key,id:crypto.randomUUID(),voice,raw:raw?[]:null,next:0,sources:new Set(),heard:false,done:false,line,from,ended:0,settle:finished=>resolve(job.raw?(finished?job.raw:false):finished)};
   current=job;notify();
-  invoke('speakStart',{id:job.id,pieces,voice}).catch(error=>{if(current===job)problem={key,text:reason(error)};finish(job,false);});
+  invoke('speakStart',{id:job.id,pieces,voice,rate}).catch(error=>{if(current===job)problem={key,text:reason(error)};finish(job,false);});
  });
 }
 export const speaker={

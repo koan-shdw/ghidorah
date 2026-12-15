@@ -30,9 +30,18 @@
 .room-who small .line-wave{color:currentColor}
 .room-who h2{margin:var(--space-1) 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-page);font-weight:650;letter-spacing:-.4px}
 .room-who p{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:var(--fs-list)}
-.room-read{flex:1;min-height:0;overflow:hidden;color:var(--muted);font-size:var(--fs-title);line-height:1.55;user-select:text}
+/* The model box under the chat's name (Koan 2026-12-15, his pick of the mockup's version 7): the model this chat
+   answers with; a press lists the chat's models. */
+.room-model{display:inline-flex;align-items:center;gap:var(--space-3);max-width:100%;height:var(--h-sm);margin-top:var(--space-3);padding:0 var(--space-3) 0 var(--space-4);border:1px solid var(--line);border-radius:var(--r);color:var(--text);font-size:var(--fs-ui);white-space:nowrap}
+.room-model:hover,.room-model[aria-expanded=true]{background:var(--raised)}
+.room-model>span{color:var(--muted);font-size:var(--fs-meta)}
+.room-model .sidebar-icon{width:13px;height:13px;flex:0 0 13px;color:var(--muted)}
+/* A long reply scrolls (Koan 2026-12-13: its end could not be read); the window keeps the piece being read in sight. */
+.room-read{flex:1;min-height:0;overflow:hidden auto;scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent;color:var(--muted);font-size:var(--fs-title);line-height:1.55;user-select:text}
 .room-read span.on{color:var(--text)}
-.room-read span.done{opacity:.6}
+.room-read span.done,.room-read.is-kept span{opacity:.6}
+/* Skip on the big chat, in its top right corner: this chat's reply is over. */
+.room-skip{flex:none;align-self:flex-start;margin-left:auto}
 .room-read.is-idle{font-size:var(--fs-body)}
 .room-mark{display:inline-flex;align-items:center;gap:var(--space-1);margin-left:var(--space-3);padding:0 var(--space-3) 0 var(--space-2);border:1px solid var(--line);border-radius:var(--r-pill);font-size:var(--fs-meta);font-style:normal;font-weight:var(--fw-strong);line-height:18px;vertical-align:2px;color:var(--muted)}
 .room-mark .sidebar-icon{width:12px;height:12px;flex:0 0 12px}
@@ -79,6 +88,7 @@
 .room-card:hover{background:var(--raised)}
 .room-card .chat-app-icon{border-radius:var(--r)}
 .room-card b{max-width:100%;margin-top:var(--space-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-ui);font-weight:var(--fw-strong)}
+.room-card-title{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:var(--fs-meta)}
 .room-card small{color:var(--muted);font-size:var(--fs-meta);white-space:nowrap}
 .room-card.is-speaking{border-color:var(--green)}
 .room-card.is-speaking small{color:var(--green)}

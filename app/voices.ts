@@ -2,6 +2,7 @@
 // any point, a speed, and a stack of effects each with an amount and one character setting. Voices are saved under a
 // name; one is the default and an app may be given its own. Shared by the main process and the windows; no Electron.
 import {EFFECT_ORDER,age,type EffectId,type EffectSetting} from './voice-effects';
+import {RATES} from './voice-line';
 
 /** Kokoro's English voices: a/b for American/British, f/m for a woman's or a man's voice. */
 export const VOICE_IDS=['af_alloy','af_aoede','af_bella','af_heart','af_jessica','af_kore','af_nicole','af_nova','af_river','af_sarah','af_sky','am_adam','am_echo','am_eric','am_fenrir','am_liam','am_michael','am_onyx','am_puck','am_santa','bf_alice','bf_emma','bf_isabella','bf_lily','bm_daniel','bm_fable','bm_george','bm_lewis'];
@@ -87,10 +88,15 @@ export function voiceForChat(view:Pick<VoicesView,'list'|'defaultId'|'byChat'>,c
  const own=chat&&view.byChat[chat.parentChatId||chat.id];
  return view.list.find(voice=>voice.id===(own||view.defaultId))||view.list[0];
 }
-/** What the engine is asked to say: the pieces of text and the voice without its effects (the window adds those). */
-export function speakRequest(pieces:unknown,voice:unknown){
- const checked=checkVoice(voice);
+/** The fastest the engine reads (backend/kokoro_voice.py takes a speed up to this). */
+export const FASTEST=2;
+/** What the engine is asked to say: the pieces of text and the voice without its effects (the window adds those).
+ * rate: the line's reading speed (voice-line.ts), on top of the voice's own. It may pass what a saved voice may have
+ * (SPEED.max), up to FASTEST: held inside it, the Room's speed button changed nothing for a voice already saved at
+ * SPEED.max (Koan 2026-12-13). */
+export function speakRequest(pieces:unknown,voice:unknown,rate:unknown=1){
+ const checked=checkVoice(voice),faster=RATES.includes(rate as number)?rate as number:1;
  if(!Array.isArray(pieces)||!pieces.length||pieces.length>400||pieces.some(piece=>typeof piece!=='string'||!piece.trim()||piece.length>2000))throw Error('Invalid text to speak.');
- return {pieces:pieces as string[],a:checked.a,b:blended(checked)?checked.b:'',balance:blended(checked)?checked.balance:0,speed:checked.speed};
+ return {pieces:pieces as string[],a:checked.a,b:blended(checked)?checked.b:'',balance:blended(checked)?checked.balance:0,speed:Math.min(FASTEST,Math.round(checked.speed*faster*100)/100)};
 }
 export {EFFECT_ORDER};

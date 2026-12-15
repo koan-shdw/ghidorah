@@ -16,12 +16,14 @@ import path from 'node:path';
 import os from 'node:os';
 import assert from 'node:assert/strict';
 import {Store} from '../app/store';
-import type {Turn} from '../app/types';
+import type {Chat,Turn} from '../app/types';
 import {pollState} from './fixtures/poll-state';
 
 const root=process.cwd(),data=await fs.mkdtemp(path.join(root,'work/zonos-')),folder=await fs.mkdtemp(path.join(os.tmpdir(),'tris-zonos-'));
 const store=new Store(path.join(data,'chat.sqlite')),project=store.project(folder),chat=store.chat(project.id),turn=store.accept(crypto.randomUUID(),chat.id,'How did it go?');
 store.update<Turn>('turn',turn.id,{text:'Done. The update is out.\n\nTwo things are still open.',status:'completed'});
+// Two models in the chat, none picked, for the Room's model box (no model is connected in this copy).
+store.update<Chat>('chat',chat.id,{pool:['deepseek-flash','deepseek-pro'],selectedModels:[]});
 // A second chat, so the Room has another to turn to.
 const other=store.chat(project.id),otherTurn=store.accept(crypto.randomUUID(),other.id,'What is next?');
 store.update<Turn>('turn',otherTurn.id,{text:'Nothing yet.',status:'completed'});store.db.close();
@@ -206,6 +208,37 @@ try{
  // Pressing a chat whose reply has been heard picks it and reads nothing. Play again reads that reply from its start,
  // in the window it came from. The Room shows its words lit piece by piece, and its picture under them.
  await tap(mine);await room.locator(mine+'.is-picked').waitFor();await page.waitForTimeout(400);assert.equal((await lineNow()).speaking,'','a heard reply is not read again by a press');
+ // The chat's last reply stays on the stage, greyed, with nothing lit (Koan 2026-12-13): it is read from the chat
+ // itself, so it is the reply of the chat's last message, whatever the line was given.
+ const keptWords=room.locator('.room-read.is-kept');await keptWords.waitFor();assert.match(await keptWords.innerText(),/^Done\. The update is out\. Two things are still open\./);
+ assert.equal(await keptWords.locator('span.on').count(),0);assert.equal((await room.locator('.room-times>span').first().innerText()).trim(),'You have heard its last reply.');
+ assert.equal(await room.locator('.room-skip').count(),0,'a reply already heard has nothing to skip');
+ assert.deepEqual(await room.evaluate(chatId=>window.desktop.invoke('roomReply',{chatId}),other.id),{turnId:otherTurn.id,pieces:['Nothing yet.'],pictures:[]});
+ await assert.rejects(room.evaluate(()=>window.desktop.invoke('roomReply',{chatId:'nobody'})),/Choose an available chat/);
+ // A chat linked to an app while the Room is open gets the app's icon and name at once, with the chat's own title
+ // under the name (Koan 2026-12-13: a chat of an app with an icon showed letters, and tiles of one app could not be told apart).
+ assert.equal(await card.locator('.chat-app-icon img').count(),0);assert.equal(await card.locator('.room-card-title').count(),0);
+ const icon='data:image/png;base64,'+(await fs.readFile(path.join(root,'assets/icon.png'))).toString('base64'),made=await call('savedAppSave',{name:'Frame Studio',icon});
+ await call('savedAppLink',{id:made.id,chatId:chat.id,linked:true});
+ await card.locator('.chat-app-icon img').waitFor();assert.equal(await card.locator('b').innerText(),'Frame Studio');assert.equal(await card.locator('.room-card-title').innerText(),named);
+ assert.equal(await room.locator('.room-who h2').innerText(),'Frame Studio');assert.equal(await room.locator('.room-stage-top .chat-app-icon img').count(),1);
+ await capture('#room','room-kept');
+ await call('savedAppLink',{id:made.id,chatId:chat.id,linked:false});await card.locator('.chat-app-icon img').waitFor({state:'detached'});assert.equal(await card.locator('b').innerText(),named);
+ // The model box under the chat's name (Koan 2026-12-15, his pick of the mockup's version 7) shows the model the
+ // chat answers with and follows the chat; its list is the chat's models, and its first row hands the choice back to
+ // the picker. No model is connected here, so the models cannot be picked: picking one is checked in app-management.
+ const modelBox=room.locator('.room-model'),boxSays=async()=>(await modelBox.innerText()).replace(/\s+/g,' ').trim();
+ await modelBox.waitFor();assert.equal(await boxSays(),'Model Jev picks');
+ await call('modelLock',{chatId:chat.id,model:'deepseek-flash'});await room.locator('.room-model',{hasText:'DeepSeek'}).waitFor();assert.equal(await boxSays(),'Model DeepSeek');
+ await tap('.room-model');const modelList=room.locator('.kit-menu[role=menu]');await modelList.waitFor();assert.equal(await modelBox.getAttribute('aria-expanded'),'true');
+ assert.deepEqual(await modelList.locator('button').evaluateAll(rows=>rows.map(row=>[row.getAttribute('aria-label'),(row as HTMLButtonElement).disabled,row.querySelectorAll('svg').length===2])),[['Jev picks',false,false],['DeepSeek',true,true],['DeepSeek Pro',true,false]],'each model of the chat, the one in use ticked');
+ await capture('#room','room-model');
+ await tap('.kit-menu[role=menu] button');await room.locator('.room-model',{hasText:'Jev picks'}).waitFor();assert.equal(await modelList.count(),0);
+ await room.locator('.room-note',{hasText:'Jev picks for '+named+' from now on.'}).waitFor();
+ const chatNow=(await pollState(page,()=>true)).chats.find(row=>row.id===chat.id)!;assert.deepEqual([chatNow.lockedModel,chatNow.selectedModels],[null,[]]);
+ await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomModel',{chatId,model:'deepseek-flash'}),chat.id),/Not connected or available/);
+ await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomModel',{chatId,model:'gpt-elsewhere'}),chat.id),/Add this model to the chat first/);
+ await tap(theirs);await room.locator(theirs+'.is-picked').waitFor();assert.equal(await modelBox.count(),0,'a chat with no models of its own has no box');await tap(mine);await room.locator(mine+'.is-picked').waitFor();
  await tap('.room-again');await until(now=>now.speaking==='line-a','the heard reply read again by Play again');
  await room.locator('.room-stage.is-speaking').waitFor();assert.equal(await room.locator('.room-who h2').innerText(),named);
  assert.match(await room.locator('.room-read span.on').innerText(),/^Slow one\./);assert.equal(await room.locator('.room-read span.on .room-mark').count(),1,'a mark sits in the words where the picture is spoken of');
@@ -221,7 +254,37 @@ try{
  await tap('.room-button.is-fixed');await room.locator('.room-stage.is-paused').waitFor();assert.equal((await holdButton.innerText()).trim(),'Carry on');
  assert.equal((await holdButton.boundingBox())!.width,holdWidth,'Hold the line and Carry on are one width');assert.equal((await lineNow()).held,true);
  await tap('.room-button.is-fixed');await room.locator('.room-stage.is-speaking').waitFor();
- await tap('.room-tools .room-button:not(.is-fixed)');await until(now=>!now.speaking,'the reply skipped from the Room');assert.equal(await room.locator('.room-read.is-idle').count(),1);
+ await tap('.room-tools .room-button:not(.is-fixed)');await until(now=>!now.speaking,'the reply skipped from the Room');await keptWords.waitFor();assert.equal(await room.locator('.room-read.is-idle').count(),0,'the last reply stays in place of the empty stage');
+ // A long reply scrolls (Koan 2026-12-13: its end could not be read). The words follow the part being read until
+ // the owner scrolls away himself, and follow again once he scrolls back to it.
+ const long=Array.from({length:60},(_,index)=>'Slow sentence number '+(index+1)+' of a reply much longer than the stage is tall.');
+ assert.deepEqual(await call('lineJoin',{id:'line-long',key:'test:long',pieces:long,voice,chatId:chat.id}),{joined:true});await room.locator('.room-stage.is-speaking').waitFor();
+ const words=()=>room.evaluate(()=>{const box=document.querySelector('.room-read')!,lit=box.querySelector('span.on'),a=box.getBoundingClientRect(),b=lit?.getBoundingClientRect();return {top:box.scrollTop,tall:box.scrollHeight>box.clientHeight+100,flow:getComputedStyle(box).overflowY,lit:lit?.textContent||'',inSight:!!b&&b.top>=a.top-1&&b.bottom<=a.bottom+1};});
+ const readTo=async(piece:number)=>{await call('linePiece',{id:'line-long',piece});await room.locator('.room-read span.on',{hasText:'number '+(piece+1)+' of'}).waitFor();return words();};
+ const start=await words();assert.deepEqual({top:start.top,tall:start.tall,flow:start.flow,inSight:start.inSight},{top:0,tall:true,flow:'auto',inSight:true});
+ const far=await readTo(45);assert.ok(far.top>0&&far.inSight,'the words follow the part being read: '+JSON.stringify(far));
+ await capture('#room','room-long');
+ // He scrolls back to the top himself: the words stay where he put them.
+ // (His hand on the wheel, then the words moved: to the top, or to where the part being read is.)
+ const scrollTo=(where:'top'|'lit')=>room.evaluate(where=>{const box=document.querySelector('.room-read')!,lit=box.querySelector('span.on')!;box.dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:where==='lit'?120:-120}));box.scrollTop=where==='lit'?box.scrollTop+lit.getBoundingClientRect().top-box.getBoundingClientRect().top-10:0;return new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(null))));},where);
+ await scrollTo('top');const own=await readTo(50);assert.deepEqual({top:own.top,inSight:own.inSight},{top:0,inSight:false},'his own scrolling is not fought');
+ await scrollTo('lit');const back=await readTo(58);assert.ok(back.inSight&&back.top>far.top,'scrolled back to the part being read, the words follow again: '+JSON.stringify(back));
+ // The reading speed: whoever is speaking starts the part it is in again at the new speed (the speed button did
+ // nothing he could hear, 2026-12-13). Zonos reads at one speed, so here only the restart is seen: the part being
+ // read is asked for again, by itself.
+ const fasterAt=speech().length;await room.evaluate(()=>window.desktop.invoke('lineRate',{rate:1.2}));
+ while(!speech().slice(fasterAt).some(request=>request.body.input===long[58]))await page.waitForTimeout(50);
+ assert.deepEqual({rate:(await call('lineState')).rate,speaking:(await lineNow()).speaking,piece:(await call('lineState')).speaking.piece},{rate:1.2,speaking:'line-long',piece:58});
+ await room.evaluate(()=>window.desktop.invoke('lineRate',{rate:1}));await assert.rejects(room.evaluate(()=>window.desktop.invoke('lineRate',{rate:9})),/Choose a reading speed/);
+ // Skip on the big chat, in its top right corner (Koan 2026-12-13): the reply on the stage is over and counts as
+ // heard, speaking or paused.
+ const skipBox=(await room.locator('.room-skip').boundingBox())!,stageBox=(await room.locator('.room-stage').boundingBox())!;
+ assert.ok(skipBox.x+skipBox.width>stageBox.x+stageBox.width-80&&skipBox.y<stageBox.y+80,'Skip sits in the top right corner of the big chat');
+ await tap('.room-skip');await until(now=>!now.speaking&&now.heard[0]==='line-long'&&!now.waiting.length,'the reply on the stage skipped');assert.equal(await room.locator('.room-skip').count(),0);
+ assert.deepEqual(await call('lineJoin',{id:'line-p',key:'test:p',pieces:['Slow one.','Slow two.'],voice,chatId:chat.id}),{joined:true});await room.locator('.room-stage.is-speaking').waitFor();
+ await tap('.room-button.is-fixed');await room.locator('.room-stage.is-paused').waitFor();await tap('.room-skip');
+ await until(now=>now.held&&!now.paused&&!now.waiting.length&&now.heard[0]==='line-p','a paused reply skipped from the stage');
+ await tap('.room-button.is-fixed');await until(now=>!now.held,'the line let go');
  // Switching chats (Koan 2026-12-12). Pressing another chat stops whoever is speaking, who is set aside half heard and
  // does not start again by itself. Pressing its chat again picks up in the part it was left in; Play again starts over.
  assert.deepEqual(await call('lineJoin',{id:'line-d',key:'test:d',pieces:['Slow one.','Slow two.','Slow three.'],voice,chatId:chat.id}),{joined:true});
@@ -234,8 +297,10 @@ try{
  const resumedAt=speech().length;await tap(mine);await until(now=>now.speaking==='line-d','the half heard reply picked up');
  while(speech().length===resumedAt)await page.waitForTimeout(50);
  assert.equal(speech()[resumedAt].body.input,'Slow two.','it picks up in the part it was left in');assert.equal((await call('lineState')).speaking.piece,1);
- const againAt=speech().length;await tap('.room-again');while(speech().length===againAt)await page.waitForTimeout(50);
- assert.equal(speech()[againAt].body.input,'Slow one.','Play again starts over');assert.equal((await call('lineState')).speaking.piece,0);
+ // (The reading picked up above may still be asking for its next part, so the first part is looked for by its words.)
+ const againAt=speech().length;await tap('.room-again');
+ for(let n=0;n<200&&!speech().slice(againAt).some(request=>request.body.input==='Slow one.');n++)await page.waitForTimeout(50);
+ assert.ok(speech().slice(againAt).some(request=>request.body.input==='Slow one.'),'Play again starts over');assert.equal((await call('lineState')).speaking.piece,0);
  await call('lineSkip');await until(now=>!now.speaking&&now.heard[0]==='line-d','the reply skipped');
  // Read in turn off: a reply waits until its chat is pressed. The switch is kept.
  await room.evaluate(()=>window.desktop.invoke('lineTurns',{on:false}));
@@ -245,8 +310,23 @@ try{
  await tap(mine);await until(now=>now.heard[0]==='line-c'&&!now.speaking,'the waiting reply read once pressed');
  await room.evaluate(()=>window.desktop.invoke('lineTurns',{on:true}));assert.equal((await call('lineState')).turns,true);
  // Talking from the Room: its dictation takes the floor like any other, and what it sends goes to the chat picked.
+ // Talking to a chat skips its reply (Koan 2026-12-13): once the Room's microphone is open, what that chat was
+ // saying is over and counts as heard, and the next chat's reply starts when the Room has listened.
+ assert.deepEqual(await call('lineJoin',{id:'line-e',key:'test:e',pieces:['Slow one.','Slow two.'],voice,chatId:chat.id}),{joined:true});
+ assert.deepEqual(await call('lineJoin',{id:'line-f',key:'test:f',pieces:['Slow one.'],voice,chatId:other.id}),{joined:true});await until(now=>now.speaking==='line-e','the reply to be talked over');
  const third=crypto.randomUUID();assert.deepEqual(await room.evaluate(({id,chatId})=>window.desktop.invoke('dictationStart',{id,chatId,language:'en'}),{id:third,chatId:chat.id}),{device:'deepgram'});
- assert.equal((await lineNow()).quiet,true);await room.evaluate(id=>window.desktop.invoke('dictationCancel',{id}),third);assert.equal((await lineNow()).quiet,false);
+ const talkedOver=await lineNow();assert.deepEqual({speaking:talkedOver.speaking,paused:talkedOver.paused,waiting:talkedOver.waiting,heard:talkedOver.heard[0],quiet:talkedOver.quiet},{speaking:'',paused:'',waiting:['line-f'],heard:'line-e',quiet:true},'the reply of the chat talked to is over');
+ await room.evaluate(id=>window.desktop.invoke('dictationCancel',{id}),third);await until(now=>now.speaking==='line-f'&&!now.quiet,'the next chat\'s reply starting after the Room has listened');
+ assert.deepEqual(await room.evaluate(chatId=>window.desktop.invoke('lineDone',{chatId}),other.id),{done:true});await until(now=>!now.speaking&&now.heard[0]==='line-f','the other chat\'s reply ended from the Room');
+ assert.deepEqual(await room.evaluate(()=>window.desktop.invoke('lineDone',{chatId:'nobody'})),{done:false});
+ // A dictation in a chat's own window does not end its reply: it carries on afterwards (Koan 2026-12-12). But the
+ // chat's next reply then takes its place at once (Koan 2026-12-13: the latest one should play).
+ assert.deepEqual(await call('lineJoin',{id:'line-g',key:'test:g',pieces:['Slow one.','Slow two.'],voice,chatId:chat.id}),{joined:true});await until(now=>now.speaking==='line-g','the reply to be broken into');
+ const fourth=crypto.randomUUID();await call('dictationStart',{id:fourth,chatId:chat.id,language:'en'});assert.deepEqual({paused:(await lineNow()).paused,quiet:(await lineNow()).quiet},{paused:'line-g',quiet:true});
+ await call('dictationCancel',{id:fourth});await until(now=>now.speaking==='line-g'&&!now.quiet,'the reply carrying on after the chat\'s own dictation');
+ assert.deepEqual(await call('lineJoin',{id:'line-h',key:'test:h',pieces:['Slow one.'],voice,chatId:chat.id}),{joined:true});
+ const latest=await lineNow();assert.deepEqual({speaking:latest.speaking,waiting:latest.waiting,older:latest.heard.includes('line-g')},{speaking:'line-h',waiting:[],older:false},'the newer reply plays instead of the one broken into');
+ await call('lineSkip');await until(now=>!now.speaking&&now.heard[0]==='line-h','the newer reply skipped');
  await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomSend',{id:crypto.randomUUID(),chatId,text:'  '}),chat.id),/Say something to send/);
  // This copy has no model connected, so the message is refused exactly as a typed one is: it went the same way.
  await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomSend',{id:crypto.randomUUID(),chatId,text:'Carry on, and tell me when it is done.'}),chat.id),/Connect an available model in Settings to send a message/);

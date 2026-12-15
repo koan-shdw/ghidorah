@@ -101,6 +101,50 @@ test('Read in turn off: a reply waits until it is pressed. The reading speed is 
  line.play('b',9);assert.deepEqual(take(),['play b in 2 from 0']);line.ended('b',2);assert.deepEqual(take(),[],'the next one waits too');
  line.inTurn(true);assert.deepEqual(take(),['play a in 1 from 0']);
  line.speed(1.4);assert.equal(line.view().rate,1.4);line.speed(3);assert.equal(line.view().rate,1.4);
+ // Koan 2026-12-13: the speed button changed nothing he could hear. Whoever is speaking starts the piece it is in
+ // again at the new speed; with nobody speaking, nothing is played.
+ assert.deepEqual(take(),['yield a in 1','play a in 1 from 0']);
+ line.progress('a',1,2);line.speed(1);assert.deepEqual(take(),['yield a in 1','play a in 1 from 2']);assert.equal(line.view().speaking!.piece,2);
+ line.speed(1);assert.deepEqual(take(),[],'the same speed again changes nothing');
+ line.ended('a',1);line.speed(1.2);assert.deepEqual(take(),[]);assert.equal(line.view().rate,1.2);
+});
+
+// Koan 2026-12-13: a Skip on the big chat, and talking to a chat, end that chat's reply wherever it is in the line.
+test('done with a chat: its reply, speaking, half heard or waiting, counts as heard and the next one starts',()=>{
+ const {line,entry,take,names,aside}=setup();
+ line.join(entry('a',1));line.join(entry('b',2));line.join(entry('c',3));take();
+ assert.equal(line.done('chat-a'),true);assert.deepEqual(take(),['yield a in 1','drop a in 1','play b in 2 from 0']);assert.deepEqual(names(),{speaking:'b',waiting:['c'],heard:['a']});
+ // One left half heard, and one still waiting.
+ line.play('c',9);take();assert.deepEqual(aside(),['b']);
+ assert.equal(line.done('chat-b'),true);assert.deepEqual(take(),['drop b in 2']);assert.deepEqual(aside(),[]);assert.deepEqual(names(),{speaking:'c',waiting:[],heard:['b','a']});
+ line.join(entry('d',1));assert.equal(line.done('chat-d'),true);assert.deepEqual(take(),['drop d in 1']);assert.deepEqual(names(),{speaking:'c',waiting:[],heard:['d','b','a']});
+ // While a window records, the reply the floor was taken back from is ended without the next one starting.
+ line.join(entry('e',2));line.hush(true);take();assert.deepEqual(names().waiting,['c','e']);
+ assert.equal(line.done('chat-c'),true);assert.deepEqual(take(),['drop c in 3']);assert.equal(line.view().paused,null);
+ line.hush(false);assert.deepEqual(take(),['play e in 2 from 0']);
+ // Two replies of one chat: both leave, and the newer one is the one Play again reads.
+ line.join(entry('f',1,false,'chat-e'));assert.equal(line.done('chat-e'),true);assert.deepEqual(take(),['yield e in 2','drop e in 2','drop f in 1']);assert.equal(names().heard[0],'f');
+ assert.equal(line.done('chat-e'),false);assert.equal(line.done(''),false);assert.equal(line.done('nobody'),false);
+});
+
+// Koan 2026-12-13: a reply he had talked over carried on, and the chat's next reply waited until it had finished. The
+// latest one should play.
+test('a chat\'s newer reply takes the place of its older one that the owner broke into',()=>{
+ const {line,entry,take,names}=setup();
+ // He records over a reply; it carries on afterwards. The chat's next reply then takes the floor from it.
+ line.join(entry('a',1));line.join(entry('b',2));line.progress('a',1,1);take();
+ line.hush(true);line.hush(false);assert.deepEqual(take(),['yield a in 1','play a in 1 from 1']);
+ line.join(entry('a2',1,false,'chat-a'));assert.deepEqual(take(),['yield a in 1','drop a in 1','play a2 in 1 from 0']);assert.deepEqual(names(),{speaking:'a2',waiting:['b'],heard:[]});
+ // While he is still recording, the older one waits at the front: the newer one takes that place.
+ line.hush(true);take();assert.deepEqual(names().waiting,['a2','b']);
+ line.join(entry('a3',1,false,'chat-a'));assert.deepEqual(take(),['drop a2 in 1']);assert.deepEqual(names().waiting,['a3','b']);
+ line.hush(false);assert.deepEqual(take(),['play a3 in 1 from 0']);
+ // A reply nobody broke into keeps its turn: the chat's next one waits behind it, and one not started is not lost.
+ line.join(entry('a4',1,false,'chat-a'));assert.deepEqual(take(),[]);assert.deepEqual(names(),{speaking:'a3',waiting:['b','a4'],heard:[]});
+ line.join(entry('b2',2,false,'chat-b'));assert.deepEqual(names().waiting,['b','a4','b2']);
+ // Listen by hand is not a newer reply: the one speaking waits at the front, as before.
+ line.hold(true);line.hold(false);take();
+ line.join(entry('say',3,true,'chat-a'));assert.deepEqual(take(),['yield a3 in 1','play say in 3 from 0']);assert.deepEqual(names().waiting,['a3','b','a4','b2']);
 });
 
 test('a window that closes takes its replies with it; switching Speak replies off empties the line',()=>{
