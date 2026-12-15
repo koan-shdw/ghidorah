@@ -29,7 +29,8 @@ models. Chats, keys and settings stay where they are across updates.
 - **Real work.** A Workspace panel beside the chat, opened by the switch at the right of its title bar, shows its
   folder and branch, context, plan, changed files, saved outputs, agents and background work, and opens Files,
   Changes, Terminal and Preview; approvals and permission modes (Bypass still asks before Ghidorah's own data and
-  your saved keys); checkpoints. The chat's controls sit in one row inside the message box.
+  your saved keys); checkpoints. The chat's controls sit in one row inside the message box. Under a reply, each step
+  a model took is a row in plain words; a step that read a picture shows it small, and a click opens it.
 - **Apps.** Your projects sit as app tiles above the chat list, and each chat in the list shows its app's icon. Click
   a tile to see only its chats, or group the list by app.
 - **Tools.** MCP servers, Claude Code plugins and skills, repository maps.
@@ -56,10 +57,13 @@ models. Chats, keys and settings stay where they are across updates.
   you dictate and carries on after. A mark in each chat's title bar shows who is speaking and how many are waiting.
 - **The Room.** One window for every chat's voice, opened from that mark or from its button under Chats on the left
   rail, and kept above your other windows if you pin it. The chat that has the floor is large, with its reply lit as
-  it is read and its pictures under the words; the others are tiles in the order they will be read. Pressing another
-  chat stops whoever is speaking; a reply left half heard picks up where you left it when you press its chat again,
-  and Play again reads one from the start. Hold the line, Skip, Read in turn, and hold Talk (or Space) to say
-  something to any chat without opening it.
+  it is read and its pictures under the words; a long reply scrolls and follows the part being read. A chat's last
+  reply stays there, greyed, when nothing is being read. The others are tiles in the order they will be read, each
+  with its app and its chat's title. Pressing another chat stops whoever is speaking; a reply left half heard picks
+  up where you left it when you press its chat again, and Play again reads one from the start. Skip in the big
+  chat's corner ends its reply, and so does talking to that chat. A box under the chat's name shows the model it
+  answers with and lets you pick another. Hold the line, Read in turn, a speed button for Kokoro, and hold Talk (or
+  Space) to say something to any chat without opening it.
 - **From your phone.** Over Telegram every chat has its own thread with a short name. A text typed there goes to that
   chat, the reply shows while it is written with Stop, and approvals are answered there with a code. A thread's icon
   shows its chat working, needing you or held by the limit, and a pinned Home message lists them all. Voice notes,
