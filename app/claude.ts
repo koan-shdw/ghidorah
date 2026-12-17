@@ -24,6 +24,11 @@ export function claudeEnvironment(source:NodeJS.ProcessEnv=process.env){
   // keyed by that folder and would merge them; the app owns project memory.
   return {...env,PYTHONDONTWRITEBYTECODE:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'1'};
 }
+// Claude Code's own sign-in link, the one that comes back to this computer by itself; null for anything else.
+export function claudeSignInLink(text:string){
+  let link:URL,back:URL;try{link=new URL(text);back=new URL(link.searchParams.get('redirect_uri')||'');}catch{return null;}
+  return link.protocol==='https:'&&!link.username&&!link.port&&['claude.com','claude.ai','platform.claude.com','console.anthropic.com'].includes(link.hostname)&&link.pathname.endsWith('/oauth/authorize')&&back.protocol==='http:'&&['localhost','127.0.0.1'].includes(back.hostname)?link.href:null;
+}
 // Before Claude Code loads the account's models it offers a short list (Opus, Sonnet, Haiku without
 // versions, no Fable). Keep a full list over it; `short` asks for another check.
 export function claudeModelList<T extends {id:string;label:string}>(offered:T[],previous?:T[]){

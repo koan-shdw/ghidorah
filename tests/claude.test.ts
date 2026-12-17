@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ClaudeSession,claudeEnvironment,protectedClaudeAction,protectedClaudeTool,claudeSettings,nativePlanFile} from '../app/claude';
+import {ClaudeSession,claudeEnvironment,claudeSignInLink,protectedClaudeAction,protectedClaudeTool,claudeSettings,nativePlanFile} from '../app/claude';
 import {SecretScrubber} from '../app/redaction';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -23,6 +23,11 @@ test('native Plan permits only Markdown documents in its owned folder, never a r
 test('Claude inherits only OS essentials, never provider keys, alternate endpoints or Node options',()=>{
   const env=claudeEnvironment({Path:'C:\\tools',USERPROFILE:'C:\\Users\\fixture',ANTHROPIC_API_KEY:'secret',ANTHROPIC_AUTH_TOKEN:'secret',ANTHROPIC_BASE_URL:'https://wrong.invalid',DEEPSEEK_API_KEY:'secret',JEV_API_KEY:'secret',NODE_OPTIONS:'--require bad.js',CLAUDE_CODE_USE_BEDROCK:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'0',PYTHONDONTWRITEBYTECODE:'0'});
   assert.deepEqual(env,{PATH:'C:\\tools',USERPROFILE:'C:\\Users\\fixture',PYTHONDONTWRITEBYTECODE:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'1',PSExecutionPolicyPreference:'Bypass'});
+});
+test('only Claude Code\'s own sign-in link, coming back to this computer, is opened (Koan 12-17)',()=>{
+  const back='?code=true&redirect_uri='+encodeURIComponent('http://localhost:59822/callback')+'&state=x',good='https://claude.com/cai/oauth/authorize'+back;
+  assert.equal(claudeSignInLink(good),good);
+  for(const bad of ['--hidden','C:\\Apps\\Ghidorah.exe','trismegistus://chat/1','http://claude.com/cai/oauth/authorize'+back,'https://claude.com.evil.invalid/cai/oauth/authorize'+back,'https://claude.com@evil.invalid/oauth/authorize'+back,'https://claude.com/other'+back,'https://claude.com/cai/oauth/authorize?redirect_uri='+encodeURIComponent('https://evil.invalid/callback'),'https://claude.com/cai/oauth/authorize'])assert.equal(claudeSignInLink(bad),null,bad);
 });
 test('Claude fixed protection catches credential paths and stores independently of permission mode',()=>{
   const root='C:\\Users\\fixture\\AppData\\Local\\Trismegistus';

@@ -96,7 +96,7 @@ import {providerAccess} from './provider-access';
 import {providerFor,modelEfforts,modelLabel,wireModel,newestFirst} from './models';
 import {ApiProviders} from './api-providers';
 import {apiSuppliers,isApiProvider} from './api-catalog';
-import {findClaude,claudeModelList,retiredClaudeModels,newerClaudeModels,claudeAccount,claudeEnvironment,runClaude,claudeOneShot,claudeDirectory,type ClaudeRun,type ClaudeResult} from './claude';
+import {findClaude,claudeSignInLink,claudeModelList,retiredClaudeModels,newerClaudeModels,claudeAccount,claudeEnvironment,runClaude,claudeOneShot,claudeDirectory,type ClaudeRun,type ClaudeResult} from './claude';
 import {selectorSystem,selectorPrompt,selectorSummary,parseSelector} from './selector';
 import {NativeSessions} from './native-sessions';
 import {Sidebar} from './sidebar';
@@ -158,7 +158,7 @@ const updateCheck=process.argv.includes('--update-check'),updateWatchFile=path.j
 if(updateCheck)void app.whenReady().then(()=>{const check=new BrowserWindow({show:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});check.webContents.once('did-finish-load',()=>{markOpened(updateWatchFile,app.getVersion());app.exit(0);});void check.loadFile(path.join(__dirname,'index.html'));});
 const ownsInstance=!updateCheck&&app.requestSingleInstanceLock();
 if(!ownsInstance&&!updateCheck)app.quit();
-app.on('second-instance',(_event,argv)=>{const link=argv.find(arg=>arg.startsWith('trismegistus://'));if(link)openChatLink(link);else if(win){win.show();win.focus();}});
+app.on('second-instance',(_event,argv)=>{const signIn=argv.map(claudeSignInLink).find(Boolean);if(signIn){openClaudeSignIn(signIn);return;}const link=argv.find(arg=>arg.startsWith('trismegistus://'));if(link)openChatLink(link);else if(win){win.show();win.focus();}});
 export let coordination:WorkCoordination;
 export let background:BackgroundWork,native:NativeSessions,backgroundTimer:NodeJS.Timeout|undefined;
 export let store:Store,backend:Backend,win:BrowserWindow, tray:Tray,sidebar:Sidebar;
@@ -814,6 +814,16 @@ function renameRetiredClaude(listed:{id:string;label:string}[]){
 }
 // Ends a sign-in still waiting on its browser page. True when one was running.
 function stopClaudeSignIn(){const child=claudeSignIn;if(!child)return false;claudeSignIn=undefined;child.kill();return true;}
+// Koan 12-17: Claude Code, started out of sight, asked Windows for its sign-in page and no browser opened. It now hands
+// the link to Ghidorah (BROWSER in claudeLogin starts this app again with the link), which opens it as ChatGPT's is.
+// Only while a sign-in waits, and once for each. A test writes the link down instead of opening a browser.
+let claudeLinkOpened:ChildProcess|undefined;
+function openClaudeSignIn(link:string){
+  if(!claudeSignIn||claudeLinkOpened===claudeSignIn)return;
+  claudeLinkOpened=claudeSignIn;
+  if(process.env.TRISMEGISTUS_TEST_DATA){void fs.appendFile(path.join(data,'opened-sign-in.jsonl'),JSON.stringify(link)+'\n');return;}
+  void shell.openExternal(link).catch(()=>{claude={...claude,status:'Your browser did not open'};emit();});
+}
 export async function checkClaude(signal?:AbortSignal){
   if(checkingClaude)return;
   checkingClaude=true;const started=Date.now();
@@ -1387,8 +1397,8 @@ export const handlers:Record<string,(args:any)=>any>={
     });}catch(error){apiChanging=false;codex={...codex,status:'Could not start sign-in.'};emit();throw error;}
   },
   codexCancel(){backend.cancelCodexLogin('codex');codex={...codex,login:null};emit();},
-  // Claude Code's own sign-in (10-22: its saved sign-in expired and Ghidorah had no way back in). It opens Anthropic's
-  // page in the browser and waits there for the page to come back; when it ends, the connection is checked again.
+  // Claude Code's own sign-in (10-22: its saved sign-in expired and Ghidorah had no way back in). Anthropic's page
+  // opens in the browser (openClaudeSignIn) and Claude Code waits for the page to come back; when it ends, the connection is checked again.
   // Koan 11-24: Switch account did nothing. A sign-in whose browser page was closed never ends, the 5-minute check
   // turned the button back on, and every later click returned early on that leftover. A new click now replaces it,
   // and the panel shows the wait with a Cancel button for as long as it runs.
@@ -1397,7 +1407,9 @@ export const handlers:Record<string,(args:any)=>any>={
     if(!cli){claude={connected:false,status:'Claude Code not installed'};emit();return;}
     stopClaudeSignIn();
     claude={...claude,status:'Waiting for sign-in'};
-    const child=spawn(cli.executable,[...(fixtureClaudeArgs()||[]),'auth','login','--claudeai'],{env:claudeEnvironment(),detached:true,stdio:'ignore',windowsHide:!!fixtureClaude()});
+    // From source the app's own program is plain Electron, which would open the link in itself: Claude Code opens it there.
+    const env={...claudeEnvironment(),...app.isPackaged&&{BROWSER:process.execPath},...process.env.TRISMEGISTUS_TEST_DATA&&{TRISMEGISTUS_TEST_DATA:data}};
+    const child=spawn(cli.executable,[...(fixtureClaudeArgs()||[]),'auth','login','--claudeai'],{env,detached:true,stdio:'ignore',windowsHide:!!fixtureClaude()});
     claudeSignIn=child;emit();
     const done=()=>{if(claudeSignIn!==child)return;claudeSignIn=undefined;void checkClaude();};
     child.once('error',done);child.once('exit',done);

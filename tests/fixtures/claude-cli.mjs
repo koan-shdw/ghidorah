@@ -6,7 +6,12 @@ import {spawn,spawnSync} from 'node:child_process';
 import {AsyncLocalStorage} from 'node:async_hooks';
 // Sign-in: records the call and finishes, as Claude Code's own sign-in does once the browser returns.
 // Sign-in left waiting on its browser page (a login-hangs file in the data folder): records the call and never finishes.
-{const record=process.argv.indexOf('--fixture-record');if(process.argv.slice(-3).join(' ')==='auth login --claudeai'&&record>=0&&fs.existsSync(path.join(path.dirname(process.argv[record+1]),'login-hangs'))){fs.appendFileSync(path.join(path.dirname(process.argv[record+1]),'login-requests.jsonl'),JSON.stringify({args:process.argv.slice(2),hangs:true})+'\n');setInterval(()=>{},1000);await new Promise(()=>{});}}
+{const record=process.argv.indexOf('--fixture-record');if(process.argv.slice(-3).join(' ')==='auth login --claudeai'&&record>=0&&fs.existsSync(path.join(path.dirname(process.argv[record+1]),'login-hangs'))){fs.appendFileSync(path.join(path.dirname(process.argv[record+1]),'login-requests.jsonl'),JSON.stringify({args:process.argv.slice(2),hangs:true})+'\n');
+ // Claude Code gives its sign-in link to the program in BROWSER. Handed over twice here: the app must open it once.
+ if(process.env.BROWSER){const folder=path.dirname(process.argv[record+1]),id=fs.readFileSync(path.join(folder,'login-requests.jsonl'),'utf8').split('\n').filter(line=>line.includes('"hangs":true')).length;
+  const link='https://claude.com/cai/oauth/authorize?code=true&redirect_uri='+encodeURIComponent('http://localhost:1/callback')+'&state=fixture-'+id;
+  for(let i=0;i<2;i++)spawnSync(process.env.BROWSER,[link],{stdio:'ignore',windowsHide:true});fs.appendFileSync(path.join(folder,'link-handed.txt'),id+'\n');}
+ setInterval(()=>{},1000);await new Promise(()=>{});}}
 // Sign-out: records the call and finishes.
 if(process.argv.slice(-2).join(' ')==='auth logout'){const record=process.argv.indexOf('--fixture-record');if(record>=0)fs.appendFileSync(path.join(path.dirname(process.argv[record+1]),'login-requests.jsonl'),JSON.stringify({args:process.argv.slice(2)})+'\n');process.stdout.write('Successfully logged out from your Anthropic account.\n');process.exit(0);}
 if(process.argv.slice(-3).join(' ')==='auth login --claudeai'){const record=process.argv.indexOf('--fixture-record');if(record>=0)fs.appendFileSync(path.join(path.dirname(process.argv[record+1]),'login-requests.jsonl'),JSON.stringify({args:process.argv.slice(2)})+'\n');process.exit(0);}
