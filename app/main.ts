@@ -248,7 +248,7 @@ export let codex:CodexConnection={connected:false,status:'Not connected',models:
 let codexCheckVersion=0;
 let codexCheckController:AbortController|null=null,codexCheckTask:Promise<any>|null=null;
 export let claude:ClaudeConnection={connected:false,status:'Not checked'};
-let checkingClaude=false;
+let checkingClaude=false,claudeCheckAgain=false;
 export let claudeSignIn:ChildProcess|undefined;
 // DeepSeek, ChatGPT and Claude start as they were last time, marked Checking…, until their own checks answer: an
 // update or restart never shows a connection as gone while Ghidorah is still starting (Koan 2026-10-28). Only an
@@ -825,8 +825,9 @@ function openClaudeSignIn(link:string){
   void shell.openExternal(link).catch(()=>{claude={...claude,status:'Your browser did not open'};emit();});
 }
 export async function checkClaude(signal?:AbortSignal){
-  if(checkingClaude)return;
-  checkingClaude=true;const started=Date.now();
+  // Asked again while a check runs (a sign-in that just finished, his Check connection): it runs once more after it.
+  if(checkingClaude){claudeCheckAgain=true;return;}
+  checkingClaude=true;claudeCheckAgain=false;const started=Date.now();
   try{
     const cli=fixtureClaude()?(existsSync(fixtureClaude()!)?{executable:process.env.TRISMEGISTUS_TEST_CLAUDE_NODE!,version:'Protocol fixture'}:null):await findClaude();
     if(!cli){claude={connected:false,status:'Claude Code not installed'};return;}
@@ -845,7 +846,7 @@ export async function checkClaude(signal?:AbortSignal){
     claude={connected:true,status:'Signed in',...claudeUsage(result.result),models};
     health.claudeUsage(result.result,started);return models.map(row=>row.id.replace(/^claude-code:/,''));
   }catch{claude={...claude,status:'Usage unavailable'};}
-  finally{checkingClaude=false;claudeFirstCheck=false;emit();}
+  finally{checkingClaude=false;claudeFirstCheck=false;emit();if(claudeCheckAgain)void checkClaude();}
 }
 export const streamWindows=new WeakMap<BrowserWindow,Set<string>>(),streamTurns=new Set<string>();
 let streamTimer:NodeJS.Timeout|undefined;

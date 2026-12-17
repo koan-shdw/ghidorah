@@ -369,7 +369,9 @@ export class ClaudeSession {
     options.controls?.({setMode:mode=>this.setMode(mode)});
     if(options.inspectCapabilities)return {status:'completed',sessionId:this.sessionId,result:options.scrubber.value({commands:this.initialized.commands||[],agents:this.initialized.agents||[]}),models:this.models};
     // Usage can take 20 s to answer (10-26, a week at 94%): a late or failed answer leaves usage empty, never the models.
-    if(options.inspectUsage)return {status:'completed',sessionId:this.sessionId,result:await this.command({subtype:'get_usage'},60000).then(value=>options.scrubber.value(value),()=>null),models:this.models};
+    // skip_behaviors: without it Claude Code also reads every saved chat on the PC for a report the app never shows (35 s
+    // on Koan's, 12-17, with the check sitting on "Checking usage…").
+    if(options.inspectUsage)return {status:'completed',sessionId:this.sessionId,result:await this.command({subtype:'get_usage',skip_behaviors:true},60000).then(value=>options.scrubber.value(value),()=>null),models:this.models};
     if(options.inspectMcp){
       const until=Date.now()+30000;let status:any;
       do{status=await this.command({subtype:'mcp_status'});if(!options.mcp?.names.length||status.mcpServers?.length&&!status.mcpServers.some((s:any)=>s.status==='pending'))break;await new Promise(r=>setTimeout(r,250));}while(Date.now()<until);
