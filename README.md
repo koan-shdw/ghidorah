@@ -54,7 +54,7 @@ models. Chats, keys and settings stay where they are across updates.
   ElevenLabs on your own key, and bars or a line move in the message box while you talk; Enter or the send arrow
   sends what you said. Replies are read aloud by Kokoro on this PC, or by Zonos 3 Mini on your own Zyphra key. Every
   window shares one line of voices, so replies are read one at a time and none is dropped; the voice gives way while
-  you dictate and carries on after. A mark in each chat's title bar shows who is speaking and how many are waiting.
+  you dictate and carries on after. Kokoro says Japanese lines in Japanese, in the voice you picked. A mark in each chat's title bar shows who is speaking and how many are waiting.
 - **The Room.** One window for every chat's voice, opened from that mark or from its button under Chats on the left
   rail, and kept above your other windows if you pin it. The chat that has the floor is large, with its reply lit as
   it is read and its pictures under the words; a long reply scrolls and follows the part being read. A chat's last
