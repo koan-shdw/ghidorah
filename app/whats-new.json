@@ -292,5 +292,10 @@
     "The Room: tiles show each chat's title under its app, and the app's icon stays right",
     "The Room: a box under the chat's name shows its model and lets you pick another",
     "A step that read a picture shows a small thumbnail on its row; click it to open the picture"
+  ]},
+  {"version":"0.1.58","date":"2026-12-17","notes":[
+    "Fixed: Anthropic sign-in opens your browser.",
+    "Fixed: checking your Claude connection takes a second, not half a minute.",
+    "Japanese lines in a reply are spoken in Japanese."
   ]}
 ]
