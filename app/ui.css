@@ -1,4 +1,4 @@
-:root{font-family:var(--ui-font,system-ui),-apple-system,"Segoe UI",sans-serif;font-size:var(--fs-body);background:var(--bg);color:var(--text)}
+:root{font-family:var(--theme-font,var(--ui-font,system-ui)),-apple-system,"Segoe UI",sans-serif;font-size:var(--fs-body);background:var(--bg);color:var(--text)}
 *{box-sizing:border-box}
 body{margin:0}
 button,input,textarea,select{font:inherit;color:inherit}

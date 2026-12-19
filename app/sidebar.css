@@ -64,7 +64,7 @@
 .app-rail .rail-settings{margin-top:auto;position:relative}
 /* The dot on Settings while a Hermes release waits in Settings › Updates */
 .rail-dot{position:absolute;top:var(--space-3);right:var(--space-3);width:8px;height:8px;border-radius:var(--r-round);background:var(--accent);box-shadow:0 0 0 2px var(--side)}
-.sidebar{width:294px;font-family:var(--ui-font,"Segoe UI Variable Text"),"Segoe UI",system-ui,sans-serif}
+.sidebar{width:294px;font-family:var(--theme-font,var(--ui-font,"Segoe UI Variable Text")),"Segoe UI",system-ui,sans-serif}
 .sidebar-title{height:55px;font-size:var(--fs-title)}
 .sidebar .search{border-radius:var(--r);margin:4px 12px 8px;padding-left:10px}
 .sidebar .search input{padding:8px;font-size:var(--fs-list)}

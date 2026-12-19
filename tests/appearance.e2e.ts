@@ -42,9 +42,14 @@ try{
  for(const name of choices)assert.ok(installed.includes(name.toLowerCase()),`${name} is listed only when Windows has it`);
  await drawsIn(page,helvetica);
  // Themes (Koan 2026-10-16: "give me color themes in settings"): each one paints its own background, Dark last.
- for(const [value,background,text] of [['light','rgb(250, 249, 245)','rgb(41, 40, 36)'],['black','rgb(0, 0, 0)','rgb(236, 236, 236)'],['contrast','rgb(0, 0, 0)','rgb(255, 255, 255)'],['paper','rgb(243, 234, 214)','rgb(58, 50, 39)'],['dark','rgb(20, 20, 19)','rgb(232, 230, 220)']]){
+ for(const [value,background,text] of [['light','rgb(250, 249, 245)','rgb(41, 40, 36)'],['black','rgb(0, 0, 0)','rgb(236, 236, 236)'],['contrast','rgb(0, 0, 0)','rgb(255, 255, 255)'],['paper','rgb(243, 234, 214)','rgb(58, 50, 39)'],
+  // Koan 2026-12-20, his picks of the themes mockup.
+  ['terminal','rgb(0, 0, 0)','rgb(61, 255, 122)'],['darkroom','rgb(0, 0, 0)','rgb(255, 68, 56)'],['amber','rgb(0, 0, 0)','rgb(255, 176, 0)'],['neuromancer','rgb(5, 8, 13)','rgb(216, 243, 255)'],['outrun','rgb(20, 10, 38)','rgb(245, 230, 255)'],['tannhauser','rgb(11, 18, 20)','rgb(219, 231, 228)'],['arctic','rgb(43, 48, 59)','rgb(229, 233, 240)'],['vampire','rgb(30, 31, 41)','rgb(248, 248, 242)'],['ember','rgb(29, 23, 20)','rgb(235, 219, 178)'],
+  ['dark','rgb(20, 20, 19)','rgb(232, 230, 220)']]){
   await page.getByLabel('Theme',{exact:true}).selectOption(value);
   assert.deepEqual(await page.evaluate(()=>{const style=getComputedStyle(document.documentElement);return [document.documentElement.dataset.theme,style.backgroundColor,style.color];}),[value,background,text],value+' theme');
+  // Terminal and Amber read as their screens did: monospace, whatever the Font setting says; the others keep it.
+  assert.equal(/Cascadia Mono/.test(await page.evaluate(()=>getComputedStyle(document.documentElement).fontFamily)),['terminal','amber'].includes(value),value+' font');
  }
  const opened=run.nextWindow();await call('openChatWindow',{chatId});const detached=await opened;await detached.waitForLoadState();
  await settle([page,detached],1);await drawsIn(detached,helvetica);
