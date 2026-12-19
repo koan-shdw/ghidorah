@@ -45,10 +45,13 @@ export function spokenPieces(markdown:string){
  }
  return pieces;
 }
+// A picture in the reply's own words (message-previews.ts draws it as a preview too): a generated or attached image.
+const IMAGE=/!\[[^\]\n]*\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"'\n]*["'])?\s*\)/g;
 /** The pictures and pages a reply shows, in order, each with the piece of spokenPieces it comes after (the first
- * piece when it opens the reply), so a window can light a picture while the voice is at it. */
+ * piece when it opens the reply), so a window can light a picture while the voice is at it. Images written into the
+ * words count too (Koan 2026-12-19: a generated picture never reached the Room). */
 export function spokenPictures(markdown:string){
  const text=markdown.replace(/\r\n?/g,'\n').replace(FENCE,found=>found.replace(/[^\n]/g,' ')),pictures:{href:string;piece:number}[]=[];
- for(const found of text.matchAll(PREVIEW))pictures.push({href:found[1],piece:Math.max(0,spokenPieces(text.slice(0,found.index)).length-1)});
+ for(const found of [...text.matchAll(PREVIEW),...text.matchAll(IMAGE)].sort((a,b)=>a.index-b.index))pictures.push({href:found[1],piece:Math.max(0,spokenPieces(text.slice(0,found.index)).length-1)});
  return pictures.slice(0,24);
 }

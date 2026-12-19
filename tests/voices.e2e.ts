@@ -77,7 +77,7 @@ try{
 
  // An app's own voice: picked on its page, it is the voice of the app's chats until that voice is deleted.
  const saved=await call('savedAppSave',{name:'Voice test',chatIds:[chat.id]});
- await page.getByLabel('Show chats for Voice test',{exact:true}).click();await page.locator('.app-voice summary').click();await page.locator('.app-voice .choice-options label',{hasText:'Ring bell'}).click();
+ await page.getByLabel('Show chats for Voice test',{exact:true}).dblclick();await page.locator('.app-voice summary').click();await page.locator('.app-voice .choice-options label',{hasText:'Ring bell'}).click();
  state=await pollState(page,s=>s.savedApps!.find(app=>app.id===saved.id)?.voice==='ring');assert.deepEqual(state.voices!.byChat,{[chat.id]:'ring'});
  assert.equal((await call('savedAppSave',{id:saved.id,stage:'Beta'})).voice,'ring','other saves keep the app\'s voice');
  await capture('index.html','app-voice');

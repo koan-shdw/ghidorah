@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {modelSummary,pickRoomModel,roomChats,roomModels,roomTiles,type RoomView} from '../app/room';
+import {modelSummary,NO_PLACES,pickRoomModel,roomChats,roomDoing,roomModels,roomPlaces,roomTiles,type RoomView} from '../app/room';
+import {pieceSpans,replyLinks} from '../app/room-words';
 import {spokenPictures,spokenPieces} from '../app/spoken-text';
 import type {Chat,Turn} from '../app/types';
 import type {LineRow,LineSpoken,LineView} from '../app/voice-line';
@@ -47,7 +48,7 @@ test('the model box: a chat\'s models as its message box shows them, and what pi
 });
 
 test('a tile says where its chat stands in the line, and keeps its place while the Room is open',()=>{
- const room:RoomView={chats:['a','b','c'].map(id=>({id,title:'Chat '+id,app:'',voice:'Heart',state:id==='c'?'working' as const:'quiet' as const,models:[],picker:''})),engine:'kokoro',listening:true,onTop:false};
+ const room:RoomView={chats:['a','b','c'].map(id=>({id,title:'Chat '+id,app:'',voice:'Heart',state:id==='c'?'working' as const:'quiet' as const,models:[],picker:''})),engine:'kokoro',listening:true,onTop:false,places:NO_PLACES,spare:[],removed:[],voices:[]};
  const first=roomTiles(room,line(),[]);
  assert.deepEqual(first.map(tile=>[tile.id,tile.stand]),[['a','quiet'],['b','quiet'],['c','working']]);
  // b speaks, a and a chat the Room was not offered (x) wait, c was heard but is working again. entry is what a press
@@ -77,4 +78,45 @@ test('a reply\'s pictures are not read aloud; each knows the piece it comes afte
  assert.match(pieces[pictures[1].piece],/nobody had noticed it before\./,'the second picture comes with the piece that holds the sentence before it');
  assert.deepEqual(spokenPictures('::preview{file="first.png"}\nThen words.'),[{href:'first.png',piece:0}]);
  assert.deepEqual(spokenPictures('No pictures here.'),[]);
+});
+
+// Koan 2026-12-19: the tile menu sets out the Room. Kept and brought-in chats are seated first; a removed one stays
+// out, even while a reply of its own waits in the line.
+test('the Room seats kept and brought-in chats first and leaves removed ones out',()=>{
+ const chats=['a','b','c','d','e','f','g','h'].map((id,index)=>chat(id,100-index)),turns:Turn[]=[];
+ const places=roomPlaces({kept:['h'],invited:['g'],out:['a','zz'],muted:['b'],seats:['c',7]});
+ assert.deepEqual(places,{kept:['h'],out:['a','zz'],invited:['g'],muted:['b'],seats:['c']},'only chat ids are kept');
+ assert.deepEqual(roomChats(chats,turns,[],()=>'',6,undefined,places).map(own=>own.id),['h','g','b','c','d','e']);
+ assert.deepEqual(roomChats(chats,turns,[],()=>'').map(own=>own.id),['a','b','c','d','e','f'],'with nothing set out, the six most recent');
+ const room:RoomView={chats:roomChats(chats,turns,[],()=>'',6,undefined,places),engine:'kokoro',listening:true,onTop:false,places,spare:[],removed:[],voices:[]};
+ const tiles=roomTiles(room,line({waiting:[row('w1','a'),row('w2','f')]}),[]);
+ assert.ok(!tiles.some(tile=>tile.id==='a'),'a removed chat is not seated for a reply of its own');
+ assert.equal(tiles.find(tile=>tile.id==='f')?.stand,'waiting','a chat with a waiting reply is seated');
+});
+
+test('a picture written into a reply\'s words is one of its pictures',()=>{
+ const reply='Here is the poster.\n\n![The poster](tris-output:poster-1)\n\nAnd the logo, ![logo](shots/logo.png "Logo"), as asked.';
+ assert.deepEqual(spokenPictures(reply).map(picture=>picture.href),['tris-output:poster-1','shots/logo.png']);
+ assert.deepEqual(spokenPictures('```\n![not a picture](x.png)\n```'),[],'a picture inside a code block is not one');
+});
+
+test('the stage finds each piece the voice reads in the drawn reply, in order, and lists the reply\'s links',()=>{
+ const words='Two things changed The list now keeps its points See github com koan pull 4 for the code The list now keeps its points'.split(' ');
+ assert.deepEqual(pieceSpans(words,['Two things changed.','The list now keeps its points.','See github.com for the code.','The list now keeps its points.']),[[0,2],[3,8],[9,17],[18,23]],'a sentence said twice lights where the voice is; a bare address is read by its site');
+ assert.deepEqual(pieceSpans(['Hello'],['Not here.','Hello.']),[null,[0,0]]);
+ assert.deepEqual(replyLinks('See [the PR](https://github.com/koan/pull/4), and https://electronjs.org/docs. Again https://github.com/koan/pull/4 and http://localhost:3000.'),['https://github.com/koan/pull/4','https://electronjs.org/docs']);
+});
+
+test('a working chat says the step it is on, in its chat\'s words, or what its reply waits for (Koan 2026-12-19)',()=>{
+ const live=(status:string,extra:Partial<Turn>={})=>({id:'t',chatId:'a',status,created:9,prompt:'',text:'',...extra}) as unknown as Turn;
+ const tool=(id:string,status:string,started:number,name='Bash',args:any={description:'Review final compaction code'})=>({id,turnId:'t',name,args,result:null,status,started}) as any;
+ const none=()=>[];
+ assert.equal(roomDoing([live('completed')],none,[]),'','a chat writing nothing says nothing');
+ assert.equal(roomDoing([live('running')],none,[]),'Waiting for model');
+ assert.equal(roomDoing([live('dispatching')],none,[]),'Preparing reply');
+ assert.equal(roomDoing([live('running',{activity:'Compressing context'})],none,[]),'Compressing context');
+ assert.equal(roomDoing([live('waiting')],none,[{turnId:'t',status:'pending',method:'approval'}]),'Waiting for approval');
+ const steps=[tool('1','completed',1,'Read',{file_path:'app/room.ts'}),tool('2','running',2),tool('3','completed',3,'TodoWrite',{})];
+ assert.equal(roomDoing([live('running')],id=>id==='t'?steps:[],[]),'Review final compaction code','the step running, in the words the chat shows');
+ assert.equal(roomDoing([live('running')],()=>[tool('1','completed',1,'Read',{file_path:'app/room.ts'})],[]),'Read room.ts','between steps, the last one');
 });

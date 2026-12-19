@@ -25,7 +25,7 @@ try{
  // A command message waits in the queue behind the running reply (plain messages reach the model at once).
  const queued=await send(busy,'/compact');await wait(s=>s.turns.some((t:any)=>t.id===queued&&t.status==='queued'));
 
- await page.locator('[data-chat-id="'+busy+'"] .chat-link').click({button:'right'});await page.getByRole('menuitem',{name:'Delete',exact:true}).click();
+ await page.locator('[data-chat-id="'+busy+'"] .chat-link').click({button:'right'});await page.getByRole('menuitem',{name:'Delete…',exact:true}).click();
  const dialog=page.getByRole('dialog').filter({hasText:'Delete chat?'});
  await dialog.getByText('1 queued message is cancelled and running work is stopped first.').waitFor();
  await dialog.getByRole('button',{name:'Delete',exact:true}).click();

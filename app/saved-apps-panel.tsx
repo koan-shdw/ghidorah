@@ -4,9 +4,11 @@ import type {Snapshot} from './types';
 
 import type {SavedApp} from './saved-apps';
 
-import {chatState} from './sidebar';
+import {chatState,latestChat} from './sidebar';
 
-import {Button,Dialog,Notice,SidebarIcon,SidebarMenu,type MenuItem} from './kit';
+import {Button,Dialog,Notice,SidebarIcon,SidebarMenu,type IconName,type MenuHead,type MenuItem} from './kit';
+
+import {bands,switches} from './menu-grammar';
 
 const appDragType='application/x-trismegistus-app';
 
@@ -14,7 +16,7 @@ type FolderEdit={action:'create'|'rename'|'remove';id?:string;name:string;appId?
 
 
 
-export function SavedAppsPanel({state,selected,select,call,chatDropProps}:{chatDropProps:(id:string)=>React.HTMLAttributes<HTMLDivElement>;state:Snapshot;selected:string|null;select:(id:string|null,rename?:boolean)=>void;call:(method:string,args?:any)=>Promise<any>}){
+export function SavedAppsPanel({state,selected,select,choose,newChat,call,chatDropProps}:{chatDropProps:(id:string)=>React.HTMLAttributes<HTMLDivElement>;state:Snapshot;selected:string|null;select:(id:string|null,rename?:boolean)=>void;choose:(chatId:string)=>void;newChat:(appId:string)=>void;call:(method:string,args?:any)=>Promise<any>}){
 
  const apps=state.savedApps||[],[collapsed,setCollapsed]=useState(()=>localStorage.getItem('saved-apps-collapsed')==='true'),[hover,setHover]=useState<{app:SavedApp;box:DOMRect}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
 
@@ -65,6 +67,10 @@ export function SavedAppsPanel({state,selected,select,call,chatDropProps}:{chatD
 
  function openPage(id:string,rename=false){hide();setMenu(null);select(id,rename);}
 
+ // A click on an app opens its last chat and a double-click its page, or a click opens its page (Settings › General ›
+ // Behavior; Koan 2026-12-19). The click acts at once; the second click of a double-click is left to the double-click.
+ function openApp(app:SavedApp,event:React.MouseEvent){if(event.detail>1)return;const last=state.appClick!=='page'&&latestChat(app.chatIds,state.chats,state.turns);if(!last){openPage(app.id);return;}hide();setMenu(null);select(app.id);choose(last.id);}
+
  function cancelRemove(){if(busy)return;setRemoving(null);setError('');restoreFocus();}
 
  async function remove(){if(!removing||busy)return;setBusy(true);setError('');try{await call('savedAppRemove',{id:removing});if(selected===removing)select(null);setRemoving(null);requestAnimationFrame(restoreFocus);}catch(e){setError(String(e).replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}finally{setBusy(false);}}
@@ -86,10 +92,36 @@ export function SavedAppsPanel({state,selected,select,call,chatDropProps}:{chatD
 
  const menuApp=menu?.kind==='app'?apps.find(app=>app.id===menu.id):undefined,menuGroup=menu?.kind==='folder'?groups.find(group=>group.id===menu.id):undefined,removeApp=apps.find(app=>app.id===removing);
 
- const items:MenuItem[]=menuApp?[{label:'Open app page',icon:'models',action:()=>openPage(menuApp.id)},{label:'Rename',icon:'rename',key:'R',action:()=>openPage(menuApp.id,true)},...(menuApp.icon?[{label:'Use initials for icon',icon:'models' as const,action:()=>void resetIcon(menuApp.id)}]:[]),{label:'Move to folder',icon:'folder',children:[{label:'No folder · keep at top',icon:'models',checked:!groups.some(group=>group.id===menuApp.groupId),action:()=>void moveApp(menuApp.id,null)},...groups.map(group=>({label:group.name,icon:'folder' as const,checked:menuApp.groupId===group.id,action:()=>void moveApp(menuApp.id,group.id)})),{label:'New folder…',icon:'plus',separator:true,action:()=>editFolder({action:'create',name:'',appId:menuApp.id})}]},{label:'Remove app…',icon:'trash',key:'D',danger:true,separator:true,action:()=>{hide();setMenu(null);setRemoving(menuApp.id);setError('');}}]:menuGroup?[{label:'Rename folder',icon:'rename',action:()=>editFolder({action:'rename',id:menuGroup.id,name:menuGroup.name})},{label:'Remove folder…',icon:'trash',separator:true,action:()=>editFolder({action:'remove',id:menuGroup.id,name:menuGroup.name})}]:menu?.kind==='section'?[{label:'New folder…',icon:'folder',action:()=>editFolder({action:'create',name:''})}]:[];
+ // The menus in the grammar (menu-grammar.ts; Koan 2026-12-19, his pick V3): a header, the switches in the quick strip,
+ // then the bands. An app has no switches.
+ const glyph=(name:IconName)=><span className="menu-mark menu-glyph"><SidebarIcon name={name}/></span>,plural=(n:number,word:string)=>n+' '+word+(n===1?'':'s');
+
+ let head:MenuHead|undefined,quick:MenuItem[]=[],items:MenuItem[]=[];
+
+ if(menuApp){
+  const chats=state.chats.filter(c=>menuApp.chatIds.includes(c.id)&&!c.archived&&!c.sideSourceId&&!c.parentChatId),busyChats=chats.filter(c=>chatState(c,state.turns)==='Working').length,asking=chats.filter(c=>chatState(c,state.turns)==='Needs input').length;
+  head={mark:<span className="chat-app menu-mark"><span className="chat-app-icon" aria-hidden="true">{menuApp.icon?<img alt="" src={menuApp.icon} draggable={false}/>:<span>{menuApp.name.slice(0,2).toUpperCase()}</span>}</span></span>,title:menuApp.name,detail:[plural(chats.length,'chat'),busyChats&&busyChats+' working',asking&&asking+' needs you'].filter(Boolean).join(' · ')};
+  items=bands(
+   [{label:'Open app page',icon:'card',action:()=>openPage(menuApp.id)},{label:'Rename…',icon:'rename',key:'R',action:()=>openPage(menuApp.id,true)},!!menuApp.icon&&{label:'Use initials for icon',icon:'image',action:()=>void resetIcon(menuApp.id)}],
+   [{label:'New chat for this app',icon:'plus',key:'N',action:()=>{closeMenu();newChat(menuApp.id);}}],
+   [{label:'Move to folder',icon:'folder',children:[{label:'No folder · keep at top',icon:'apps',checked:!groups.some(group=>group.id===menuApp.groupId),action:()=>void moveApp(menuApp.id,null)},...groups.map(group=>({label:group.name,icon:'folder' as const,checked:menuApp.groupId===group.id,action:()=>void moveApp(menuApp.id,group.id)})),{label:'New folder…',icon:'plus',separator:true,action:()=>editFolder({action:'create',name:'',appId:menuApp.id})}]}],
+   [{label:'Remove app…',icon:'trash',key:'D',danger:true,title:'Takes it out of Ghidorah. Its folder on disk and its chats are untouched.',action:()=>{hide();setMenu(null);setRemoving(menuApp.id);setError('');}}],
+  );
+ }else if(menuGroup){
+  head={mark:glyph('folder'),title:menuGroup.name,detail:plural(apps.filter(app=>app.groupId===menuGroup.id).length,'app')};
+  quick=switches({label:menuGroup.collapsed?'Expand':'Collapse',icon:'caret',on:!!menuGroup.collapsed,action:()=>void folderAction({action:'collapse',id:menuGroup.id,collapsed:!menuGroup.collapsed}).then(()=>restoreFocus())});
+  items=bands(
+   [{label:'Rename folder…',icon:'rename',key:'R',action:()=>editFolder({action:'rename',id:menuGroup.id,name:menuGroup.name})}],
+   [{label:'Delete folder…',icon:'trash',key:'D',danger:true,title:'Its apps move back to the top. No app is removed.',action:()=>editFolder({action:'remove',id:menuGroup.id,name:menuGroup.name})}],
+  );
+ }else if(menu?.kind==='section'){
+  head={mark:glyph('apps'),title:'Apps',detail:plural(apps.length,'app')+(groups.length?' · '+plural(groups.length,'folder'):'')};
+  quick=switches({label:collapsed?'Expand apps':'Collapse apps',short:collapsed?'Expand':'Collapse',icon:'caret',on:collapsed,action:()=>{closeMenu();setCollapsed(!collapsed);}});
+  items=bands([{label:'Add app…',icon:'plus',key:'A',action:()=>{setMenu(null);void add();}},{label:'New folder…',icon:'folder',key:'N',action:()=>editFolder({action:'create',name:''})}]);
+ }
 
  const ungrouped=apps.filter(app=>!groups.some(group=>group.id===app.groupId));
- const grid=(entries:SavedApp[])=>entries.length?<div className="saved-app-grid" onScroll={()=>{hide();setMenu(null);}}>{entries.map((app,index)=><div className="saved-app-tile" key={app.id} data-saved-app-id={app.id} {...chatDropProps(app.id)} draggable onDragStart={event=>{hide();setMenu(null);returnFocus.current=event.currentTarget.querySelector<HTMLButtonElement>('.saved-app-select');event.stopPropagation();event.dataTransfer.setData(appDragType,app.id);event.dataTransfer.effectAllowed='move';setDragging(true);}} onDragEnd={()=>{setDragging(false);setDropTarget('');}} onDragOver={event=>{if(event.dataTransfer.types.includes(appDragType))return;hide();setMenu(null);chatDropProps(app.id).onDragOver?.(event);}} style={{'--tile':index} as React.CSSProperties} onContextMenu={event=>{event.preventDefault();event.stopPropagation();openMenu(app.id,event.currentTarget.querySelector<HTMLButtonElement>('.saved-app-select')!,event.clientX||undefined,event.clientY||undefined);}}><button className="saved-app-select" aria-label={'Show chats for '+app.name} aria-pressed={selected===app.id} aria-haspopup="menu" aria-describedby={hover?.app.id===app.id?'saved-app-tooltip':undefined} onMouseEnter={e=>show(app,e.currentTarget)} onMouseLeave={hide} onFocus={e=>show(app,e.currentTarget)} onBlur={hide} onClick={()=>openPage(app.id)} onKeyDown={event=>{if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10'){event.preventDefault();event.stopPropagation();openMenu(app.id,event.currentTarget);}}}><span className="saved-app-icon">{app.icon?<img alt="" src={app.icon} draggable={false}/>:<span>{app.name.slice(0,2).toUpperCase()}</span>}<i className={state.chats.some(c=>app.chatIds.includes(c.id)&&chatState(c,state.turns)==='Working')?'app-working':''}/></span><span className="app-dots"><span className={'app-light '+(app.light?.state||'unknown')} aria-hidden="true"/>{app.watch?.running?<span className="app-watch-dot checking" role="img" aria-label="Checking for updates" title="Checking for updates"/>:app.watchUnread&&<span className="app-watch-dot" role="img" aria-label="New updates to review" title="New updates to review"/>}</span><span className="saved-app-name">{app.name}</span></button><button className="saved-app-edit" aria-label={'Actions for app '+app.name} aria-haspopup="menu" aria-expanded={menu?.id===app.id} title={'Actions for '+app.name} onMouseEnter={hide} onFocus={hide} onClick={event=>{event.stopPropagation();openMenu(app.id,event.currentTarget);}}><SidebarIcon name="more"/></button></div>)}</div>:null;
+ const grid=(entries:SavedApp[])=>entries.length?<div className="saved-app-grid" onScroll={()=>{hide();setMenu(null);}}>{entries.map((app,index)=><div className="saved-app-tile" key={app.id} data-saved-app-id={app.id} {...chatDropProps(app.id)} draggable onDragStart={event=>{hide();setMenu(null);returnFocus.current=event.currentTarget.querySelector<HTMLButtonElement>('.saved-app-select');event.stopPropagation();event.dataTransfer.setData(appDragType,app.id);event.dataTransfer.effectAllowed='move';setDragging(true);}} onDragEnd={()=>{setDragging(false);setDropTarget('');}} onDragOver={event=>{if(event.dataTransfer.types.includes(appDragType))return;hide();setMenu(null);chatDropProps(app.id).onDragOver?.(event);}} style={{'--tile':index} as React.CSSProperties} onContextMenu={event=>{event.preventDefault();event.stopPropagation();openMenu(app.id,event.currentTarget.querySelector<HTMLButtonElement>('.saved-app-select')!,event.clientX||undefined,event.clientY||undefined);}}><button className="saved-app-select" aria-label={'Show chats for '+app.name} aria-pressed={selected===app.id} aria-haspopup="menu" aria-describedby={hover?.app.id===app.id?'saved-app-tooltip':undefined} onMouseEnter={e=>show(app,e.currentTarget)} onMouseLeave={hide} onFocus={e=>show(app,e.currentTarget)} onBlur={hide} onClick={event=>openApp(app,event)} onDoubleClick={()=>{if(state.appClick!=='page')openPage(app.id);}} onKeyDown={event=>{if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10'){event.preventDefault();event.stopPropagation();openMenu(app.id,event.currentTarget);}}}><span className="saved-app-icon">{app.icon?<img alt="" src={app.icon} draggable={false}/>:<span>{app.name.slice(0,2).toUpperCase()}</span>}<i className={state.chats.some(c=>app.chatIds.includes(c.id)&&chatState(c,state.turns)==='Working')?'app-working':''}/></span><span className="app-dots"><span className={'app-light '+(app.light?.state||'unknown')} aria-hidden="true"/>{app.watch?.running?<span className="app-watch-dot checking" role="img" aria-label="Checking for updates" title="Checking for updates"/>:app.watchUnread&&<span className="app-watch-dot" role="img" aria-label="New updates to review" title="New updates to review"/>}</span><span className="saved-app-name">{app.name}</span></button><button className="saved-app-edit" aria-label={'Actions for app '+app.name} aria-haspopup="menu" aria-expanded={menu?.id===app.id} title={'Actions for '+app.name} onMouseEnter={hide} onFocus={hide} onClick={event=>{event.stopPropagation();openMenu(app.id,event.currentTarget);}}><SidebarIcon name="more"/></button></div>)}</div>:null;
 
  return <section ref={panel} className="saved-apps" aria-label="Saved apps" onContextMenu={event=>{if((event.target as HTMLElement).closest('dialog,.sidebar-menu-frame'))return;event.preventDefault();event.stopPropagation();openMenu('',(event.target as HTMLElement).closest<HTMLElement>('button')||event.currentTarget.querySelector('button')!,event.clientX||undefined,event.clientY||undefined,'section');}} onKeyDown={event=>{if(event.defaultPrevented||(event.target as HTMLElement).closest('dialog,.sidebar-menu-frame'))return;if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10'){event.preventDefault();event.stopPropagation();openMenu('',event.target as HTMLElement,undefined,undefined,'section');}}}><header><button aria-expanded={!collapsed} onClick={()=>{hide();setMenu(null);setCollapsed(!collapsed);}}><span className={collapsed?'folder-chevron':'folder-chevron expanded'}><SidebarIcon name="right"/></span>Apps <small>{apps.length}</small></button><div className="saved-app-header-actions"><button aria-label="New app folder" title="New app folder" disabled={busy} onClick={event=>{returnFocus.current=event.currentTarget;editFolder({action:'create',name:''});}}><SidebarIcon name="folder"/></button><button aria-label="Add saved app" title="Add app" disabled={busy} onClick={()=>void add()}><SidebarIcon name="plus"/></button></div></header>
 
@@ -98,7 +130,7 @@ export function SavedAppsPanel({state,selected,select,call,chatDropProps}:{chatD
 
  {hover&&<div ref={card} role="tooltip" id="saved-app-tooltip" className="sidebar-hover-card saved-app-card"><strong>{hover.app.name}</strong><small>{hover.app.stage||'Stage not set'}{hover.app.summary&&hover.app.summary.revision!==hover.app.summaryRevision?' · Summary out of date':''} · {working?working+' working':waiting?waiting+' waiting for input':linked.length+' linked chats'}{hover.app.light&&' · '+hover.app.light.text}</small>{([['Current work',hover.app.current||hover.app.summary?.items.filter(i=>i.kind==='current').map(i=>i.text).join(' ')||''],['Latest ideas',hover.app.ideas||hover.app.summary?.items.filter(i=>i.kind==='idea').map(i=>i.text).join(' ')||''],['Planned',hover.app.planned||hover.app.summary?.items.filter(i=>i.kind==='planned').map(i=>i.text).join(' ')||'']] as const).map(([label,value])=><section key={label}><h4>{label}</h4><p>{value||'Not recorded yet.'}</p></section>)}{latest&&<section><h4>Latest chat update</h4><p>{(latest.text||latest.prompt).slice(0,280)}</p></section>}</div>}
 
- {menu&&(menuApp||menuGroup||menu.kind==='section')&&<SidebarMenu key={menu.id} x={menu.x} y={menu.y} label={(menuApp?.name||menuGroup?.name||'Apps')+' actions'} items={items} close={closeMenu}/>}
+ {menu&&(menuApp||menuGroup||menu.kind==='section')&&<SidebarMenu key={menu.id} x={menu.x} y={menu.y} label={(menuApp?.name||menuGroup?.name||'Apps')+' actions'} head={head} quick={quick} items={items} close={closeMenu}/>}
 
  {removing&&<Dialog title={'Remove '+(removeApp?.name||'app')+'?'} id="saved-app-remove-title" className="saved-app-remove-dialog" size="sm" closeLabel="Close remove app" onClose={cancelRemove} footer={<><Button variant="outline" data-autofocus disabled={busy} onClick={cancelRemove}>Keep app</Button><Button variant="danger" disabled={busy} onClick={()=>void remove()}>{busy?'Removing…':'Remove app'}</Button></>}><p>This removes the app, its notes and to-dos from the list. Chats and project files are kept.</p>{error&&<Notice tone="danger" role="alert" className="error">{error}</Notice>}</Dialog>}
 

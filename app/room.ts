@@ -4,7 +4,8 @@
 // it sets out its tiles; no Electron and no React here.
 import {chatState,chatUpdated,turnsByChat} from './sidebar';
 import type {SavedApp} from './saved-apps';
-import type {Chat,Turn} from './types';
+import {activityInfo} from './tool-words';
+import type {Approval,Chat,ToolCall,Turn} from './types';
 import type {LineRow,LineView} from './voice-line';
 
 /** A model a chat may answer with, as the Room's model box lists it (Koan 2026-12-15, his pick of the mockup's version
@@ -13,7 +14,22 @@ import type {LineRow,LineView} from './voice-line';
 export interface RoomModel {id:string;label:string;on:boolean;usable:boolean}
 /** A chat as the Room shows it. state: working (a reply is being written), needs (it waits for the owner), or quiet.
  * models: the chips of its message box. picker: who chooses the model when none of them is on. */
-export interface RoomChat {id:string;title:string;app:string;voice:string;state:'working'|'needs'|'quiet';models:RoomModel[];picker:string}
+// doing: what a working chat is on now, for the Room's Thinking pill.
+export interface RoomChat {id:string;title:string;app:string;voice:string;state:'working'|'needs'|'quiet';models:RoomModel[];picker:string;doing?:string}
+const LIVE=['dispatching','running','waiting','stopping'];
+/** What a chat is on now (Koan 2026-12-19, the Room's Thinking pill): the newest step of its reply in its chat's
+ * words (the one running, else the last one), or what the reply waits for; '' when nothing of it is being written.
+ * stepsOf: the tool steps of a message. */
+export function roomDoing(turns:Turn[],stepsOf:(turnId:string)=>ToolCall[],approvals:Pick<Approval,'turnId'|'status'|'method'>[]){
+ const turn=turns.filter(row=>!row.parentTurnId&&LIVE.includes(row.status)).sort((a,b)=>b.created-a.created)[0];if(!turn)return '';
+ if(turn.status==='stopping')return 'Stopping…';
+ const pending=approvals.filter(row=>row.turnId===turn.id&&row.status==='pending');
+ if(pending.length)return pending.every(row=>row.method.startsWith('clarify'))?'Waiting for your answer':'Waiting for approval';
+ if(turn.status==='dispatching')return turn.preparation||'Preparing reply';
+ if(turn.activity==='Compressing context')return turn.activity;
+ const steps=[turn.id,...(turn.jobs||[])].flatMap(stepsOf).map(tool=>({tool,...activityInfo(tool)})).filter(step=>!step.internal).sort((a,b)=>(b.tool.started||0)-(a.tool.started||0));
+ return (steps.find(step=>step.tool.status==='running')||steps[0])?.words||turn.activity||'Waiting for model';
+}
 /** A chat's models as its message box shows them: on for the one always used and for those picked. */
 export function roomModels(chat:Pick<Chat,'pool'|'selectedModels'|'selected'|'lockedModel'>,label:(model:string)=>string,usable:(model:string)=>boolean):RoomModel[]{
  const picks=chat.selectedModels||(chat.selected?['deepseek-flash']:[]);
@@ -27,16 +43,30 @@ export function modelSummary(chat:Pick<RoomChat,'models'|'picker'>){const on=cha
 export function pickRoomModel(chat:Pick<Chat,'lockedModel'>,model:string|null):Pick<Chat,'selectedModels'|'selected'|'lockedModel'>{
  return {selectedModels:model?[model]:[],selected:model==='deepseek-flash',...(chat.lockedModel&&chat.lockedModel!==model?{lockedModel:model}:{})};
 }
+/** How the owner has set out the Room from its tile menu (Koan 2026-12-19, his pick: V3 of the mockup). kept: chats
+ * that keep their seat however stale; out: chats removed, left out (and not read aloud) until brought back; invited:
+ * chats brought in by Swap for; muted: chats whose replies wait until pressed; seats: the seats' order, as Move to
+ * seat left it. */
+export interface RoomPlaces {kept:string[];out:string[];invited:string[];muted:string[];seats:string[]}
+export const NO_PLACES:RoomPlaces={kept:[],out:[],invited:[],muted:[],seats:[]};
+/** The places as saved, cleaned: chat ids only, each once. */
+export function roomPlaces(value:any):RoomPlaces{
+ const ids=(list:unknown)=>Array.isArray(list)?[...new Set(list.filter((id):id is string=>typeof id==='string'&&id.length>0&&id.length<=80))].slice(0,60):[];
+ return {kept:ids(value?.kept),out:ids(value?.out),invited:ids(value?.invited),muted:ids(value?.muted),seats:ids(value?.seats)};
+}
 /** engine: what reads replies aloud ('' when nothing is set up); listening: whether dictation is set up; onTop: the
- * Room is kept above the other windows. */
-export interface RoomView {chats:RoomChat[];engine:string;listening:boolean;onTop:boolean}
+ * Room is kept above the other windows. spare: recent chats not in the Room, for Swap for; removed: those taken out;
+ * voices: the saved voices, for a chat's Voice menu. */
+export interface RoomView {chats:RoomChat[];engine:string;listening:boolean;onTop:boolean;places:RoomPlaces;spare:RoomChat[];removed:RoomChat[];voices:{id:string;name:string}[]}
 export const ROOM_TILES=6;
 
-/** The chats the Room is offered: the most recently used, six of them. Side chats and archived chats are left out.
- * voiceOf: the name of the voice a chat is read in. modelsOf: its models and who picks among them. */
-export function roomChats(chats:Chat[],turns:Turn[],apps:Pick<SavedApp,'name'|'chatIds'>[],voiceOf:(chat:Chat)=>string,limit=ROOM_TILES,modelsOf:(chat:Chat)=>Pick<RoomChat,'models'|'picker'>=()=>({models:[],picker:''})):RoomChat[]{
- const byChat=turnsByChat(turns);
- return chats.filter(chat=>!chat.archived&&!chat.parentChatId).sort((a,b)=>chatUpdated(b,byChat)-chatUpdated(a,byChat)).slice(0,limit).map(chat=>{
+/** The chats the Room is offered: those kept and brought in first, then the most recently used, six of them. Side
+ * chats, archived chats and those removed are left out. voiceOf: the name of the voice a chat is read in. modelsOf:
+ * its models and who picks among them. */
+export function roomChats(chats:Chat[],turns:Turn[],apps:Pick<SavedApp,'name'|'chatIds'>[],voiceOf:(chat:Chat)=>string,limit=ROOM_TILES,modelsOf:(chat:Chat)=>Pick<RoomChat,'models'|'picker'>=()=>({models:[],picker:''}),places:RoomPlaces=NO_PLACES):RoomChat[]{
+ const byChat=turnsByChat(turns),live=chats.filter(chat=>!chat.archived&&!chat.parentChatId&&!places.out.includes(chat.id)).sort((a,b)=>chatUpdated(b,byChat)-chatUpdated(a,byChat));
+ const first=[...places.kept,...places.invited].map(id=>live.find(chat=>chat.id===id)).filter((chat):chat is Chat=>!!chat);
+ return [...new Set([...first,...live])].slice(0,limit).map(chat=>{
   const state=chatState(chat,byChat);
   return {id:chat.id,title:chat.title,app:apps.find(app=>app.chatIds.includes(chat.id))?.name||'',voice:voiceOf(chat),state:state==='Needs input'?'needs':state==='Working'?'working':'quiet',...modelsOf(chat)};
  });
@@ -50,7 +80,8 @@ export interface RoomTile extends RoomChat {stand:'speaking'|'waiting'|'aside'|'
  * keep meaning the same chats: a chat that joins the line or becomes recent takes the place of the stalest quiet one. */
 export function roomTiles(room:RoomView,line:LineView,held:string[],limit=ROOM_TILES):RoomTile[]{
  const known=new Map(room.chats.map(chat=>[chat.id,chat]));
- const inLine:LineRow[]=[...(line.speaking?[line.speaking]:[]),...line.waiting,...line.aside];
+ // A chat removed from the Room stays out even while a reply of its own waits in the line.
+ const inLine:LineRow[]=[...(line.speaking?[line.speaking]:[]),...line.waiting,...line.aside].filter(row=>!room.places?.out.includes(row.chatId));
  for(const row of [...inLine,...line.heard])if(row.chatId&&!known.has(row.chatId))known.set(row.chatId,{id:row.chatId,title:row.title,app:row.app,voice:'',state:'quiet',models:[],picker:''});
  const tile=(chat:RoomChat):RoomTile=>{
   const waiting=line.waiting.findIndex(row=>row.chatId===chat.id),aside=line.aside.find(row=>row.chatId===chat.id),heard=line.heard.find(row=>row.chatId===chat.id),again=aside?.id||heard?.id||'';

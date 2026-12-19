@@ -62,11 +62,26 @@ test('the first summary of a huge chat is capped to recent history so it always 
  assert.ok(s.sources.some(row=>row.text.includes('Step 58')),'the newest history is covered');assert.ok(!s.sources.some(row=>row.text.includes('Step 0 ')),'the oldest is left to lookups');
  f.store.db.close();
 });
-test('automatic compaction summarises with a fast model so long Opus chats finish (speed plan)',async()=>{
- const {summaryModel}=await import('../app/chat-context');
- const ready=['claude-code:opus','deepseek-flash','gpt-6-astra'];
- assert.equal(summaryModel(true,'claude-code:opus',['claude-code:opus'],ready,'deepseek-flash'),'deepseek-flash','Jev summary model first');
- assert.equal(summaryModel(true,'claude-code:opus',[],['claude-code:opus','claude-code:haiku'],'deepseek-flash'),'claude-code:haiku','else any Haiku/Flash that is connected');
- assert.equal(summaryModel(true,'claude-code:opus',[],['claude-code:opus'],'deepseek-flash'),'claude-code:opus','no fast model: the chat model');
+test("compaction summarises with the chat's own model, then Jev's, the chat's others, then any ready one (Koan 2026-12-19)",async()=>{
+ const {summaryModel,summaryModels}=await import('../app/chat-context');
+ const ready=['claude-code:opus','deepseek-flash','gpt-6-astra','claude-code:haiku'];
+ assert.deepEqual(summaryModels('claude-code:opus',['claude-code:opus','gpt-6-astra'],ready,'deepseek-flash'),['claude-code:opus','deepseek-flash','gpt-6-astra','claude-code:haiku'],'chat model, Jev summary model, pool, any ready');
+ assert.deepEqual(summaryModels('gpt-6-luna',['gpt-6-luna','gpt-6-astra'],ready,'deepseek-flash'),['deepseek-flash','gpt-6-astra','claude-code:opus','claude-code:haiku'],'an unavailable chat model is skipped');
+ assert.deepEqual(summaryModels('claude-code:opus',[],ready,'gemini-off'),['claude-code:opus','deepseek-flash','gpt-6-astra','claude-code:haiku'],'an unavailable Jev model is skipped');
+ assert.equal(summaryModel(true,'claude-code:opus',['claude-code:opus'],ready,'deepseek-flash'),'claude-code:opus','automatic runs use the chat model');
  assert.equal(summaryModel(false,'claude-code:opus',[],ready,'deepseek-flash'),'claude-code:opus','/compact keeps the chat model');
+ assert.equal(summaryModel(true,'',['gpt-6-astra'],ready,'deepseek-flash'),'deepseek-flash','no chat model (side answers, shares): Jev summary model first');
+ assert.equal(summaryModel(true,'',['gpt-6-astra'],['gpt-6-astra','claude-code:haiku'],'deepseek-flash'),'claude-code:haiku','else any Haiku/Flash');
+ assert.equal(summaryModel(true,'',['gpt-6-astra'],['gpt-6-astra','claude-code:opus'],'deepseek-flash'),'gpt-6-astra','else the pool');
+ assert.equal(summaryModel(true,'',[],['claude-code:opus'],'deepseek-flash'),undefined,'and never an unrelated model, as before');
+});
+test('a failed summary model hands the run to the next; a stopped one does not (Koan 2026-12-19)',async()=>{
+ const {withSummaryModels}=await import('../app/chat-context');
+ const tried:string[]=[];const fail=(bad:string[])=>async(model:string)=>{tried.push(model);if(bad.includes(model))throw Error(model+' failed');return model;};
+ assert.equal(await withSummaryModels(['a','b','c'],()=>['a','b','c'],fail(['a']),()=>false),'b');assert.deepEqual(tried,['a','b']);
+ tried.length=0;assert.equal(await withSummaryModels(['a','b','c'],()=>['a','c'],fail([]),()=>false),'a');
+ tried.length=0;let ready=['a','b','c'];assert.equal(await withSummaryModels(['a','b','c'],()=>ready,async model=>{tried.push(model);if(model==='a'){ready=['a','c'];throw Error('limit');}return model;},()=>false),'c','a model limited meanwhile is skipped');assert.deepEqual(tried,['a','c']);
+ tried.length=0;await assert.rejects(withSummaryModels(['a','b'],()=>['a','b'],fail(['a','b']),()=>false),/b failed/);assert.deepEqual(tried,['a','b'],'every candidate is tried, the last failure reported');
+ tried.length=0;await assert.rejects(withSummaryModels(['a','b'],()=>['a','b'],fail(['a']),()=>true),/a failed/);assert.deepEqual(tried,['a'],'a stopped run is not handed on');
+ await assert.rejects(withSummaryModels([],()=>[],fail([]),()=>false),/Connect an available model/);
 });

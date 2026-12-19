@@ -32,7 +32,9 @@ models. Chats, keys and settings stay where they are across updates.
   your saved keys); checkpoints. The chat's controls sit in one row inside the message box. Under a reply, each step
   a model took is a row in plain words; a step that read a picture shows it small, and a click opens it.
 - **Apps.** Your projects sit as app tiles above the chat list, and each chat in the list shows its app's icon. Click
-  a tile to see only its chats, or group the list by app.
+  a tile to open its last chat and see only its chats, double-click it for the app's page (Settings › General ›
+  Behavior can make a click open the page), or group the list by app. Right-click menus in the sidebar name what you
+  clicked, keep its switches in one row of buttons at the top, and end with Delete, in red.
 - **Tools.** MCP servers, Claude Code plugins and skills, repository maps.
 - **Screen control.** A model can work in your apps and Chrome. It asks before each new app and before the whole
   screen, a bar shows while it works, and Esc stops it.
@@ -56,12 +58,15 @@ models. Chats, keys and settings stay where they are across updates.
   window shares one line of voices, so replies are read one at a time and none is dropped; the voice gives way while
   you dictate and carries on after. Kokoro says Japanese lines in Japanese, in the voice you picked. A mark in each chat's title bar shows who is speaking and how many are waiting.
 - **The Room.** One window for every chat's voice, opened from that mark or from its button under Chats on the left
-  rail, and kept above your other windows if you pin it. The chat that has the floor is large, with its reply lit as
-  it is read and its pictures under the words; a long reply scrolls and follows the part being read. A chat's last
-  reply stays there, greyed, when nothing is being read. The others are tiles in the order they will be read, each
-  with its app and its chat's title. Pressing another chat stops whoever is speaking; a reply left half heard picks
-  up where you left it when you press its chat again, and Play again reads one from the start. Skip in the big
-  chat's corner ends its reply, and so does talking to that chat. A box under the chat's name shows the model it
+  rail, and kept above your other windows if you pin it. The chat that has the floor is large, with its reply drawn as
+  its chat draws it (points, headings, code) and lit as it is read; its pictures sit under the words and grow under
+  the pointer, and a link opens with Preview in browser. A long reply scrolls and follows the part being read. A
+  chat's last reply stays there, greyed, when nothing is being read, and while a chat works a Thinking pill names the
+  step it is on. The others are tiles in the order they will be read, each with its app and its chat's title.
+  Pressing another chat stops whoever is speaking; a reply left half heard picks up where you left it when you press
+  its chat again. One button beside Hold the line skips the reply being read, and plays the chat's last reply when
+  none is; talking to a chat skips its reply too. Right-click a chat to keep it in its seat, mute it, move it to
+  another seat, swap it for another chat or remove it from the Room. A box under the chat's name shows the model it
   answers with and lets you pick another. Hold the line, Read in turn, a speed button for Kokoro, and hold Talk (or
   Space) to say something to any chat without opening it.
 - **From your phone.** Over Telegram every chat has its own thread with a short name. A text typed there goes to that

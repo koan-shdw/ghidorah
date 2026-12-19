@@ -31,7 +31,7 @@ try{
  const wait=async(check:(s:any)=>boolean)=>{const until=Date.now()+120000;while(Date.now()<until){const s=await call('state');if(check(s))return s;await page.waitForTimeout(100);}throw Error('Watch check timed out: '+JSON.stringify((await call('state')).savedApps));};
  const entry=(s:any)=>s.savedApps.find((item:any)=>item.id===saved.id);
  await wait(s=>s.backend==='ready'&&s.availableModels.includes('deepseek-flash')&&s.availableModels.includes('claude-code:haiku'));if(await page.getByLabel('Close settings',{exact:true}).count())await page.getByLabel('Close settings',{exact:true}).click();
- await page.getByLabel('Show chats for Studio').click();
+ await page.getByLabel('Show chats for Studio').dblclick();
  const picker=page.getByLabel('Update model',{exact:true}),connected=(await call('state')).availableModels;
  assert.deepEqual(await picker.locator('option:not([disabled])').evaluateAll(options=>options.map(o=>(o as HTMLOptionElement).value)),connected);
  assert.equal(await picker.inputValue(),'');assert.equal(await picker.locator('option[value="gpt-disconnected"]').count(),0);
@@ -50,7 +50,7 @@ try{
  assert.equal(await run,1,'The unsourced idea must be dropped');await page.locator('.app-watch-dot.checking').waitFor({state:'detached'});
  let state=await wait(s=>entry(s).watchUnread);assert.deepEqual(searches,[brief]);assert.deepEqual(entry(state).watch.unchecked,['Two Minute Papers news']);assert.equal(entry(state).watch.step,undefined);
  await page.locator('[data-saved-app-id="'+saved.id+'"] .app-watch-dot').waitFor();
- await page.getByLabel('Show chats for Studio').click();await wait(s=>!entry(s).watchUnread);await page.locator('.app-watch-dot').waitFor({state:'detached'});
+ await page.getByLabel('Show chats for Studio').dblclick();await wait(s=>!entry(s).watchUnread);await page.locator('.app-watch-dot').waitFor({state:'detached'});
  const idea=entry(state).updates[0];assert.equal(idea.title,'Try Fixture video model');assert.deepEqual(idea.sources.map((s:any)=>s.url),['https://93.184.216.34/model']);
  await page.locator('.app-updates').scrollIntoViewIfNeeded();await page.waitForTimeout(200);
  await fs.writeFile(path.join(data,'updates.png'),Buffer.from(await app.evaluate(async({BrowserWindow})=>Array.from((await BrowserWindow.getAllWindows().find(w=>/index\.html$/.test(w.webContents.getURL()))!.webContents.capturePage()).toPNG()))));
@@ -61,7 +61,7 @@ try{
  assert.match(turn.prompt,/^Review these updates for Studio/);assert.match(turn.prompt,/Wait for my GO/);assert.match(turn.prompt,/1\. Try Fixture video model \(small effort\)[\s\S]*Suggested update: Add it as a render backend\.[\s\S]*https:\/\/93\.184\.216\.34\/model/);
  assert.ok(entry(state).chatIds.includes(started.chatId),'The new chat is linked to the app');
  // An already reported source does not come back as a new idea.
- await page.getByLabel('Show chats for Studio').click();const again=call('savedAppWatchRun',{id:saved.id});await page.locator('.app-updates .app-watch-spinner').waitFor();await fs.writeFile(path.join(data,'checking.png'),await page.screenshot());assert.equal(await again,0);await page.locator('.app-watch-spinner').waitFor({state:'detached'});assert.equal(entry(await call('state')).updates.length,2);
+ await page.getByLabel('Show chats for Studio').dblclick();const again=call('savedAppWatchRun',{id:saved.id});await page.locator('.app-updates .app-watch-spinner').waitFor();await fs.writeFile(path.join(data,'checking.png'),await page.screenshot());assert.equal(await again,0);await page.locator('.app-watch-spinner').waitFor({state:'detached'});assert.equal(entry(await call('state')).updates.length,2);
  // A ticked update can go to the app's to-dos instead: one to-do holding the whole update, and it leaves the news list.
  await page.getByLabel('Select update Try Seeded upscaler',{exact:true}).check();
  await fs.writeFile(path.join(data,'add-to-todos.png'),await page.locator('.app-updates').screenshot());

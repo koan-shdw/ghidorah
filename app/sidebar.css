@@ -99,6 +99,29 @@
 .sidebar-submenu{width:246px}
 .sidebar-menu button[aria-expanded=true]{background:var(--raised)}
 .sidebar-menu-frame{position:relative;z-index:var(--z-menu-top)}
+/* The menu grammar (menu-grammar.ts; Koan 2026-12-19, his pick: V3 of the mockup). A tick sits in the icon column; the
+   header names what was right-clicked; the quick strip holds its switches, lit when on. */
+.sidebar-menu .menu-icon,.sidebar-menu .menu-tick{display:inline-flex;flex:none}
+.sidebar-menu .menu-tick{color:var(--accent)}
+.sidebar-menu .menu-item-label small{margin-left:var(--space-4);color:var(--muted);font-size:var(--fs-meta)}
+.sidebar-menu .menu-info{margin:0;padding:var(--space-3) 12px;color:var(--muted);font-size:var(--fs-meta);line-height:1.4}
+.menu-head{display:flex;align-items:center;gap:var(--space-5);margin:-6px -6px 6px;padding:var(--space-5) var(--space-6);border-bottom:1px solid var(--line);border-radius:var(--r-lg) var(--r-lg) 0 0;background:color-mix(in srgb,var(--raised) 40%,transparent)}
+.menu-head>div{flex:1;min-width:0}
+.menu-head b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--fw-strong)}
+.menu-head small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:var(--fs-meta)}
+.sidebar-menu .menu-head-button{width:auto;min-height:0;flex:none;padding:var(--space-1) var(--space-4);border:1px solid var(--line);border-radius:var(--r-sm);font-size:var(--fs-ui)}
+.sidebar-menu .menu-head-button:hover{background:var(--raised)}
+.menu-quick{display:flex;gap:var(--space-2);margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.menu-quick+hr{display:none}
+.sidebar-menu .menu-quick button{position:relative;flex:1;min-width:0;min-height:0;flex-direction:column;justify-content:center;gap:var(--space-1);padding:var(--space-4) var(--space-1) var(--space-3);border-radius:var(--r);color:var(--muted);font-size:var(--fs-meta)}
+.sidebar-menu .menu-quick button:hover:not(:disabled){background:var(--raised);color:var(--text)}
+.sidebar-menu .menu-quick button.is-on{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
+.sidebar-menu .menu-quick button:disabled{opacity:.4}
+.sidebar-menu .menu-quick span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar-menu .menu-quick kbd{position:absolute;right:var(--space-2);top:var(--space-1);margin:0;font-size:var(--fs-meta);opacity:.7}
+/* The mark in a menu's header (Koan 2026-12-19): the app's tile, or a glyph for a chat without one, a folder, a count. */
+.menu-head .menu-mark{flex:none;width:28px;height:28px;font-size:var(--fs-heading)}
+.menu-head .menu-glyph{display:grid;place-items:center;border:1px solid var(--line);border-radius:var(--r-sm);color:var(--muted);font-size:var(--fs-ui);font-weight:var(--fw-strong)}
 .sidebar-hover-card{position:fixed;z-index:var(--z-card);width:330px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-popover);padding:14px 16px;pointer-events:none;overflow-wrap:anywhere}
 .sidebar-hover-card strong{display:block;font-size:var(--fs-title);line-height:1.4;margin-bottom:8px}
 .sidebar-hover-card>div{display:flex;gap:8px;align-items:center;font-size:var(--fs-list)}

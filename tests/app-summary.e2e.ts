@@ -34,7 +34,7 @@ try{
  const apps=await page.locator('.saved-apps').boundingBox(),search=await page.getByLabel('Search chats',{exact:true}).boundingBox(),tools=await page.locator('.sidebar-tools').boundingBox();assert.ok(apps&&search&&tools&&apps.y+apps.height<=search.y&&search.y<tools.y,'Apps must precede search and chat controls');
  await page.getByLabel('Sidebar filters',{exact:true}).click();await page.getByLabel('Sort chats by',{exact:true}).selectOption('name');await page.getByLabel('Sidebar filters',{exact:true}).click();
  await page.getByLabel('Search chats',{exact:true}).fill('Studio');assert.equal(await page.locator('.sidebar-chat').count(),2);await page.getByLabel('Search chats',{exact:true}).fill('');
- await page.getByLabel('Show chats for Studio').click();assert.equal(await page.locator('.app-insights').getAttribute('open'),'');await capture('sidebar-apps-first.png');
+ await page.getByLabel('Show chats for Studio').dblclick();assert.equal(await page.locator('.app-insights').getAttribute('open'),'');await capture('sidebar-apps-first.png');
  await wait(s=>entry(s)?.summaryRunning);const duplicate=call('savedAppSummarize',{id:saved.id,model:'deepseek-flash'});await duplicate;
  let state=await wait(s=>entry(s)?.summary&&!entry(s).summaryRunning);let summary=entry(state).summary;assert.equal(summary.items.length,5);assert.ok(summary.tokens>0);assert.equal(entry(state).current,'Keep this user-written note.');
  assert.equal(entry(state).todos.find((todo:any)=>todo.id===tasks[0].id).title,taskNotes[0]);assert.equal(entry(state).todos.find((todo:any)=>todo.id===tasks[0].id).summary,taskNotes[0].split(' ').slice(0,7).join(' '));
@@ -53,12 +53,12 @@ try{
  await call('savedAppSave',{...entry(state),ideas:'SUMMARY_TIMEOUT'});await wait(s=>entry(s)?.summaryRunning);
  await page.locator('[data-chat-id="'+a.id+'"] .chat-link').click();
  state=await wait(s=>/took too long/.test(entry(s)?.summaryError||'')&&!entry(s)?.summaryRunning);assert.equal(entry(state).summary.revision,good.revision);assert.equal(entry(state).current,'Keep this user-written note.');assert.equal(await page.locator('.primary-chat-pane .error[role="alert"]').count(),0,'A background summary failure must not become a chat banner');
- await page.getByLabel('Show chats for Studio').click();const alert=page.locator('.app-summary-controls [role="alert"]');assert.match(await alert.innerText(),/took too long/);assert.ok((await alert.innerText()).length<180);await alert.scrollIntoViewIfNeeded();assert.ok((await alert.boundingBox())!.height<100);await page.waitForTimeout(200);await capture('summary-timeout.png');
+ await page.getByLabel('Show chats for Studio').dblclick();const alert=page.locator('.app-summary-controls [role="alert"]');assert.match(await alert.innerText(),/took too long/);assert.ok((await alert.innerText()).length<180);await alert.scrollIntoViewIfNeeded();assert.ok((await alert.boundingBox())!.height<100);await page.waitForTimeout(200);await capture('summary-timeout.png');
  const countAfterError=(await fs.readFile(records,'utf8')).trim().split('\n').length;await page.waitForTimeout(1600);assert.equal((await fs.readFile(records,'utf8')).trim().split('\n').length,countAfterError,'Failure must not trigger an automatic retry loop');
  await call('savedAppSave',{...entry(state),ideas:'SUMMARY_SLOW'});await wait(s=>entry(s)?.summaryRunning);await page.getByRole('button',{name:'Stop summary',exact:true}).click();state=await wait(s=>!entry(s)?.summaryRunning&&/stopped/i.test(entry(s)?.summaryError||''));assert.equal(entry(state).summary.revision,good.revision);
  await call('savedAppSave',{...entry(state),ideas:''});state=await wait(s=>entry(s)?.summary?.revision===entry(s)?.summaryRevision&&!entry(s)?.summaryRunning);summary=entry(state).summary;
  await app.evaluate(({app})=>app.quit());await app.close();app=await launch();page=await mainWindow(app);page.setDefaultTimeout(30000);await wait(s=>s.backend==='ready');assert.equal(entry(await call('state')).summary.revision,summary.revision);
- await page.getByLabel('Show chats for Studio').click();await page.getByText('Summary of linked chats',{exact:true}).waitFor();await capture('summary-restored.png');
+ await page.getByLabel('Show chats for Studio').dblclick();await page.getByText('Summary of linked chats',{exact:true}).waitFor();await capture('summary-restored.png');
  // Claude models summarise too (Koan: "why doesnt it show sonnet 5.5 as an ioption for the summary?").
  await wait(s=>s.availableModels.includes('claude-code:haiku'));
  assert.ok((await page.getByLabel('App summary model',{exact:true}).locator('option').evaluateAll(options=>options.map(o=>(o as HTMLOptionElement).value))).includes('claude-code:haiku'));

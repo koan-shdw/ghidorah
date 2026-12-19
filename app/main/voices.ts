@@ -4,9 +4,9 @@ import {modelLabel} from '../models';
 import type {NativePluginInstall} from '../native-plugins';
 import {picker} from '../pickers';
 import {readReplyEngine} from '../reply-engines';
-import {ROOM_TILES,roomChats,roomModels,type RoomView} from '../room';
+import {NO_PLACES,ROOM_TILES,roomChats,roomDoing,roomModels,roomPlaces,type RoomView} from '../room';
 import type {SavedApp} from '../saved-apps';
-import type {Chat,Turn} from '../types';
+import type {Approval,Chat,ToolCall,Turn} from '../types';
 import {chatVoices,readVoices,voiceForChat,type VoicesRow,type VoicesView} from '../voices';
 import {ZYPHRA_URL} from '../zonos-speaker';
 import {availableModels} from './models';
@@ -40,8 +40,20 @@ export function voicesView():VoicesView{
 export function roomView(state:{chats:Chat[];turns:Turn[]}):RoomView{
  const voices=voicesView(),usable=new Set(availableModels()),label=(model:string)=>modelLabel(model,claude.models),engine=picker(decisionEngine())?.short||'Jev';
  const modelsOf=(chat:Chat)=>{const selector=chatSelector(chat);return {models:roomModels(chat,label,model=>usable.has(model)),picker:selector?label(selector):engine};};
- return {chats:roomChats(state.chats,state.turns,store.all<SavedApp>('saved-app'),chat=>voiceForChat(voices,chat).name,ROOM_TILES,modelsOf),engine:voices.engine,listening:!!listeningView().engine,onTop:(voicesRow() as {roomOnTop?:unknown}).roomOnTop===true};
+ const places=roomSettings(),apps=store.all<SavedApp>('saved-app'),voiceOf=(chat:Chat)=>voiceForChat(voices,chat).name;
+ const chats=roomChats(state.chats,state.turns,apps,voiceOf,ROOM_TILES,modelsOf,places),shown=new Set(chats.map(chat=>chat.id));
+ // Swap for lists the next recent chats; those removed are listed apart, so one can be brought back.
+ const spare=roomChats(state.chats,state.turns,apps,voiceOf,ROOM_TILES+8,undefined,places).filter(chat=>!shown.has(chat.id)).slice(0,8);
+ const removed=roomChats(state.chats.filter(chat=>places.out.includes(chat.id)),state.turns,apps,voiceOf,8,undefined,NO_PLACES);
+ // A working chat says the step it is on (the Thinking pill).
+ const approvals=store.all<Approval>('approval'),stepsOf=(turnId:string)=>store.where<ToolCall>('tool','turnId',turnId);
+ for(const chat of chats)if(chat.state==='working')chat.doing=roomDoing(state.turns.filter(turn=>turn.chatId===chat.id),stepsOf,approvals);
+ return {chats,engine:voices.engine,listening:!!listeningView().engine,onTop:(voicesRow() as {roomOnTop?:unknown}).roomOnTop===true,places,spare,removed,voices:voices.list.map(({id,name})=>({id,name}))};
 }
+/** How the Room is set out (room.ts RoomPlaces), kept with the voices. */
+export function roomSettings(){return roomPlaces((voicesRow() as {room?:unknown}).room);}
+/** The chats whose replies wait until pressed: muted, or removed from the Room. */
+export const roomQuiet=()=>{const places=roomSettings();return [...places.muted,...places.out];};
 /** The apps as the Room draws them, and a short mark that changes when a name, an icon or an app's chats do: the Room
  * is sent them again then (Koan 2026-12-13: a chat linked to its app after the Room opened showed letters). */
 export function roomApps(){

@@ -2,10 +2,11 @@
 import {blockedFor} from '../availability';
 import {backendSendError} from '../backend-state';
 import {limitReset} from '../limit-pause';
-import {ContextDraft,contextSource,contextSystem,resumeDraft,saveContext,summaryModel} from '../chat-context';
+import {ContextDraft,contextSource,contextSystem,resumeDraft,saveContext,summaryModels,withSummaryModels} from '../chat-context';
 import {claudeOneShot} from '../claude';
 import {claudeTurnUsage} from '../claude-turn';
-import {apiChanging,appSummaryJobs,backend,background,checkpointChanging,claudeExecutable,commandTurns,contextJobs,coordination,data,emit,folderChanging,gitOperation,goals,health,installing,managingChats,modeChanges,native,pluginChanges,pluginControllers,pluginHandlers,pluginOwners,pluginRuntime,pluginWorkerSettings,pluginsChanging,quitting,requests,restartBackend,sidebar,store,submittingChats,uploading} from '../main';
+import {modelLabel} from '../models';
+import {apiChanging,appSummaryJobs,backend,background,checkpointChanging,claude,claudeExecutable,commandTurns,contextJobs,coordination,data,emit,folderChanging,gitOperation,goals,health,installing,managingChats,modeChanges,native,pluginChanges,pluginControllers,pluginHandlers,pluginOwners,pluginRuntime,pluginWorkerSettings,pluginsChanging,quitting,requests,restartBackend,sidebar,store,submittingChats,uploading} from '../main';
 import {NativePluginInstall,hermesPluginCopies,hermesPluginKey,verifyPlugins} from '../native-plugins';
 import {PluginProcessOwner,pluginWorker} from '../plugin-commands';
 import {handoffCommand,handoverRequest} from '../handover';
@@ -272,14 +273,25 @@ export async function applyReadyDraft(chatId:string){
  const chat=sidebar.root(chatId),draft=store.find<ContextDraft>('context-draft',chat.id);
  if(!draft||draft.partial||draft.origin!=='automatic'||contextJobs.has(chat.id))return false;
  try{for(const owner of sidebar.owned(chat.id))await native.closeChat(owner.id);saveContext(store,chat.id,draft.revision,draft.summary,draft.instructions);}catch{return false;}
- store.update<Chat>('chat',chat.id,{contextRetryAfter:undefined,compressed:true,contextNotice:'Context compacted. Original messages remain available.'});emit();return true;
+ store.update<Chat>('chat',chat.id,{contextRetryAfter:undefined,compressed:true,contextNotice:compactedBy(draft.model)+' Original messages remain available.'});emit();return true;
+}
+const compactedBy=(model:string)=>'Context compacted by '+modelLabel(model,claude.models)+'.';
+const compactModels=(turn:Turn,chat:Chat)=>summaryModels(turn.model,chat.pool||[],availableModels(),jevSettings().summaryModel);
+// Compaction tries the summary models in order (Koan 2026-12-19): a failed model hands the run to the next, which
+// continues from the saved partial draft. Stop (the turn's, or the context dialog's cancel) ends it at once.
+function compactWith(turn:Turn,chat:Chat,options:{beforeTurnId:string;concise:boolean;origin:'automatic'|'command'},focus=''){
+ let job:{controller:AbortController}|undefined;
+ return withSummaryModels(compactModels(turn,chat),availableModels,model=>{
+  if(contextJobs.has(chat.id)){job=undefined;return Promise.reject(Error('A context summary is already running.'));}
+  const run=generateContext(chat.id,model,options,focus);job=contextJobs.get(chat.id);return run;
+ },()=>!job||job.controller.signal.aborted||store.get<Turn>('turn',turn.id).status==='stopping');
 }
 export function compactInBackground(turn:Turn){
- const chat=sidebar.root(turn.chatId),model=summaryModel(true,turn.model,chat.pool||[],availableModels(),jevSettings().summaryModel);
- if(!model||contextJobs.has(chat.id))return;
+ const chat=sidebar.root(turn.chatId);
+ if(!compactModels(turn,chat).length||contextJobs.has(chat.id))return;
  const options={beforeTurnId:turn.id,concise:true,origin:'automatic' as const};
  try{store.update<Chat>('chat',chat.id,{contextAttemptThrough:contextSource(store,chat.id,options).throughTurnId,contextNotice:''});}catch{return;}
- void generateContext(chat.id,model,options).catch(()=>{store.update<Chat>('chat',chat.id,{contextRetryAfter:Date.now()+300000,contextNotice:'The summary of earlier messages did not finish. Recent messages are still sent; it retries later.'});emit();});
+ void compactWith(turn,chat,options).catch(()=>{store.update<Chat>('chat',chat.id,{contextRetryAfter:Date.now()+300000,contextNotice:'The summary of earlier messages did not finish. Recent messages are still sent; it retries later.'});emit();});
 }
 export async function compactForTurn(turn:Turn,automatic:boolean){
  const chat=sidebar.root(turn.chatId),options={beforeTurnId:turn.id,concise:true,origin:automatic?'automatic' as const:'command' as const};
@@ -287,16 +299,16 @@ export async function compactForTurn(turn:Turn,automatic:boolean){
  if(roots.slice(0,roots.findIndex(t=>t.id===turn.id)).filter(t=>!t.automatic&&!t.contextSnapshot&&!t.contextCommand).length<2)return 'No older history needs compaction. The newest exchange is kept in context.';
  const source=contextSource(store,chat.id,options);
  if(!source.sources.length)return 'Older messages are already compacted.';
- // Automatic compaction summarises with a fast model (Jev's summary model, else any Flash/Haiku), so a long chat
- // finishes its shrink; several Opus calls never fit (speed plan, Koan 2026-10-07). /compact keeps the chat's model.
- const model=summaryModel(automatic,turn.model,chat.pool||[],availableModels(),jevSettings().summaryModel);
- if(!model)throw Error('Connect an available model to compact this chat.');
+ // Compaction summarises with the model the chat talks to now (Koan 2026-12-19; it was a fast model from 2026-10-07,
+ // which left DeepSeek Flash failing every run). If it is unavailable or fails, Jev's summary model, then the chat's
+ // other ready models, then any ready model take over (summaryModels). /compact uses the same order.
+ if(!compactModels(turn,chat).length)throw Error('Connect an available model to compact this chat.');
  store.update<Chat>('chat',chat.id,{contextAttemptThrough:source.throughTurnId,contextNotice:''});
- const draft=await generateContext(chat.id,model,options,automatic?'':turn.prompt.replace(/^\/compact\s*/i,''));
+ const draft=await compactWith(turn,chat,options,automatic?'':turn.prompt.replace(/^\/compact\s*/i,''));
  if(store.get<Turn>('turn',turn.id).status==='stopping')throw Error('Compaction stopped. Your previous context is kept.');
  for(const owner of sidebar.owned(chat.id))await native.closeChat(owner.id);
  if(store.get<Turn>('turn',turn.id).status==='stopping')throw Error('Compaction stopped. Your previous context is kept.');
  saveContext(store,chat.id,draft.revision,draft.summary,draft.instructions);
- store.update<Chat>('chat',chat.id,{contextRetryAfter:undefined,compressed:true,contextNotice:'Context compacted. Original messages remain available.'});emit();
- return 'Context compacted. Decisions, unfinished work and source references are saved; the newest exchange and original history are retained.';
+ store.update<Chat>('chat',chat.id,{contextRetryAfter:undefined,compressed:true,contextNotice:compactedBy(draft.model)+' Original messages remain available.'});emit();
+ return compactedBy(draft.model)+' Decisions, unfinished work and source references are saved; the newest exchange and original history are retained.';
 }

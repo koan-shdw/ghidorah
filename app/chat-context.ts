@@ -104,12 +104,24 @@ export function readRuntimeHistory(store:Store,current:Turn,args:any){
 
 export const COMPACT_TOKENS=120_000;
 export const SUMMARY_SOURCE_CAP=180_000;
-// Which model writes a compaction summary. Automatic runs use a fast model (Jev's summary model, else any
-// Flash/Haiku) so long chats finish; several slow Opus calls never fit. /compact keeps the chat's own model.
-export function summaryModel(automatic:boolean,chatModel:string,pool:string[],ready:string[],preferred?:string){
- const fast=[preferred,...ready.filter(id=>/flash|haiku/i.test(id))].find(id=>!!id&&ready.includes(id));
- if(automatic&&fast)return fast;
- return ready.includes(chatModel)?chatModel:pool.find(id=>ready.includes(id));
+// Which models write a compaction summary, in order (Koan 2026-12-19): the model the chat talks to now, then Jev's
+// summary model, the chat's other ready models, then any ready model; one that fails hands the run to the next.
+// Automatic runs and /compact share the list. Without a chat model (side answers, share summaries) the fast
+// model leads as before: Jev's summary model, else any Flash/Haiku, then the chat's pool.
+export function summaryModels(chatModel:string,pool:string[],ready:string[],preferred?:string){
+ const order=chatModel?[chatModel,preferred,...pool,...ready]:[preferred,...ready.filter(id=>/flash|haiku/i.test(id)),...pool];
+ return [...new Set(order)].filter((id):id is string=>!!id&&ready.includes(id));
+}
+export function summaryModel(_automatic:boolean,chatModel:string,pool:string[],ready:string[],preferred?:string):string|undefined{return summaryModels(chatModel,pool,ready,preferred)[0];}
+// Runs a summary with each candidate in turn until one finishes. A model that went unavailable meanwhile (a usage
+// limit, a lost connection) is skipped; a stopped run is not handed on. The last failure is the one reported.
+export async function withSummaryModels<T>(models:string[],ready:()=>string[],run:(model:string)=>Promise<T>,stopped:()=>boolean):Promise<T>{
+ let failure:unknown=Error('Connect an available model to compact this chat.');
+ for(const model of models){
+  if(!ready().includes(model))continue;
+  try{return await run(model);}catch(error){failure=error;if(stopped())throw error;}
+ }
+ throw failure;
 }
 export function shouldAutoCompact(store:Store,current:Turn,fresh=true){
  if(!fresh)return false; // a live session is shrunk by its own engine, like Claude Code and Codex

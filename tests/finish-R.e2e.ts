@@ -76,7 +76,7 @@ try{
  await fs.rename(moved,worktree);await call('restart');await wait(s=>s.backend==='ready');
  await page.locator('[data-chat-id="'+chat.id+'"] .chat-link').click();
  // Deleting the chat keeps the folder and offers removal; Git refuses while the worktree has changes.
- await page.locator('[data-chat-id="'+chat.id+'"] .chat-link').click({button:'right'});await page.getByRole('menuitem',{name:'Delete',exact:true}).click();
+ await page.locator('[data-chat-id="'+chat.id+'"] .chat-link').click({button:'right'});await page.getByRole('menuitem',{name:'Delete…',exact:true}).click();
  await page.getByRole('dialog').filter({hasText:'Delete chat?'}).getByRole('button',{name:'Delete',exact:true}).click();
  const kept=page.getByRole('dialog',{name:'Worktree folder',exact:true});await kept.waitFor();assert.equal(await exists(worktree),true);
  await kept.getByRole('button',{name:'Remove it',exact:true}).click();await kept.getByRole('alert').filter({hasText:'has changes'}).waitFor();

@@ -1,17 +1,30 @@
 // voices handlers: the saved voices, the Speak replies switch and speaking (Koan 2026-11-15); main.ts spreads them
 // into handlers. Installing and the Voices window are in main.ts, which holds their state.
-import {autoSpoken,backend,emit,holdZyphraKey,inlinePreviews,line,roomWindow,speaker,store,voiceInstall,watchLine,zonosSpeaker} from '../../main';
+import {autoSpoken,backend,browserPreviews,emit,holdZyphraKey,inlinePreviews,line,roomWindow,speaker,store,voiceInstall,watchLine,zonosSpeaker} from '../../main';
 import {isReplyEngine,isZonosVoice} from '../../reply-engines';
 import type {SavedApp} from '../../saved-apps';
 import {spokenPictures,spokenPieces} from '../../spoken-text';
 import type {Chat,Turn} from '../../types';
 import {RATES} from '../../voice-line';
-import {checkVoice,readVoices,speakRequest} from '../../voices';
+import {checkVoice,readVoices,speakRequest,voiceForChat} from '../../voices';
 import {checkZyphraKey} from '../../zonos-speaker';
 import {submitTurn} from '../context';
 import {projectFor,workingDirectory} from '../projects';
 import {snapshot} from '../snapshot';
-import {replyEngine,roomApps,roomView,voiceKey,voicesInstalled,voicesRow,voicesView,zyphraEndpoint} from '../voices';
+import {replyEngine,roomApps,roomQuiet,roomSettings,roomView,voiceKey,voicesInstalled,voicesRow,voicesView,zyphraEndpoint} from '../voices';
+
+// A chat's last reply as the Room shows it: the newest message that answered with words (a parallel group's answers
+// together). turnId is '' when there is none.
+function lastReply(chatId:unknown){
+  const chat=typeof chatId==='string'?store.all<Chat>('chat').find(row=>row.id===chatId):undefined;
+  if(!chat||chat.archived)throw Error('Choose an available chat.');
+  const turns=store.where<Turn>('turn','chatId',chat.id),said=(turn:Turn)=>turn.status==='completed'||turn.status==='partial';
+  for(const turn of turns.filter(turn=>!turn.parentTurnId&&!turn.automatic&&!turn.contextSnapshot).sort((a,b)=>b.created-a.created)){
+    const text=turn.jobs?.length?turn.jobs.map(id=>turns.find(row=>row.id===id)).filter((job):job is Turn=>!!job&&said(job)&&!!job.text.trim()).map(job=>job.text).join('\n\n'):said(turn)?turn.text:'';
+    if(spokenPieces(text).length)return {chat,turnId:turn.id,text};
+  }
+  return {chat,turnId:'',text:''};
+}
 
 export const voicesHandlers:Record<string,(args:any)=>any>={
   voicesState(){return {voices:voicesView()};},
@@ -100,16 +113,52 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
   // A chat's last reply, for the Room to keep on its stage when nothing of the chat is being read (Koan 2026-12-13):
   // its words in the pieces a voice reads, and its pictures. It comes from the chat itself, so a reply the Room never
   // read is there too.
+  // text: the reply as written, so the stage shows it formatted as the chat does (Koan 2026-12-19).
   roomReply({chatId}){
-    const chat=typeof chatId==='string'?store.all<Chat>('chat').find(row=>row.id===chatId):undefined;
-    if(!chat||chat.archived)throw Error('Choose an available chat.');
-    const turns=store.where<Turn>('turn','chatId',chat.id),said=(turn:Turn)=>turn.status==='completed'||turn.status==='partial';
-    for(const turn of turns.filter(turn=>!turn.parentTurnId&&!turn.automatic&&!turn.contextSnapshot).sort((a,b)=>b.created-a.created)){
-      const text=turn.jobs?.length?turn.jobs.map(id=>turns.find(row=>row.id===id)).filter((job):job is Turn=>!!job&&said(job)&&!!job.text.trim()).map(job=>job.text).join('\n\n'):said(turn)?turn.text:'';
-      const pieces=spokenPieces(text);
-      if(pieces.length)return {turnId:turn.id,pieces,pictures:spokenPictures(text)};
+    const {turnId,text}=lastReply(chatId);
+    return turnId?{turnId,pieces:spokenPieces(text),pictures:spokenPictures(text),text}:{turnId:'',pieces:[],pictures:[],text:''};
+  },
+  // Play on a chat in the Room (Koan 2026-12-19): always its last reply, the one on the stage. Play again once read
+  // an older reply the line still held, after Skip showed the newer one. In the line, it is played there: waiting, it
+  // takes the floor; left half heard, it reads on; heard, it starts over. Never in the line (one the Room never read),
+  // it is read now, from its start, in its chat's voice, by the Room.
+  roomPlay({chatId,owner}){
+    const {chat,turnId,text}=lastReply(chatId);if(!turnId)throw Error('This chat has no reply to play yet.');
+    const known=line.entryOf(chat.id,turnId);if(known&&line.play(known,owner))return {joined:true};
+    return voicesHandlers.lineJoin({id:'room-'+crypto.randomUUID(),key:'room:'+turnId,pieces:spokenPieces(text),voice:voiceForChat(voicesView(),chat),chatId:chat.id,turnId,pictures:spokenPictures(text),now:true,owner});
+  },
+  // The tile menu's seating (Koan 2026-12-19, his pick: V3 of the mockup; room.ts RoomPlaces). keep and mute switch;
+  // remove takes a chat out until it is brought back, and what of it is in the line counts as heard; swap puts other in
+  // chatId's seat and takes chatId out; seats is the seats' order after Move to seat.
+  roomArrange({action,chatId,other,seats}){
+    const known=(id:unknown):id is string=>typeof id==='string'&&store.all<Chat>('chat').some(row=>row.id===id&&!row.archived&&!row.parentChatId);
+    const places=roomSettings(),flip=(list:string[],id:string)=>list.includes(id)?list.filter(row=>row!==id):[...list,id],without=(list:string[],...ids:string[])=>list.filter(row=>!ids.includes(row));
+    if(action==='seats'){if(!Array.isArray(seats)||!seats.every(known))throw Error('Choose chats in the Room.');places.seats=seats.slice(0,12);}
+    else if(!known(chatId))throw Error('Choose a chat in the Room.');
+    else if(action==='keep')places.kept=flip(places.kept,chatId);
+    else if(action==='mute')places.muted=flip(places.muted,chatId);
+    else if(action==='remove'){places.out=[chatId,...without(places.out,chatId)];places.kept=without(places.kept,chatId);places.invited=without(places.invited,chatId);line.done(chatId);}
+    else if(action==='swap'){
+      if(!known(other)||other===chatId)throw Error('Choose another chat.');
+      places.out=[chatId,...without(places.out,chatId,other)];places.kept=without(places.kept,chatId);places.invited=[other,...without(places.invited,chatId,other)];
+      places.seats=places.seats.map(id=>id===chatId?other:id);line.done(chatId);
     }
-    return {turnId:'',pieces:[],pictures:[]};
+    else throw Error('Choose what to do with the chat.');
+    store.put('settings',{...voicesRow(),room:places});line.mute(roomQuiet());emit();
+  },
+  // Voice from the tile menu: a chat speaks in its app's voice, so this changes it for every chat in that app.
+  roomVoice({chatId,voice}){
+    const chat=typeof chatId==='string'?store.all<Chat>('chat').find(row=>row.id===chatId):undefined;if(!chat)throw Error('Choose a chat.');
+    const app=store.all<SavedApp>('saved-app').find(row=>row.chatIds.includes(chat.parentChatId||chat.id));
+    if(!app)throw Error('This chat has no app, so it speaks in the default voice. Pick that in Voices.');
+    if(!readVoices(voicesRow()).list.some(row=>row.id===voice))throw Error('Choose a voice.');
+    store.update<SavedApp>('saved-app',app.id,{voice});emit();
+  },
+  // A link in a reply on the stage, opened as the chat opens one in the browser (Koan 2026-12-19).
+  async roomBrowse({chatId,url}){
+    if(typeof chatId!=='string'||!store.all<Chat>('chat').some(row=>row.id===chatId))throw Error('Choose a chat.');
+    if(typeof url!=='string'||url.length>2000||!/^https?:\/\/\S+$/i.test(url))throw Error('Choose a web link.');
+    await browserPreviews.open(chatId,{url});return {opened:true};
   },
   async roomSend({id,chatId,text}){
     if(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||typeof chatId!=='string'||typeof text!=='string'||!text.trim())throw Error('Say something to send.');

@@ -40,8 +40,34 @@
 .room-read{flex:1;min-height:0;overflow:hidden auto;scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent;color:var(--muted);font-size:var(--fs-title);line-height:1.55;user-select:text}
 .room-read span.on{color:var(--text)}
 .room-read span.done,.room-read.is-kept span{opacity:.6}
-/* Skip on the big chat, in its top right corner: this chat's reply is over. */
-.room-skip{flex:none;align-self:flex-start;margin-left:auto}
+/* The big chat's top right corner (Koan 2026-12-19): the Thinking pill, in the green of a reply being written as the
+   chat shows it, and Preview in browser for the reply's links. */
+.room-corner{flex:none;align-self:flex-start;display:flex;align-items:center;gap:var(--space-4);max-width:46%;margin-left:auto}
+.room-browse{flex:none}
+.room-doing{display:inline-flex;align-items:center;gap:var(--space-3);min-width:0;height:var(--h-lg);padding:0 var(--space-6) 0 var(--space-5);border:1px solid color-mix(in srgb,var(--green) 40%,var(--line));border-radius:var(--r-pill);background:color-mix(in srgb,var(--green) 8%,transparent);color:var(--muted);font-size:var(--fs-ui);white-space:nowrap}
+.room-doing>i{width:7px;height:7px;flex:none;border-radius:var(--r-round);background:var(--green);animation:room-doing 1.4s ease-in-out infinite}
+.room-doing>b{flex:none;color:var(--green);font-weight:var(--fw-strong)}
+.room-doing>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+@keyframes room-doing{50%{opacity:.3}}
+/* The reply drawn as its chat draws it (room-words.tsx; Koan 2026-12-19). The piece being read is lit in place. */
+.room-read.is-words{font-size:var(--fs-heading);line-height:1.55}
+.room-words>:first-child{margin-top:0}
+.room-words p,.room-words ul,.room-words ol,.room-words blockquote,.room-words pre,.room-words table{margin:0 0 .7em}
+.room-words ul,.room-words ol{padding-left:1.4em}
+.room-words li{margin:.2em 0}
+.room-words h1,.room-words h2,.room-words h3,.room-words h4,.room-words h5,.room-words h6{margin:.9em 0 .4em;color:inherit;font-size:1.05em;font-weight:var(--fw-strong);line-height:1.35}
+.room-words h1{font-size:1.25em}.room-words h2{font-size:1.15em}
+.room-words strong{font-weight:var(--fw-strong)}
+.room-words blockquote{padding-left:var(--space-6);border-left:2px solid var(--line)}
+.room-words code{padding:0 var(--space-2);border-radius:var(--r-sm);background:var(--raised);font-family:var(--font-mono);font-size:.85em}
+.room-words pre{padding:var(--space-5) var(--space-6);overflow-x:auto;border-radius:var(--r);background:var(--raised);font-size:var(--fs-body);line-height:1.5}
+.room-words pre code{padding:0;background:none}
+.room-words table{border-collapse:collapse;font-size:var(--fs-body)}
+.room-words th,.room-words td{padding:var(--space-2) var(--space-5);border:1px solid var(--line);text-align:left}
+.room-words hr{border:0;border-top:1px solid var(--line)}
+.room-words a{color:var(--info);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.room-read.is-kept .room-words{opacity:.6}
+::highlight(room-on){color:var(--text)}
 .room-read.is-idle{font-size:var(--fs-body)}
 .room-mark{display:inline-flex;align-items:center;gap:var(--space-1);margin-left:var(--space-3);padding:0 var(--space-3) 0 var(--space-2);border:1px solid var(--line);border-radius:var(--r-pill);font-size:var(--fs-meta);font-style:normal;font-weight:var(--fw-strong);line-height:18px;vertical-align:2px;color:var(--muted)}
 .room-mark .sidebar-icon{width:12px;height:12px;flex:0 0 12px}
@@ -56,10 +82,6 @@
 .room-stage.is-paused .room-bar i{background:var(--muted)}
 .room-times{display:flex;justify-content:space-between;gap:var(--space-6);min-height:1.3em;margin-top:calc(var(--space-4)*-1);color:var(--muted);font-size:var(--fs-meta);font-variant-numeric:tabular-nums}
 
-/* Play again, at the right of the line under the bar: the reply from its start. */
-.room-again{display:inline-flex;align-items:center;gap:var(--space-2);margin:calc(var(--space-2)*-1) 0;padding:var(--space-1) var(--space-4);border:1px solid var(--line);border-radius:var(--r);color:var(--text);font-size:var(--fs-meta);user-select:none}
-.room-again:hover{background:var(--raised)}
-.room-again .sidebar-icon{width:12px;height:12px;flex:0 0 12px}
 /* A reply's pictures. One under the pointer grows up from its lower edge, so no edge draws back from under the pointer
    and the lift cannot flicker. */
 .room-pics{flex:none;display:flex;gap:var(--space-7);padding-top:var(--space-2)}
@@ -72,7 +94,9 @@
 .room-pic-mic{position:absolute;right:var(--space-3);top:var(--space-3);width:24px;height:24px;display:grid;place-items:center;border-radius:var(--r-round);background:var(--text);color:var(--bg);cursor:pointer;opacity:0;touch-action:none;transition:opacity .15s}
 .room-pic-mic .sidebar-icon{width:14px;height:14px}
 .room-pic:hover>small,.room-pic:hover>.room-pic-mic,.room-pic:focus-visible>small,.room-pic:focus-visible>.room-pic-mic{opacity:1}
-.room-pics>.room-pic:hover{z-index:var(--z-raise);transform:scale(1.24);box-shadow:0 0 0 1px var(--focus-line),var(--shadow-menu)}
+/* Under the pointer a picture grows well up over the words, from the edge nearest it (Koan 2026-12-19: a closer look). */
+.room-pics>.room-pic:hover{z-index:var(--z-raise);transform:scale(2.2);box-shadow:0 0 0 1px var(--focus-line),var(--shadow-menu)}
+.room-pics>.room-pic:first-child{transform-origin:0 100%}
 .room-pics>.room-pic.is-lit:hover{box-shadow:0 0 0 2px var(--green),var(--shadow-menu)}
 .room-pic.is-chip{float:left;width:84px;margin:3px var(--space-6) 0 0;box-shadow:0 0 0 1px var(--danger);cursor:default}
 .room-large{position:absolute;inset:0;z-index:var(--z-anchor);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-6);padding:var(--space-7);background:color-mix(in srgb,var(--surface) 94%,transparent);cursor:zoom-out}
@@ -106,14 +130,20 @@
 .room-badge.is-live{color:var(--green)}
 .room-badge.is-live .line-wave{color:currentColor}
 .room-badge .sidebar-icon{width:var(--icon-sm);height:var(--icon-sm)}
-.room-card-pics{position:absolute;left:var(--space-3);bottom:var(--space-3);display:inline-flex;align-items:center;gap:var(--space-1);color:var(--muted);font-size:var(--fs-meta);font-weight:var(--fw-strong)}
+.room-card-pics{position:absolute;left:var(--space-3);bottom:var(--space-3);display:inline-flex;align-items:center;gap:var(--space-3);color:var(--muted);font-size:var(--fs-meta);font-weight:var(--fw-strong)}
+.room-card-pics>span{display:inline-flex;align-items:center;gap:var(--space-1)}
+.room-card.is-menu,.room-stage.is-menu{box-shadow:inset 0 0 0 1.5px var(--focus-line)}
 .room-card-pics .sidebar-icon{width:13px;height:13px}
 .room-card-mic{position:absolute;right:var(--space-2);bottom:var(--space-2);width:24px;height:24px;display:grid;place-items:center;border-radius:var(--r-round);color:var(--muted);opacity:0;touch-action:none}
 .room-card-mic .sidebar-icon{width:var(--icon-sm);height:var(--icon-sm)}
 .room-card:hover .room-card-mic,.room-card:focus-visible .room-card-mic{opacity:1}
 .room-card-mic:hover{background:var(--text);color:var(--bg)}
 
-/* The bar under the call. Hold the line and Carry on are one width, so Skip stays where it is. */
+/* The bar under the call. Hold the line and Carry on are one width, so Skip stays where it is. Skip and Play are one
+   button (Koan 2026-12-19): its words lie on top of each other, so it is as wide as the widest and never moves. */
+.room-play{display:inline-grid}
+.room-play>span{grid-area:1/1;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-3)}
+.room-play>span.is-off{visibility:hidden}
 .room-foot{height:56px;flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:var(--space-6);padding:0 var(--space-7);border-top:1px solid var(--line)}
 .room-tools{display:flex;gap:var(--space-3)}
 .room-tools.is-end{justify-content:flex-end}
@@ -132,4 +162,4 @@
 .room-talk.is-on,.room-talk.is-on:hover{border-color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent);color:var(--danger)}
 .room-note{position:absolute;left:50%;bottom:calc(56px + var(--space-6));transform:translateX(-50%);max-width:80%;margin:0;padding:var(--space-4) var(--space-7);border:1px solid var(--line);border-radius:var(--r-pill);background:var(--raised);box-shadow:var(--shadow-popover);color:var(--text);font-size:var(--fs-ui);z-index:var(--z-popover)}
 .room-note.is-error{border-color:var(--danger)}
-@media(prefers-reduced-motion:reduce){.room-said::after,.room-large img{animation:none}.room-pic{transition:none}}
+@media(prefers-reduced-motion:reduce){.room-said::after,.room-large img,.room-doing>i{animation:none}.room-pic{transition:none}}

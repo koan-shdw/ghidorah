@@ -137,7 +137,7 @@ import {connectionsHandlers} from './main/handlers/connections';
 import {pluginsHandlers} from './main/handlers/plugins';
 import {settingsHandlers} from './main/handlers/settings';
 import {voicesHandlers} from './main/handlers/voices';
-import {addJapaneseReader,roomApps,roomView,voicesRow,voicesView,zyphraEndpoint,zyphraKey} from './main/voices';
+import {addJapaneseReader,roomApps,roomQuiet,roomView,voicesRow,voicesView,zyphraEndpoint,zyphraKey} from './main/voices';
 import {sharingHandlers} from './main/handlers/sharing';
 import {windowsHandlers} from './main/handlers/windows';
 import {workspaceHandlers} from './main/handlers/workspace';
@@ -570,7 +570,7 @@ export const voicesMethods=new Set(['voicesState','voicesSave','voicesRemove','v
 // (names, icons, chats) it was last sent.
 export let roomWindow:BrowserWindow|null=null;
 let roomSent='',roomAppsSent='';
-export const roomMethods=new Set(['roomState','roomSend','roomOpenChat','roomPicture','roomReply','roomModel','lineState','lineJoin','lineEnded','lineAt','linePiece','lineRemove','lineHold','lineSkip','linePlay','lineAway','lineDone','lineTurns','lineRate','roomPin','speakStart','speakStop','dictationStart','dictationAudio','dictationFinish','dictationCancel','dictationWarm','window']);
+export const roomMethods=new Set(['roomState','roomSend','roomOpenChat','roomPicture','roomReply','roomModel','roomPlay','roomArrange','roomVoice','roomBrowse','lineState','lineJoin','lineEnded','lineAt','linePiece','lineRemove','lineHold','lineSkip','linePlay','lineAway','lineDone','lineTurns','lineRate','roomPin','speakStart','speakStop','dictationStart','dictationAudio','dictationFinish','dictationCancel','dictationWarm','window']);
 export function openRoom(parent:BrowserWindow=win){
   if(roomWindow&&!roomWindow.isDestroyed()){if(roomWindow.isMinimized())roomWindow.restore();roomWindow.show();roomWindow.focus();return;}
   const owner=parent.isDestroyed()?win:parent,bounds=owner.getBounds(),area=screen.getDisplayMatching(bounds).workArea;
@@ -1707,7 +1707,7 @@ app.whenReady().then(async()=>{
   browserPreviews=new BrowserPreviews(store,data,defaultFolder,url=>shell.openExternal(url));
   inlinePreviews=new InlinePreviews(store,data);protocol.handle('tris-inline',request=>inlinePreviews.response(request));
   for(const c of store.all<Chat>('chat'))store.update<Chat>('chat',c.id,{runtimeId:null});
-  line.inTurn((voicesRow() as {readInTurn?:unknown}).readInTurn!==false);
+  line.inTurn((voicesRow() as {readInTurn?:unknown}).readInTurn!==false);line.mute(roomQuiet());
   backend=new Backend(root,data,namespace,()=>{
     if(['failed','stopped'].includes(backend.status)){void background?.lost('The backend stopped. Inspect effects before retrying.');void syncWake();}
     if(backend.status==='failed'){
@@ -1744,7 +1744,7 @@ app.whenReady().then(async()=>{
       if(!speakOwners.has(owner.id)){speakOwners.add(owner.id);const id=owner.id;owner.once('destroyed',()=>{speakOwners.delete(id);speaker.release(id);zonosSpeaker.release(id);line.release(id);});owner.on('did-start-navigation',()=>{speaker.release(id);zonosSpeaker.release(id);line.release(id);});}
       return handlers[method]({...args,owner:owner.id});
     };
-    const spoken=method==='speakStart'||method==='speakStop'||method.startsWith('line');
+    const spoken=method==='speakStart'||method==='speakStop'||method.startsWith('line')||method==='roomPlay';
     // Dictation belongs to the window that started it; a window that closes or navigates takes its dictation along.
     const dictate=async()=>{
       const owner=event.sender.id,id=String(args?.id);

@@ -5,10 +5,11 @@ import type {Chat,Snapshot,Turn} from './types';
 import {appsByChat,chatStamp,chatState,chatUnread,chatUpdated,pendingTurn,tileOrder,turnsByChat,type SidebarGroup,type SidebarPreferences} from './sidebar';
 import type {SavedApp} from './saved-apps';
 import {SidebarHoverCard} from './sidebar-overlays';
-import {Button,Dialog,Notice,SidebarMenu,SidebarIcon,type MenuItem} from './kit';
+import {Button,Dialog,Notice,SidebarMenu,SidebarIcon,type IconName,type MenuHead,type MenuItem} from './kit';
+import {bands,switches} from './menu-grammar';
 import {hermesWaiting,hermesWaitingNote} from './update-window';
 
-type Props={glow?:{chatId:string;key:number}|null;appFilter:string|null;selectApp:(id:string|null,rename?:boolean)=>void;state:Snapshot;selected:string;choose:(id:string)=>void;call:(method:string,args?:any)=>Promise<any>;create:(groupId?:string|null)=>Promise<void>;terminal:(id:string)=>void;split:(id:string)=>void;pane:(id:string)=>void;worktree:()=>void;worktreeKept:(path:string|string[])=>void;settings:(page?:'general'|'plugins'|'skills'|'models')=>void;};
+type Props={glow?:{chatId:string;key:number}|null;appFilter:string|null;selectApp:(id:string|null,rename?:boolean)=>void;state:Snapshot;selected:string;choose:(id:string)=>void;call:(method:string,args?:any)=>Promise<any>;create:(groupId?:string|null,appId?:string)=>Promise<void>;terminal:(id:string)=>void;split:(id:string)=>void;pane:(id:string)=>void;worktree:()=>void;worktreeKept:(path:string|string[])=>void;settings:(page?:'general'|'plugins'|'skills'|'models')=>void;};
 type Menu={kind:'chat'|'group'|'new';id:string;x:number;y:number};
 type Edit={kind:'new-group'|'rename-group'|'delete-group'|'rename-chat'|'delete-chat'|'delete-chats';id?:string;ids?:string[];value:string};
 type ChatDrop={kind:'pin'|'folder'|'app';id?:string|null;beforeId?:string};
@@ -56,7 +57,7 @@ export function SidebarPanel({state,selected,choose,call,create,terminal,split,p
  useEffect(()=>{if(!chat)return;const read=()=>{if(document.hasFocus()&&document.visibilityState==='visible')void run(()=>call('sidebarChat',{action:'read',chatId:chat.id,unread:false}));};read();window.addEventListener('focus',read);return()=>window.removeEventListener('focus',read);},[selected,stamp]);
  async function submitEdit(event:React.FormEvent){event.preventDefault();if(!edit)return;setBusy(true);await run(async()=>{
   if(edit.kind==='delete-chats')await batch('delete',{},edit.ids);
-  else if(edit.kind==='new-group')await call('sidebarGroup',{action:'create',name:edit.value});
+  else if(edit.kind==='new-group'){const group=await call('sidebarGroup',{action:'create',name:edit.value});for(const chatId of edit.ids||[])await call('sidebarChat',{action:'move',chatId,groupId:group.id});}
   else if(edit.kind.endsWith('-group'))await call('sidebarGroup',{action:edit.kind==='delete-group'?'delete':'rename',id:edit.id,name:edit.value});
   else{const result=await call('sidebarChat',{action:edit.kind==='delete-chat'?'delete':'rename',chatId:edit.id,name:edit.value});if(result?.worktree)worktreeKept(result.worktree);}
   setEdit(null);returnFocus.current?.focus();
@@ -132,41 +133,67 @@ export function SidebarPanel({state,selected,choose,call,create,terminal,split,p
  const hoverChat=state.chats.find(c=>c.id===hover?.id);
  const menuSelection=menuChat&&picked.includes(menuChat.id)?state.chats.filter(c=>picked.includes(c.id)):[];
  const bulk=menuSelection.length>1;
- const appLinks=(chats:Chat[]):MenuItem=>({label:'Apps',icon:'models',children:(state.savedApps||[]).map(app=>{const linked=chats.every(chat=>app.chatIds.includes(chat.id));return {label:(linked?'Unlink from ':'Link to ')+app.name,icon:'models',checked:linked,action:()=>void run(async()=>{closeMenu();for(const chat of chats)await call('savedAppLink',{id:app.id,chatId:chat.id,linked:!linked});})};})});
- const items:MenuItem[]=menu?.kind==='new'?[
-  {label:'New chat',icon:'plus',action:()=>{closeMenu();void run(()=>create());}},
-  {label:'New chat in a worktree',icon:'fork',action:()=>{closeMenu();worktree();}},
- ]:bulk?[
-  ...((state.savedApps||[]).length?[appLinks(menuSelection)]:[]),
-  {label:menuSelection.every(c=>c.pinned)?'Unpin':'Pin',icon:'pin',key:'P',action:()=>void run(()=>batch('pin',{pinned:!menuSelection.every(c=>c.pinned)}))},
-  {label:'Mark as '+(menuSelection.every(c=>chatUnread(c,turns))?'read':'unread'),icon:'eye',key:'U',action:()=>void run(()=>batch('read',{unread:!menuSelection.every(c=>chatUnread(c,turns))}))},
-  {label:'Move to folder',icon:'folder',children:[{label:'Ungrouped',icon:'folder',action:()=>void run(()=>batch('move',{groupId:null}))},...groups.map(g=>({label:g.name,icon:'folder' as const,action:()=>void run(()=>batch('move',{groupId:g.id}))}))]},
-  {label:menuSelection.every(c=>c.archived)?'Restore':'Archive',icon:'archive',key:'A',separator:true,action:()=>void run(()=>batch('archive',{archived:!menuSelection.every(c=>c.archived)}))},
-  {label:'Delete',icon:'trash',key:'D',danger:true,action:()=>openEdit({kind:'delete-chats',ids:menuSelection.map(c=>c.id),value:menuSelection.length+' chats'})},
-  {label:'Clear selection',icon:'check',separator:true,action:()=>{closeMenu();setPicked([]);anchor.current=null;}},
- ]:menuChat?[
-  ...((state.savedApps||[]).length?[appLinks([menuChat])]:[]),
-  {label:'Rename',icon:'rename',key:'R',action:()=>openEdit({kind:'rename-chat',id:menuChat.id,value:menuChat.title})},
-  {label:menuChat.pinned?'Unpin':'Pin',icon:'pin',key:'P',action:()=>void change('pin',{chatId:menuChat.id,pinned:!menuChat.pinned})},
-  {label:'Mark as '+(chatUnread(menuChat,turns)?'read':'unread'),icon:'eye',key:'U',action:()=>void change('read',{chatId:menuChat.id,unread:!chatUnread(menuChat,turns)})},
-  {label:'Move to folder',icon:'folder',children:[{label:'Ungrouped',icon:'folder',checked:!menuChat.groupId,action:()=>void change('move',{chatId:menuChat.id,groupId:null})},...groups.map(g=>({label:g.name,icon:'folder' as const,checked:menuChat.groupId===g.id,action:()=>void change('move',{chatId:menuChat.id,groupId:g.id})}))]},
-  {label:'Export chat…',icon:'files',action:()=>{closeMenu();setExportChat(menuChat.id);}},
-  {label:'Fork to new chat',icon:'fork',key:'F',separator:true,action:()=>void run(async()=>{closeMenu();choose(await call('sidebarChat',{action:'fork',chatId:menuChat.id}));})},
-  {label:'New chat in a worktree',icon:'fork',action:()=>{closeMenu();worktree();}},
-  {label:'Open in',icon:'terminal',separator:true,children:[{label:'Split view',icon:'preview',key:'1',action:()=>{closeMenu();split(menuChat.id);}},{label:'New pane',icon:'preview',key:'5',action:()=>{closeMenu();pane(menuChat.id);}},{label:'New window',icon:'preview',key:'2',action:()=>void run(async()=>{closeMenu();await call('openChatWindow',{chatId:menuChat.id});})},{label:'Open in terminal',icon:'terminal',key:'4',action:()=>{closeMenu();choose(menuChat.id);terminal(menuChat.id);}},{label:'Open in Explorer',icon:'folder',key:'3',action:()=>void run(async()=>{closeMenu();await call('workspaceExplorer');})}]},
-  {label:'Move up',icon:'up',action:()=>void change('reorder',{chatId:menuChat.id,beforeId:rows[Math.max(0,rows.findIndex(c=>c.id===menuChat.id)-1)]?.id})},
-  {label:'Move down',icon:'down',action:()=>void change('reorder',{chatId:menuChat.id,beforeId:rows[rows.findIndex(c=>c.id===menuChat.id)+2]?.id})},
-  {label:menuChat.archived?'Restore':'Archive',icon:'archive',key:'A',separator:true,action:()=>void change('archive',{chatId:menuChat.id,archived:!menuChat.archived})},
-  {label:'Delete',icon:'trash',key:'D',danger:true,action:()=>openEdit({kind:'delete-chat',id:menuChat.id,value:menuChat.title})},
- ]:menuGroup?[
-  {label:'Rename folder',icon:'rename',key:'R',action:()=>openEdit({kind:'rename-group',id:menuGroup.id,value:menuGroup.name})},
-  {label:'Move up',icon:'up',action:()=>void groupChange('move',{id:menuGroup.id,beforeId:groups[Math.max(0,groups.findIndex(g=>g.id===menuGroup.id)-1)]?.id})},
-  {label:'Move down',icon:'down',action:()=>void groupChange('move',{id:menuGroup.id,beforeId:groups[groups.findIndex(g=>g.id===menuGroup.id)+2]?.id})},
-  {label:'Delete folder',icon:'trash',key:'D',danger:true,separator:true,action:()=>openEdit({kind:'delete-group',id:menuGroup.id,value:menuGroup.name})},
- ]:[];
+ // The menus in the grammar (menu-grammar.ts; Koan 2026-12-19, his pick V3): a header, the switches in the quick strip,
+ // then the bands. App ▸ ticks the apps every chat is in; a click links them all, or unlinks them when all are in.
+ const appLinks=(chats:Chat[]):MenuItem|false=>apps.length>0&&{label:'App',icon:'apps',children:apps.map(app=>{const linked=chats.every(chat=>app.chatIds.includes(chat.id));return {label:app.name,icon:'apps' as const,checked:linked,action:()=>void run(async()=>{closeMenu();for(const chat of chats)await call('savedAppLink',{id:app.id,chatId:chat.id,linked:!linked});})};})};
+ const glyph=(name:IconName)=><span className="menu-mark menu-glyph"><SidebarIcon name={name}/></span>,plural=(n:number,word:string)=>n+' '+word+(n===1?'':'s');
+ const menuRows=sections.find(section=>section.group&&section.group.id===menuGroup?.id)?.rows||[],menuUnread=menuRows.filter(c=>chatUnread(c,turns));
+ let head:MenuHead|undefined,quick:MenuItem[]=[],items:MenuItem[]=[];
+ if(menu?.kind==='new'){
+  head={mark:glyph('plus'),title:'New chat',detail:'A click on the button makes a plain one'};
+  items=bands([
+   {label:'New chat',icon:'plus',key:'N',action:()=>{closeMenu();void run(()=>create());}},
+   {label:'New chat in a worktree',icon:'fork',key:'W',action:()=>{closeMenu();worktree();}},
+   groups.length>0&&{label:'New chat in folder',icon:'folder',children:groups.map(g=>({label:g.name,icon:'folder' as const,action:()=>{closeMenu();void run(()=>create(g.id));}}))},
+   apps.length>0&&{label:'New chat for app',icon:'apps',children:apps.map(app=>({label:app.name,icon:'apps' as const,action:()=>{closeMenu();void run(()=>create(null,app.id));}}))},
+  ]);
+ }else if(bulk){
+  const n=menuSelection.length,allPinned=menuSelection.every(c=>c.pinned),allUnread=menuSelection.every(c=>chatUnread(c,turns)),allArchived=menuSelection.every(c=>c.archived);
+  head={mark:<span className="menu-mark menu-glyph">{n}</span>,title:n+' chats',detail:menuSelection.map(c=>c.title).join(', '),button:{label:'Clear',action:()=>{closeMenu();setPicked([]);anchor.current=null;}}};
+  quick=switches(
+   {label:(allPinned?'Unpin ':'Pin ')+n+' chats',short:'Pin',icon:'pin',key:'P',on:allPinned,action:()=>void run(()=>batch('pin',{pinned:!allPinned}))},
+   {label:'Mark '+n+(allUnread?' as read':' as unread'),short:'Unread',icon:'unread',key:'U',on:allUnread,action:()=>void run(()=>batch('read',{unread:!allUnread}))},
+  );
+  items=bands(
+   [{label:'Move '+n+' to folder',icon:'folder',children:[{label:'Ungrouped',icon:'folder',checked:menuSelection.every(c=>!c.groupId),action:()=>void run(()=>batch('move',{groupId:null}))},...groups.map(g=>({label:g.name,icon:'folder' as const,checked:menuSelection.every(c=>c.groupId===g.id),action:()=>void run(()=>batch('move',{groupId:g.id}))}))]},appLinks(menuSelection)],
+   [{label:(allArchived?'Restore ':'Archive ')+n+' chats',icon:'archive',key:'A',action:()=>void run(()=>batch('archive',{archived:!allArchived}))},
+    {label:'Delete '+n+' chats…',icon:'trash',key:'D',danger:true,action:()=>openEdit({kind:'delete-chats',ids:menuSelection.map(c=>c.id),value:n+' chats'})}],
+  );
+ }else if(menuChat){
+  const unread=chatUnread(menuChat,turns),status=chatState(menuChat,turns),app=chatApps.get(menuChat.id)?.[0];
+  head={mark:app?<span className="chat-app menu-mark"><AppMark app={app}/></span>:glyph('chats'),title:menuChat.title,detail:[app?.name,groups.find(g=>g.id===menuChat.groupId)?.name||'Ungrouped',menuChat.archived?'Archived':['Working','Needs input','Needs attention'].includes(status)?status:unread?'Unread':''].filter(Boolean).join(' · ')};
+  quick=switches(
+   {label:menuChat.pinned?'Unpin':'Pin',short:'Pin',icon:'pin',key:'P',on:!!menuChat.pinned,action:()=>void change('pin',{chatId:menuChat.id,pinned:!menuChat.pinned})},
+   {label:unread?'Mark as read':'Mark as unread',short:'Unread',icon:'unread',key:'U',on:unread,action:()=>void change('read',{chatId:menuChat.id,unread:!unread})},
+  );
+  items=bands(
+   [{label:'Rename…',icon:'rename',key:'R',action:()=>openEdit({kind:'rename-chat',id:menuChat.id,value:menuChat.title})},
+    {label:'Open in',icon:'popout',children:[{label:'Split view',icon:'preview',key:'1',action:()=>{closeMenu();split(menuChat.id);}},{label:'New window',icon:'popout',key:'2',action:()=>void run(async()=>{closeMenu();await call('openChatWindow',{chatId:menuChat.id});})},{label:'Open in Explorer',icon:'folder',key:'3',action:()=>void run(async()=>{closeMenu();await call('workspaceExplorer');})},{label:'Open in terminal',icon:'terminal',key:'4',action:()=>{closeMenu();choose(menuChat.id);terminal(menuChat.id);}},{label:'New pane',icon:'panelRight',key:'5',action:()=>{closeMenu();pane(menuChat.id);}}]}],
+   [{label:'Fork to new chat',icon:'fork',key:'F',action:()=>void run(async()=>{closeMenu();choose(await call('sidebarChat',{action:'fork',chatId:menuChat.id}));})},
+    {label:'Export chat…',icon:'files',action:()=>{closeMenu();setExportChat(menuChat.id);}}],
+   [{label:'Move to folder',icon:'folder',children:[{label:'Ungrouped',icon:'folder',checked:!menuChat.groupId,action:()=>void change('move',{chatId:menuChat.id,groupId:null})},...groups.map(g=>({label:g.name,icon:'folder' as const,checked:menuChat.groupId===g.id,action:()=>void change('move',{chatId:menuChat.id,groupId:g.id})})),{label:'New folder…',icon:'plus',separator:true,action:()=>openEdit({kind:'new-group',ids:[menuChat.id],value:''})}]},
+    appLinks([menuChat]),
+    {label:'Order',icon:'up',children:[{label:'Move up',icon:'up',action:()=>void change('reorder',{chatId:menuChat.id,beforeId:rows[Math.max(0,rows.findIndex(c=>c.id===menuChat.id)-1)]?.id})},{label:'Move down',icon:'down',action:()=>void change('reorder',{chatId:menuChat.id,beforeId:rows[rows.findIndex(c=>c.id===menuChat.id)+2]?.id})}]}],
+   [{label:menuChat.archived?'Restore':'Archive',icon:'archive',key:'A',action:()=>void change('archive',{chatId:menuChat.id,archived:!menuChat.archived})},
+    {label:'Delete…',icon:'trash',key:'D',danger:true,action:()=>openEdit({kind:'delete-chat',id:menuChat.id,value:menuChat.title})}],
+  );
+ }else if(menuGroup){
+  head={mark:glyph('folder'),title:menuGroup.name,detail:plural(menuRows.length,'chat')+(menuUnread.length?' · '+menuUnread.length+' unread':'')};
+  quick=switches(
+   {label:menuGroup.collapsed?'Expand':'Collapse',icon:'caret',on:!!menuGroup.collapsed,action:()=>void groupChange('collapse',{id:menuGroup.id,collapsed:!menuGroup.collapsed})},
+   {label:'Mark all as read',short:'All read',icon:'unread',key:'U',disabled:!menuUnread.length,title:menuUnread.length?undefined:'Nothing in this folder is unread',action:()=>void run(async()=>{closeMenu();for(const c of menuUnread)await call('sidebarChat',{action:'read',chatId:c.id,unread:false});})},
+  );
+  items=bands(
+   [{label:'Rename folder…',icon:'rename',key:'R',action:()=>openEdit({kind:'rename-group',id:menuGroup.id,value:menuGroup.name})}],
+   [{label:'New chat in this folder',icon:'plus',key:'N',action:()=>{closeMenu();void run(()=>create(menuGroup.id));}}],
+   [{label:'Move up',icon:'up',action:()=>void groupChange('move',{id:menuGroup.id,beforeId:groups[Math.max(0,groups.findIndex(g=>g.id===menuGroup.id)-1)]?.id})},
+    {label:'Move down',icon:'down',action:()=>void groupChange('move',{id:menuGroup.id,beforeId:groups[groups.findIndex(g=>g.id===menuGroup.id)+2]?.id})}],
+   [{label:'Delete folder…',icon:'trash',key:'D',danger:true,action:()=>openEdit({kind:'delete-group',id:menuGroup.id,value:menuGroup.name})}],
+  );
+ }
  return <>{exportChat&&<ExportChatDialog chatId={exportChat} close={()=>setExportChat(null)}/>}<nav className="app-rail" aria-label="App navigation"><button className="sidebar-toggle" title={collapsed?'Show sidebar':'Hide sidebar'} aria-label="Sidebar" aria-expanded={!collapsed} onClick={toggleSidebar}><SidebarIcon name="panel"/></button><button title="Chats" aria-label="Chats" onClick={()=>settings(undefined)}><SidebarIcon name="chats"/></button><button title="The Room · every chat's voice in one window" aria-label="The Room" onClick={()=>void call('roomOpen').catch(()=>{})}><SidebarIcon name="room"/></button><hr/>{([['plugins','Plugins','plugins'],['skills','Skills','skills'],['models','Models','models']] as const).map(([id,label,icon])=><button key={id} aria-label={label} title={label} onClick={()=>settings(id)}><SidebarIcon name={icon}/></button>)}<button className="rail-settings" aria-label="Settings" aria-description={hermesWaiting(state)?hermesWaitingNote:undefined} title={hermesWaiting(state)?'Settings · '+hermesWaitingNote:'Settings'} onClick={()=>settings('general')}><SidebarIcon name="settings"/>{hermesWaiting(state)&&<i className="rail-dot" aria-hidden="true"/>}</button></nav><aside className={'sidebar '+(activity?'activity-view':'')} hidden={collapsed} style={{width:sidebarWidth}}>
 
-  <SavedAppsPanel state={state} selected={appFilter} select={selectApp} call={call} chatDropProps={id=>chatDropProps({kind:'app',id})}/>
+  <SavedAppsPanel state={state} selected={appFilter} select={selectApp} choose={choose} newChat={appId=>void run(()=>create(null,appId))} call={call} chatDropProps={id=>chatDropProps({kind:'app',id})}/>
   <label className="search"><SidebarIcon name="search"/><input aria-label="Search chats" placeholder="Search" value={search} onChange={event=>setSearch(event.target.value)}/></label>
   <div className="sidebar-tools"><button className="nav" onClick={()=>void run(()=>create())} onContextMenu={event=>openMenu(event,'new','new')}><SidebarIcon name="plus"/> <span>New chat</span></button><button aria-label="New sidebar folder" title="New folder" onClick={()=>openEdit({kind:'new-group',value:''})}><SidebarIcon name="folder"/></button><button aria-label="Activity view" title="Activity view · Ctrl+Alt+U" aria-pressed={activity} onClick={()=>{clearHover();setActivity(!activity);}}><SidebarIcon name="activity"/></button><details className="sidebar-filter"><summary aria-label="Sidebar filters" title="Filter and sort chats"><SidebarIcon name="filter"/></summary><div>
    <label>Show<select aria-label="Show chats" value={preferences.visibility} onChange={e=>void prefs({visibility:e.target.value as any})}><option value="active">Active</option><option value="archived">Archived</option><option value="all">All</option></select></label>
@@ -179,7 +206,7 @@ export function SidebarPanel({state,selected,choose,call,create,terminal,split,p
    {(!section.group?.collapsed||!!search)&&section.rows.map(c=>chatRow(c))}
   </section>)}{!rows.length&&<p className="sidebar-empty">{search?'No matching chats.':preferences.visibility==='archived'?'No archived chats.':'No chats yet.'}</p>}</div>
   {error&&!edit&&<div className="sidebar-error" role="alert">{error}<button aria-label="Dismiss sidebar error" onClick={()=>setError('')}>×</button></div>}
-  {menu&&<SidebarMenu x={menu.x} y={menu.y} label={bulk?'Selected chat actions':menu.kind==='chat'?'Chat actions':'Folder actions'} items={items} close={closeMenu}/>}
+  {menu&&<SidebarMenu x={menu.x} y={menu.y} label={bulk?'Selected chat actions':menu.kind==='chat'?'Chat actions':menu.kind==='new'?'New chat options':'Folder actions'} head={head} quick={quick} items={items} close={closeMenu}/>}
   {hover&&hoverChat&&!menu&&!edit&&<SidebarHoverCard title={hoverChat.title} folder={groups.find(g=>g.id===hoverChat.groupId)?.name||'Ungrouped'} apps={(chatApps.get(hoverChat.id)||[]).map(app=>app.name)} status={chatState(hoverChat,turns)} updated={chatUpdated(hoverChat,turns)} anchor={hover.anchor}/>}
   {edit&&<Dialog title={edit.kind==='new-group'?'New folder':edit.kind==='delete-group'?'Delete folder?':edit.kind==='delete-chats'?'Delete selected chats?':edit.kind==='delete-chat'?'Delete chat?':'Rename'} className="sidebar-edit-dialog" size="sm" busy={busy} closeLabel="Close" onClose={()=>setEdit(null)}><form ref={dialog} onSubmit={event=>void submitEdit(event)}>{edit.kind.startsWith('delete')?<><p><strong>{edit.value}</strong></p>{edit.kind==='delete-chats'&&<ul>{edit.ids?.map(id=><li key={id}>{state.chats.find(c=>c.id===id)?.title||id}</li>)}</ul>}<p>{edit.kind==='delete-group'?'Its chats will move to Ungrouped.':'This removes the saved chat and its goal from Ghidorah. Working files and engine-managed history are kept.'}</p>{edit.kind!=='delete-group'&&<DeleteWork turns={state.turns.filter(t=>(edit.ids||[edit.id]).includes(t.chatId)&&pendingTurn(t.status))}/>}</>:<label>Name<input aria-label="Name" maxLength={100} value={edit?.value||''} onChange={event=>setEdit(edit?{...edit,value:event.target.value}:null)}/></label>}{error&&<Notice tone="danger" role="alert" className="error">{error}</Notice>}<div className="actions"><Button variant="outline" disabled={busy} onClick={()=>setEdit(null)}>Cancel</Button><Button variant={edit.kind.startsWith('delete')?'danger':'primary'} disabled={busy||!edit.value.trim()} type="submit">{edit.kind.startsWith('delete')?'Delete':edit.kind==='new-group'?'Create folder':'Save'}</Button></div></form></Dialog>}
   <div className="sidebar-resizer" role="separator" aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin={210} aria-valuemax={maxWidth} aria-valuenow={sidebarWidth} tabIndex={0} title="Drag to resize · Double-click to reset"

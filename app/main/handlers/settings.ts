@@ -79,6 +79,8 @@ export const settingsHandlers:Record<string,(args:any)=>any>={
   },
   // The Send now switch's start value for chats that have not set their own (Settings › General).
   sendNowDefault({enabled}){if(typeof enabled!=='boolean')throw Error('Choose on or off.');store.put('settings',{id:'send-now',enabled});emit();},
+  // What a click on an app in the sidebar opens (Settings › General › Behavior; Koan 2026-12-19).
+  appClick({opens}){if(opens!=='chat'&&opens!=='page')throw Error('Choose its last chat or its page.');store.put('settings',{id:'app-click',opens});emit();},
   // New Claude sessions pick it up: the session key includes it.
   claudeConnectors({enabled}){if(typeof enabled!=='boolean')throw Error('Choose on or off.');store.put('settings',{id:'claude-connectors',enabled});emit();},
   alwaysOn(patch){const before=alwaysOn(),next=readAlwaysOn({...before,...patch});applyAlwaysOn(next.startWithWindows!==before.startWithWindows,next);store.put('settings',{id:'always-on',...next});emit();},

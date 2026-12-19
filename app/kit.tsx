@@ -24,9 +24,12 @@ const paths={
  plug:'M9 2v6m6-6v6M6 8h12v4a6 6 0 0 1-12 0V8zm6 10v4',
  restart:'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5',
  play:'M7 4l13 8-13 8V4z',pause:'M8 5v14M16 5v14',skip:'M5 5l10 7-10 7V5zm14 0v14',speaker:'M4 9h4l5-4v14l-5-4H4V9zm12 0a4.5 4.5 0 0 1 0 6m2.5-9a8.5 8.5 0 0 1 0 12',copy:'M9 9h11v11H9V9zM5 15H4V4h11v1',
+ // The menu grammar's icons (Koan 2026-12-19): unread (drawn filled), apps, a seat in the Room, swap, mute, a web page.
+ unread:'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7z',apps:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',seat:'M4 4h7v4H4zm9 0h7v4h-7zM4 10h7v4H4zm9 0h7v4h-7zM4 16h7v4H4zm9 0h7v4h-7z',
+ swap:'M4 8h14l-3-3M20 16H6l3 3',mute:'M4 9h4l5-4v14l-5-4H4V9zm12 .5 5 5m0-5-5 5',globe:'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM3 12h18M12 3c2.5 2.6 3.5 5.6 3.5 9s-1 6.4-3.5 9c-2.5-2.6-3.5-5.6-3.5-9s1-6.4 3.5-9z',
 };
 export type IconName=keyof typeof paths;
-export function Icon({name}:{name:IconName}){return <svg className="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>;}
+export function Icon({name}:{name:IconName}){return <svg className="sidebar-icon" viewBox="0 0 24 24" fill={name==='unread'?'currentColor':'none'} stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>;}
 /** The icon set's first name, kept for the screens that still use it. */
 export const SidebarIcon=Icon;
 /** A file's kind, for its icon in file lists. */
@@ -114,10 +117,16 @@ export function Dialog({title,label,id,className,size='md',busy=false,onClose,he
  </dialog>;
 }
 
-export type MenuItem={label:string;icon:IconName;key?:string;action?:()=>void;children?:MenuItem[];danger?:boolean;checked?:boolean;separator?:boolean;disabled?:boolean;title?:string};
+// hint: dim words after the label (who sits in a seat). info: a line that only tells, never acts. on and short: a
+// switch in the quick strip, lit when on, with its short name.
+export type MenuItem={label:string;icon:IconName;key?:string;action?:()=>void;children?:MenuItem[];danger?:boolean;checked?:boolean;separator?:boolean;disabled?:boolean;title?:string;hint?:string;info?:boolean;on?:boolean;short?:string};
+// The menu grammar's header (menu-grammar.ts): what was right-clicked, where it lives and its state, with an optional
+// button (Clear, for several picked).
+export type MenuHead={mark:React.ReactNode;title:string;detail?:React.ReactNode;button?:{label:string;action:()=>void}};
 /** A menu at a point: keyboard keys, letter shortcuts and one level of submenus. `above`: its bottom edge sits at y,
- * for a menu opened from a control at the foot of the window. */
-export function Menu({x,y,label,items,close,className,above=false}:{x:number;y:number;label:string;items:MenuItem[];close:()=>void;className?:string;above?:boolean}){
+ * for a menu opened from a control at the foot of the window. `head` and `quick`: the grammar's header and quick strip
+ * (its switches as one row of buttons). A ticked row shows its tick in the icon column. */
+export function Menu({x,y,label,items,close,className,above=false,head,quick}:{x:number;y:number;label:string;items:MenuItem[];close:()=>void;className?:string;above?:boolean;head?:MenuHead;quick?:MenuItem[]}){
  const root=useRef<HTMLDivElement>(null),main=useRef<HTMLDivElement>(null),sub=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement|null>(null),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
  const [active,setActive]=useState<number|null>(null),[anchor,setAnchor]=useState<DOMRect|null>(null);
  function cancel(){clearTimeout(timer.current);}
@@ -128,15 +137,17 @@ export function Menu({x,y,label,items,close,className,above=false}:{x:number;y:n
  useEffect(()=>{const outside=(e:PointerEvent)=>{if(!root.current?.contains(e.target as Node))close();};const resize=()=>close();document.addEventListener('pointerdown',outside);window.addEventListener('resize',resize);return()=>{cancel();document.removeEventListener('pointerdown',outside);window.removeEventListener('resize',resize);};},[close]);
  function keys(e:React.KeyboardEvent,children:boolean){
   if(e.ctrlKey||e.altKey||e.metaKey)return;
-  const el=children?sub.current!:main.current!,buttons=Array.from(el.querySelectorAll<HTMLButtonElement>('button')),list=children?items[active!].children!:items,index=buttons.indexOf(document.activeElement as HTMLButtonElement);
+  const el=children?sub.current!:main.current!,buttons=Array.from(el.querySelectorAll<HTMLButtonElement>('button')),list=children?items[active!].children!:items,index=buttons.indexOf(document.activeElement as HTMLButtonElement),row=Number((document.activeElement as HTMLElement|null)?.dataset?.row??-1);
   if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();e.stopPropagation();buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowUp'?-1:1)+buttons.length)%buttons.length]?.focus();}
   else if(e.key==='Escape'||e.key==='ArrowLeft'&&children){e.preventDefault();e.stopPropagation();if(children){setActive(null);trigger.current?.focus();}else close();}
   else if(e.key==='Tab'){e.preventDefault();close();}
-  else if(e.key==='ArrowRight'&&!children&&list[index]?.children){e.preventDefault();open(index,buttons[index]);requestAnimationFrame(()=>sub.current?.querySelector('button')?.focus());}
-  else {const found=list.findIndex(item=>item.key?.toLowerCase()===e.key.toLowerCase());if(found>=0){e.preventDefault();e.stopPropagation();buttons[found].click();}}
+  else if(e.key==='ArrowRight'&&!children&&list[row]?.children){e.preventDefault();open(row,buttons[index]);requestAnimationFrame(()=>sub.current?.querySelector('button')?.focus());}
+  else {const key=e.key==='Delete'?'del':e.key.toLowerCase(),found=buttons.find(button=>button.getAttribute('aria-keyshortcuts')?.toLowerCase()===key);if(found){e.preventDefault();e.stopPropagation();found.click();}}
  }
- function rows(list:MenuItem[],children=false){return list.map((item,index)=><React.Fragment key={item.label}>{item.separator&&<hr role="separator"/>}<button role="menuitem" aria-label={item.label} aria-keyshortcuts={item.key} aria-haspopup={item.children?'menu':undefined} aria-expanded={item.children?active===index:undefined} disabled={item.disabled} title={item.title} className={item.danger?'danger':''} onPointerEnter={e=>{if(!children){if(item.children)open(index,e.currentTarget);else hide();}else cancel();}} onFocus={()=>{if(!children&&!item.children)setActive(null);}} onClick={e=>{if(item.children){open(index,e.currentTarget);requestAnimationFrame(()=>sub.current?.querySelector('button')?.focus());}else item.action?.();}}><Icon name={item.icon}/><span className="menu-item-label">{item.label}</span>{item.checked&&<Icon name="check"/>}{item.key&&<kbd aria-hidden="true">{item.key}</kbd>}{item.children&&<Icon name="right"/>}</button></React.Fragment>);}
- return <div ref={root} className="sidebar-menu-frame"><div ref={main} className={join('kit-menu sidebar-menu',className)} role="menu" aria-label={label} style={{left:x,top:y}} onKeyDown={e=>keys(e,false)} onPointerLeave={hide}>{rows(items)}</div>{active!==null&&items[active].children&&<div ref={sub} className="kit-menu sidebar-menu sidebar-submenu" role="menu" aria-label={items[active].label} onPointerEnter={cancel} onPointerLeave={hide} onKeyDown={e=>keys(e,true)}>{rows(items[active].children!,true)}</div>}</div>;
+ function rows(list:MenuItem[],children=false){return list.map((item,index)=><React.Fragment key={item.label+' '+index}>{item.separator&&<hr role="separator"/>}{item.info?<p className="menu-info">{item.label}</p>:<button role="menuitem" data-row={index} aria-label={item.label} aria-keyshortcuts={item.key} aria-haspopup={item.children?'menu':undefined} aria-expanded={item.children?active===index:undefined} disabled={item.disabled} title={item.title} className={item.danger?'danger':''} onPointerEnter={e=>{if(!children){if(item.children)open(index,e.currentTarget);else hide();}else cancel();}} onFocus={()=>{if(!children&&!item.children)setActive(null);}} onClick={e=>{if(item.children){open(index,e.currentTarget);requestAnimationFrame(()=>sub.current?.querySelector('button')?.focus());}else item.action?.();}}><span className={item.checked?'menu-tick':'menu-icon'}><Icon name={item.checked?'check':item.icon}/></span><span className="menu-item-label">{item.label}{item.hint&&<small>{item.hint}</small>}</span>{item.key&&<kbd aria-hidden="true">{item.key}</kbd>}{item.children&&<Icon name="right"/>}</button>}</React.Fragment>);}
+ const strip=quick?.length?<div className="menu-quick">{quick.map(item=><button key={item.label} role="menuitem" aria-label={item.label} aria-keyshortcuts={item.key} aria-pressed={!!item.on} disabled={item.disabled} title={item.title||item.label} className={item.on?'is-on':undefined} onPointerEnter={hide} onClick={()=>item.action?.()}><Icon name={item.icon}/><span>{item.short||item.label}</span>{item.key&&<kbd aria-hidden="true">{item.key}</kbd>}</button>)}</div>:null;
+ const header=head?<div className="menu-head">{head.mark}<div><b>{head.title}</b>{head.detail&&<small>{head.detail}</small>}</div>{head.button&&<button className="menu-head-button" onPointerEnter={hide} onClick={head.button.action}>{head.button.label}</button>}</div>:null;
+ return <div ref={root} className="sidebar-menu-frame"><div ref={main} className={join('kit-menu sidebar-menu',className)} role="menu" aria-label={label} style={{left:x,top:y}} onKeyDown={e=>keys(e,false)} onPointerLeave={hide}>{header}{strip}{rows(items)}</div>{active!==null&&items[active].children&&<div ref={sub} className="kit-menu sidebar-menu sidebar-submenu" role="menu" aria-label={items[active].label} onPointerEnter={cancel} onPointerLeave={hide} onKeyDown={e=>keys(e,true)}>{rows(items[active].children!,true)}</div>}</div>;
 }
 /** The menu's first name, kept for the screens that still use it. */
 export const SidebarMenu=Menu;

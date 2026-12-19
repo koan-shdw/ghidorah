@@ -44,7 +44,7 @@ try{
  assert.ok(first.edges.some((e:any)=>e.from==='tests/voice.test.ts'&&e.to==='src/voice.ts'));
  await fs.writeFile(path.join(repository,'REPO-MAP-NOTES.json'),JSON.stringify({claims:[{kind:'flow',text:'Voice transcription starts in transcribeVoice.',evidence:[{path:'src/voice.ts',line:1,hash:first.files.find((f:any)=>f.path==='src/voice.ts').hash}]}]}));
  await assert.rejects(call('savedAppMap',{id:saved.id,repository:work}),/belonging to this app/);
- await page.getByLabel('Show chats for Repo map regression',{exact:true}).click();
+ await page.getByLabel('Show chats for Repo map regression',{exact:true}).dblclick();
  const panel=page.getByRole('region',{name:'Repository map',exact:true});
  assert.equal(await panel.evaluate(element=>element===element.parentElement?.lastElementChild),true,'Repository map belongs below the app page content');
  await page.screenshot({path:path.join(work,'app-page-top.png')});

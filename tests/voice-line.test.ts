@@ -158,3 +158,21 @@ test('a window that closes takes its replies with it; switching Speak replies of
  line.join(entry('e',7));line.remove('e',8);assert.deepEqual(names().waiting,['e'],'a window removes only its own');
  line.clear();assert.deepEqual(take(),['yield b in 7','drop b in 7','drop e in 7']);assert.deepEqual(names(),{speaking:'',waiting:[],heard:[]});
 });
+
+test('a muted chat waits in the line until it is pressed; the others go on past it (Koan 2026-12-19)',()=>{
+ const {line,entry,take,names}=setup();
+ line.mute(['chat-a']);take();
+ line.join(entry('a',1));line.join(entry('b',1));
+ assert.deepEqual(take(),['play b in 1 from 0'],'the muted reply is passed over');assert.deepEqual(names(),{speaking:'b',waiting:['a'],heard:[]});
+ line.ended('b',1);assert.deepEqual(take(),[],'nothing else is read by itself');assert.deepEqual(names().waiting,['a']);
+ line.play('a',1);assert.deepEqual(take(),['play a in 1 from 0'],'a press plays it');
+ line.ended('a',1);line.join(entry('c',1));line.mute(['chat-a','chat-c']);take();line.mute([]);assert.deepEqual(take(),[],'c was already speaking before it was muted');
+});
+
+test('a chat\'s reply is found wherever it is in the line, so Play reads the one on the stage (Koan 2026-12-19)',()=>{
+ const {line,entry}=setup();
+ line.join(entry('a',1));line.join(entry('b',1,false,'chat-a'));
+ assert.equal(line.entryOf('chat-a','turn-a'),'a');assert.equal(line.entryOf('chat-a','turn-b'),'b');
+ line.done('chat-a');assert.equal(line.entryOf('chat-a','turn-b'),'b','heard, it is still found');assert.equal(line.entryOf('chat-a','turn-a'),'','an older reply heard before is not');
+ assert.equal(line.entryOf('chat-a',''),'');assert.equal(line.entryOf('','turn-b'),'');
+});
