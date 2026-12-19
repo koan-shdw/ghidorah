@@ -195,7 +195,7 @@ export function RoomWindow(){
   const keeps=!!room.places?.kept.includes(tile.id),mute=!!room.places?.muted.includes(tile.id),reply=open.reply,act=(run:()=>void)=>()=>{shutMenu();run();};
   const others=(chat:RoomView['spare'][number],back=false):MenuItem=>({label:chat.app||chat.title,hint:chat.app?chat.title:undefined,icon:back?'restart':'swap',action:act(()=>swap(tile,chat))});
   return {
-   head:{mark:<LineTile chatId={tile.id} name={name(tile)} apps={apps} size={30}/>,title:name(tile),detail:[tile.app?tile.title:'',STAND[tile.stand]].filter(Boolean).join(' · ')},
+   head:{mark:<LineTile chatId={tile.id} name={name(tile)} apps={apps} size={18}/>,title:name(tile),detail:[tile.app?tile.title:'',STAND[tile.stand]].filter(Boolean).join(' · ')},
    quick:[
     tile.stand==='speaking'?{label:'Skip',icon:'skip',key:'P',title:'End its reply. It counts as heard.',action:act(()=>skipReply(tile))}:{label:playWord(tile),icon:tile.again&&!tile.entry?'restart':'play',key:'P',disabled:!room.engine,title:room.engine?undefined:'Install the voice in Voices to hear replies',action:act(()=>play(tile))},
     {label:keeps?'Let it leave its seat':'Keep in the Room',short:'Keep',icon:'pin',key:'K',on:keeps,title:keeps?'Newer chats may take its seat again':'It keeps its seat, however long it is quiet',action:act(()=>arrange({action:'keep',chatId:tile.id},keeps?name(tile)+' may leave its seat again.':name(tile)+' keeps seat '+(tiles.indexOf(tile)+1)+'.'))},

@@ -91,12 +91,13 @@
 .activity-view .sidebar-chat{align-items:flex-start}
 .activity-view .sidebar-more{margin-top:8px}
 .sidebar-more{padding:5px!important;flex-shrink:0}
-.sidebar-menu{width:266px;padding:6px;font-size:var(--fs-body);max-width:calc(100vw - 16px);background:var(--surface);border-radius:var(--r-lg);box-shadow:var(--shadow-menu);z-index:var(--z-menu-top)}
-.sidebar-menu button{min-height:38px;gap:13px;padding:8px 12px;justify-content:flex-start;font-weight:400}
+/* Compact rows (Koan 2026-12-19: the new menu was too big), near Video Dancer's: 30px rows in the list's text size. */
+.sidebar-menu{width:240px;padding:5px;font-size:var(--fs-list);max-width:calc(100vw - 16px);background:var(--surface);border-radius:var(--r-lg);box-shadow:var(--shadow-menu);z-index:var(--z-menu-top)}
+.sidebar-menu button{min-height:30px;gap:var(--space-5);padding:var(--space-2) var(--space-5);justify-content:flex-start;font-weight:400}
 .sidebar-menu .menu-item-label{flex:1;min-width:0;overflow-wrap:anywhere}
-.sidebar-menu kbd{font:inherit;font-size:var(--fs-ui);color:var(--muted);margin-left:auto}
-.sidebar-menu hr{margin:7px -6px;border-color:var(--line)}
-.sidebar-submenu{width:246px}
+.sidebar-menu kbd{font:inherit;font-size:var(--fs-meta);color:var(--muted);margin-left:auto}
+.sidebar-menu hr{margin:var(--space-2) -5px;border-color:var(--line)}
+.sidebar-submenu{width:220px}
 .sidebar-menu button[aria-expanded=true]{background:var(--raised)}
 .sidebar-menu-frame{position:relative;z-index:var(--z-menu-top)}
 /* The menu grammar (menu-grammar.ts; Koan 2026-12-19, his pick: V3 of the mockup). A tick sits in the icon column; the
@@ -105,22 +106,27 @@
 .sidebar-menu .menu-tick{color:var(--accent)}
 .sidebar-menu .menu-item-label small{margin-left:var(--space-4);color:var(--muted);font-size:var(--fs-meta)}
 .sidebar-menu .menu-info{margin:0;padding:var(--space-3) 12px;color:var(--muted);font-size:var(--fs-meta);line-height:1.4}
-.menu-head{display:flex;align-items:center;gap:var(--space-5);margin:-6px -6px 6px;padding:var(--space-5) var(--space-6);border-bottom:1px solid var(--line);border-radius:var(--r-lg) var(--r-lg) 0 0;background:color-mix(in srgb,var(--raised) 40%,transparent)}
-.menu-head>div{flex:1;min-width:0}
-.menu-head b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--fw-strong)}
-.menu-head small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:var(--fs-meta)}
-.sidebar-menu .menu-head-button{width:auto;min-height:0;flex:none;padding:var(--space-1) var(--space-4);border:1px solid var(--line);border-radius:var(--r-sm);font-size:var(--fs-ui)}
+/* One line of header: the mark, the name, its place and state dim after it. */
+.menu-head{display:flex;align-items:center;gap:var(--space-4);margin:-5px -5px var(--space-2);padding:var(--space-3) var(--space-5);border-bottom:1px solid var(--line);border-radius:var(--r-lg) var(--r-lg) 0 0;background:color-mix(in srgb,var(--raised) 40%,transparent);font-size:var(--fs-ui)}
+.menu-head>div{flex:1;min-width:0;display:flex;align-items:baseline;gap:var(--space-3);overflow:hidden;white-space:nowrap}
+.menu-head b{flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-weight:var(--fw-strong)}
+.menu-head small{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:var(--fs-meta)}
+.menu-head .menu-mark .chat-app-icon{width:100%;height:100%;border-radius:var(--r-sm)}
+.menu-head .menu-glyph .sidebar-icon{width:12px;height:12px}
+.sidebar-menu .menu-head-button{width:auto;min-height:0;flex:none;padding:0 var(--space-3);border:1px solid var(--line);border-radius:var(--r-sm);font-size:var(--fs-meta)}
 .sidebar-menu .menu-head-button:hover{background:var(--raised)}
-.menu-quick{display:flex;gap:var(--space-2);margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+/* The quick strip: small buttons, the icon beside its word, in one short row; the keys still work, said in the title. */
+.menu-quick{display:flex;gap:var(--space-1);margin-bottom:var(--space-2);padding-bottom:var(--space-2);border-bottom:1px solid var(--line)}
 .menu-quick+hr{display:none}
-.sidebar-menu .menu-quick button{position:relative;flex:1;min-width:0;min-height:0;flex-direction:column;justify-content:center;gap:var(--space-1);padding:var(--space-4) var(--space-1) var(--space-3);border-radius:var(--r);color:var(--muted);font-size:var(--fs-meta)}
+.sidebar-menu .menu-quick button{flex:1;min-width:0;min-height:26px;justify-content:center;gap:var(--space-2);padding:0 var(--space-2);border-radius:var(--r-sm);color:var(--muted);font-size:var(--fs-meta)}
 .sidebar-menu .menu-quick button:hover:not(:disabled){background:var(--raised);color:var(--text)}
 .sidebar-menu .menu-quick button.is-on{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
 .sidebar-menu .menu-quick button:disabled{opacity:.4}
-.sidebar-menu .menu-quick span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sidebar-menu .menu-quick kbd{position:absolute;right:var(--space-2);top:var(--space-1);margin:0;font-size:var(--fs-meta);opacity:.7}
+.sidebar-menu .menu-quick .sidebar-icon{width:13px;height:13px;flex:0 0 13px}
+.sidebar-menu .menu-quick span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar-menu .menu-quick kbd{display:none}
 /* The mark in a menu's header (Koan 2026-12-19): the app's tile, or a glyph for a chat without one, a folder, a count. */
-.menu-head .menu-mark{flex:none;width:28px;height:28px;font-size:var(--fs-heading)}
+.menu-head .menu-mark{flex:none;width:18px;height:18px;font-size:var(--fs-meta)}
 .menu-head .menu-glyph{display:grid;place-items:center;border:1px solid var(--line);border-radius:var(--r-sm);color:var(--muted);font-size:var(--fs-ui);font-weight:var(--fw-strong)}
 .sidebar-hover-card{position:fixed;z-index:var(--z-card);width:330px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-popover);padding:14px 16px;pointer-events:none;overflow-wrap:anywhere}
 .sidebar-hover-card strong{display:block;font-size:var(--fs-title);line-height:1.4;margin-bottom:8px}

@@ -120,6 +120,8 @@ export function Dialog({title,label,id,className,size='md',busy=false,onClose,he
 // hint: dim words after the label (who sits in a seat). info: a line that only tells, never acts. on and short: a
 // switch in the quick strip, lit when on, with its short name.
 export type MenuItem={label:string;icon:IconName;key?:string;action?:()=>void;children?:MenuItem[];danger?:boolean;checked?:boolean;separator?:boolean;disabled?:boolean;title?:string;hint?:string;info?:boolean;on?:boolean;short?:string};
+// Where a menu goes along one side of the window: from at onward when it fits, else back from at, else as far as fits.
+const place=(at:number,size:number,room:number)=>at+size+8<=room?at:at-size>=8?at-size:Math.max(8,room-size-8);
 // The menu grammar's header (menu-grammar.ts): what was right-clicked, where it lives and its state, with an optional
 // button (Clear, for several picked).
 export type MenuHead={mark:React.ReactNode;title:string;detail?:React.ReactNode;button?:{label:string;action:()=>void}};
@@ -132,8 +134,11 @@ export function Menu({x,y,label,items,close,className,above=false,head,quick}:{x
  function cancel(){clearTimeout(timer.current);}
  function hide(){cancel();timer.current=setTimeout(()=>setActive(null),180);}
  function open(index:number,button:HTMLButtonElement){cancel();trigger.current=button;setAnchor(button.getBoundingClientRect());setActive(index);}
- useLayoutEffect(()=>{const el=main.current!;el.style.left=Math.max(8,Math.min(x,innerWidth-el.offsetWidth-8))+'px';el.style.top=Math.max(8,Math.min(above?y-el.offsetHeight:y,innerHeight-el.offsetHeight-8))+'px';el.querySelector('button')?.focus();},[x,y,above]);
- useLayoutEffect(()=>{if(!sub.current||!anchor)return;const el=sub.current,box=main.current!.getBoundingClientRect();el.style.left=Math.max(8,box.right+el.offsetWidth+4<innerWidth?box.right+2:box.left-el.offsetWidth-2)+'px';el.style.top=Math.max(8,Math.min(anchor.top-6,innerHeight-el.offsetHeight-8))+'px';},[active,anchor]);
+ // Placed as Windows places a menu (Koan 2026-12-19: it slid over what was right-clicked): its corner at the pointer,
+ // opening the other way where there is no room, slid only when it fits neither way. A submenu opens down from its
+ // row, or up from it near the bottom.
+ useLayoutEffect(()=>{const el=main.current!,w=el.offsetWidth,h=el.offsetHeight;el.style.left=place(x,w,innerWidth)+'px';el.style.top=(above&&y-h>=8?y-h:place(y,h,innerHeight))+'px';el.querySelector<HTMLElement>('[role=menuitem]')?.focus();},[x,y,above]);
+ useLayoutEffect(()=>{if(!sub.current||!anchor)return;const el=sub.current,box=main.current!.getBoundingClientRect(),h=el.offsetHeight;el.style.left=Math.max(8,box.right+el.offsetWidth+4<innerWidth?box.right+2:box.left-el.offsetWidth-2)+'px';el.style.top=(anchor.top-6+h+8<=innerHeight?anchor.top-6:anchor.bottom+6-h>=8?anchor.bottom+6-h:Math.max(8,innerHeight-h-8))+'px';},[active,anchor]);
  useEffect(()=>{const outside=(e:PointerEvent)=>{if(!root.current?.contains(e.target as Node))close();};const resize=()=>close();document.addEventListener('pointerdown',outside);window.addEventListener('resize',resize);return()=>{cancel();document.removeEventListener('pointerdown',outside);window.removeEventListener('resize',resize);};},[close]);
  function keys(e:React.KeyboardEvent,children:boolean){
   if(e.ctrlKey||e.altKey||e.metaKey)return;
