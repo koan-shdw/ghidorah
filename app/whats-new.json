@@ -314,5 +314,9 @@
   {"version":"0.1.61","date":"2026-12-19","notes":[
     "The Room: Skip, Play again and Hold the line keep one width and one place",
     "The Room: a page a reply shows is live on its tile, and opens large with Open in browser"
+  ]},
+  {"version":"0.1.62","date":"2026-12-19","notes":[
+    "Nine new themes in Settings › General › Appearance: Terminal, Darkroom, Amber, Neuromancer, Outrun, Tannhäuser, Arctic, Vampire and Ember",
+    "Terminal and Amber use a monospace font throughout, like the screens they are named after"
   ]}
 ]
