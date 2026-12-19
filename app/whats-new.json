@@ -297,5 +297,15 @@
     "Fixed: Anthropic sign-in opens your browser.",
     "Fixed: checking your Claude connection takes a second, not half a minute.",
     "Japanese lines in a reply are spoken in Japanese."
+  ]},
+  {"version":"0.1.59","date":"2026-12-19","notes":[
+    "The Room: one button beside Hold the line skips the reply being read, and plays the chat's last reply when none is",
+    "The Room: replies keep their points, headings and code, show their pictures, and a picture grows under the pointer",
+    "The Room: Preview in browser opens a reply's links",
+    "The Room: right-click a chat to keep it, mute it, move it, swap it or remove it",
+    "The Room: a Thinking pill names the step a working chat is on",
+    "Sidebar right-click menus name what you clicked and keep its switches in one row at the top",
+    "Click an app to open its last chat; double-click opens its page (Settings › General › Behavior)",
+    "Automatic compaction uses the chat's own model, and another one if it fails"
   ]}
 ]
