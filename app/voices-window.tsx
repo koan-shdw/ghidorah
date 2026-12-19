@@ -4,6 +4,7 @@
 // loops the sample; a slider moved while it plays changes the sound under the play head. Changes save as they are made.
 import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {Button,Chip,Icon,Notice} from './kit';
+import {watchLook} from './look';
 import {SAMPLE,speaker} from './speaker';
 import {RATE,render} from './voice-effects';
 import {EFFECTS,SPEED,VOICE_GROUPS,VOICE_IDS,VOICE_SIZE,balanceWords,blended,newVoice,speedWords,voiceLabel,voiceSummary,type Effect,type SavedVoice,type VoicesView} from './voices';
@@ -61,11 +62,11 @@ export function VoicesWindow(){
  const call=(method:string,args?:any)=>api.invoke(method,args);
 
  useEffect(()=>{
-  document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark';
+  const look=watchLook();
   player.current=new Audio();
   void call('voicesState').then(state=>setView(state.voices)).catch(fail);
   const stop=api.subscribe(next=>{if(next.voices)setView(next.voices);});
-  return()=>{stop();player.current?.pause();speaker.stop();if(source.current)URL.revokeObjectURL(source.current);};
+  return()=>{look();stop();player.current?.pause();speaker.stop();if(source.current)URL.revokeObjectURL(source.current);};
  },[]);
  // The voice being edited is the window's own copy, so what comes back from a save never jumps a slider under the hand.
  useEffect(()=>{

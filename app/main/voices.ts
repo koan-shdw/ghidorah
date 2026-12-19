@@ -4,7 +4,8 @@ import {modelLabel} from '../models';
 import type {NativePluginInstall} from '../native-plugins';
 import {picker} from '../pickers';
 import {readReplyEngine} from '../reply-engines';
-import {NO_PLACES,ROOM_TILES,roomChats,roomDoing,roomModels,roomPlaces,type RoomView} from '../room';
+import {NO_PLACES,ROOM_TILES,roomChats,roomDoing,roomModels,roomPlaces,roomSaid,type RoomView} from '../room';
+import {spokenText} from '../spoken-text';
 import type {SavedApp} from '../saved-apps';
 import type {Approval,Chat,ToolCall,Turn} from '../types';
 import {chatVoices,readVoices,voiceForChat,type VoicesRow,type VoicesView} from '../voices';
@@ -47,11 +48,14 @@ export function roomView(state:{chats:Chat[];turns:Turn[]}):RoomView{
  const removed=roomChats(state.chats.filter(chat=>places.out.includes(chat.id)),state.turns,apps,voiceOf,8,undefined,NO_PLACES);
  // A working chat says the step it is on (the Thinking pill).
  const approvals=store.all<Approval>('approval'),stepsOf=(turnId:string)=>store.where<ToolCall>('tool','turnId',turnId);
- for(const chat of chats)if(chat.state==='working')chat.doing=roomDoing(state.turns.filter(turn=>turn.chatId===chat.id),stepsOf,approvals);
- return {chats,engine:voices.engine,listening:!!listeningView().engine,onTop:(voicesRow() as {roomOnTop?:unknown}).roomOnTop===true,places,spare,removed,voices:voices.list.map(({id,name})=>({id,name}))};
+ // ...and its newest update line, shown on the stage and said when nothing else is (Koan 2026-12-20).
+ for(const chat of chats)if(chat.state==='working'){const turns=state.turns.filter(turn=>turn.chatId===chat.id);chat.doing=roomDoing(turns,stepsOf,approvals);chat.said=roomSaid(turns,spokenText);}
+ return {chats,engine:voices.engine,listening:!!listeningView().engine,onTop:(voicesRow() as {roomOnTop?:unknown}).roomOnTop===true,updates:roomUpdates(),places,spare,removed,voices:voices.list.map(({id,name})=>({id,name}))};
 }
 /** How the Room is set out (room.ts RoomPlaces), kept with the voices. */
 export function roomSettings(){return roomPlaces((voicesRow() as {room?:unknown}).room);}
+/** Read updates aloud (Koan 2026-12-20): a working chat's update lines are said in the Room; on unless switched off. */
+export function roomUpdates(){return (voicesRow() as {roomUpdates?:unknown}).roomUpdates!==false;}
 /** The chats whose replies wait until pressed: muted, or removed from the Room. */
 export const roomQuiet=()=>{const places=roomSettings();return [...places.muted,...places.out];};
 /** The apps as the Room draws them, and a short mark that changes when a name, an icon or an app's chats do: the Room

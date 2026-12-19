@@ -36,6 +36,10 @@ models. Chats, keys and settings stay where they are across updates.
   Behavior can make a click open the page), or group the list by app. Right-click menus in the sidebar name what you
   clicked, keep its switches in one row of buttons at the top, and end with Delete, in red.
 - **Tools.** MCP servers, Claude Code plugins and skills, repository maps.
+- **Look.** Fourteen themes in Settings › General › Appearance: Dark, Light, Black, High contrast and Warm paper, the
+  green Terminal and Amber screens (monospace throughout), the all-red Darkroom, Neuromancer, Outrun, Tannhäuser,
+  Arctic, Vampire and Ember. Gradient outlines and a gradient background, each its own switch, take the theme's
+  colours. Text size and font.
 - **Screen control.** A model can work in your apps and Chrome. It asks before each new app and before the whole
   screen, a bar shows while it works, and Esc stops it.
 - **Pages.** Ask a model for a page and it opens as a card under the reply, private until you share it. Share pages
@@ -62,7 +66,8 @@ models. Chats, keys and settings stay where they are across updates.
   its chat draws it (points, headings, code) and lit as it is read; its pictures and pages sit under the words and
   grow under the pointer, a page opens large and live with Open in browser, and a link opens with Preview in browser. A long reply scrolls and follows the part being read. A
   chat's last reply stays there, greyed, when nothing is being read, and while a chat works a Thinking pill names the
-  step it is on. The others are tiles in the order they will be read, each with its app and its chat's title.
+  step it is on and its newest update line shows under its name, said aloud when nothing else is being read (Read
+  updates, beside Read in turn, turns that off). The others are tiles in the order they will be read, each with its app and its chat's title.
   Pressing another chat stops whoever is speaking; a reply left half heard picks up where you left it when you press
   its chat again. One button beside Hold the line skips the reply being read, and plays the chat's last reply when
   none is; talking to a chat skips its reply too. Right-click a chat to keep it in its seat, mute it, move it to

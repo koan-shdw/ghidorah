@@ -3,6 +3,7 @@ import React,{useEffect,useState} from 'react';
 import {WorkspacePanel} from './workspace-panel';
 import {workspaceTitle,type WorkspaceView} from './pane-layout';
 import type {FileRequest} from './chat-links';
+import {watchLook} from './look';
 
 type State={activity?:ChatActivity;defaultFolder:string|null;title:string;workspaceWindow:{view:WorkspaceView;chatId:string;directory:string;file?:string;diff?:{file:string;staged:boolean}}};
 export function WorkspaceWindow(){
@@ -10,7 +11,7 @@ export function WorkspaceWindow(){
  const call=async(method:string,args?:any)=>window.desktop.invoke(method,args);
  useEffect(()=>{void call('state').then(setState).catch(error=>setError(String(error)));return window.desktop.subscribe(next=>setState(next as unknown as State));},[]);
  useEffect(()=>window.desktop.onOpenFile(setRequest),[]);
- useEffect(()=>{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark';},[]);
+ useEffect(()=>watchLook(),[]);
  if(!state)return <p role="status">{error||'Opening workspace…'}</p>;
  const info=state.workspaceWindow;
  function action(name:string){void call('window',{action:name}).catch(error=>setError(String(error)));}

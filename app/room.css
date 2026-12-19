@@ -69,6 +69,8 @@
 .room-read.is-kept .room-words{opacity:.6}
 ::highlight(room-on){color:var(--text)}
 .room-read.is-idle{font-size:var(--fs-body)}
+/* A working chat's newest update line (Koan 2026-12-20), under its name: what it says it is doing, in its own words. */
+.room-update{flex:none;display:-webkit-box;margin:calc(var(--space-4)*-1) 0 0;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical;padding-left:var(--space-5);border-left:2px solid var(--green);color:var(--muted);font-size:var(--fs-title);font-style:italic;line-height:1.45}
 .room-mark{display:inline-flex;align-items:center;gap:var(--space-1);margin-left:var(--space-3);padding:0 var(--space-3) 0 var(--space-2);border:1px solid var(--line);border-radius:var(--r-pill);font-size:var(--fs-meta);font-style:normal;font-weight:var(--fw-strong);line-height:18px;vertical-align:2px;color:var(--muted)}
 .room-mark .sidebar-icon{width:12px;height:12px;flex:0 0 12px}
 .room-read span.on .room-mark{border-color:var(--green);color:var(--green)}

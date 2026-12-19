@@ -14,9 +14,19 @@ import type {LineRow,LineView} from './voice-line';
 export interface RoomModel {id:string;label:string;on:boolean;usable:boolean}
 /** A chat as the Room shows it. state: working (a reply is being written), needs (it waits for the owner), or quiet.
  * models: the chips of its message box. picker: who chooses the model when none of them is on. */
-// doing: what a working chat is on now, for the Room's Thinking pill.
-export interface RoomChat {id:string;title:string;app:string;voice:string;state:'working'|'needs'|'quiet';models:RoomModel[];picker:string;doing?:string}
+// doing: what a working chat is on now, for the Room's Thinking pill. said: its newest update line, and turnId the
+// message it belongs to.
+export interface RoomChat {id:string;title:string;app:string;voice:string;state:'working'|'needs'|'quiet';models:RoomModel[];picker:string;doing?:string;said?:{text:string;turnId:string}}
 const LIVE=['dispatching','running','waiting','stopping'];
+/** A working chat's newest update line (Koan 2026-12-20: the lines written while it works, "Adding the themes now",
+ * shown and said in the Room): the last paragraph written so far of the reply being written, as the voice would say
+ * it. Undefined when nothing of it is being written or it has written nothing yet. speak: a reply's words as spoken
+ * (spoken-text.ts), passed in so this file stays without it. */
+export function roomSaid(turns:Turn[],speak:(markdown:string)=>string){
+ const turn=turns.filter(row=>!row.parentTurnId&&LIVE.includes(row.status)).sort((a,b)=>b.created-a.created)[0];if(!turn)return undefined;
+ const written=[turn.interimText,turn.text].filter(Boolean).join('\n\n').trim(),last=written.split(/\n\s*\n/).map(part=>speak(part).replace(/\s+/g,' ').trim()).filter(Boolean).at(-1);
+ return last?{text:last.length>240?last.slice(0,239).replace(/\s+\S*$/,'')+'…':last,turnId:turn.id}:undefined;
+}
 /** What a chat is on now (Koan 2026-12-19, the Room's Thinking pill): the newest step of its reply in its chat's
  * words (the one running, else the last one), or what the reply waits for; '' when nothing of it is being written.
  * stepsOf: the tool steps of a message. */
@@ -56,8 +66,8 @@ export function roomPlaces(value:any):RoomPlaces{
 }
 /** engine: what reads replies aloud ('' when nothing is set up); listening: whether dictation is set up; onTop: the
  * Room is kept above the other windows. spare: recent chats not in the Room, for Swap for; removed: those taken out;
- * voices: the saved voices, for a chat's Voice menu. */
-export interface RoomView {chats:RoomChat[];engine:string;listening:boolean;onTop:boolean;places:RoomPlaces;spare:RoomChat[];removed:RoomChat[];voices:{id:string;name:string}[]}
+ * voices: the saved voices, for a chat's Voice menu. updates: a working chat's update lines are read aloud. */
+export interface RoomView {chats:RoomChat[];engine:string;listening:boolean;onTop:boolean;updates?:boolean;places:RoomPlaces;spare:RoomChat[];removed:RoomChat[];voices:{id:string;name:string}[]}
 export const ROOM_TILES=6;
 
 /** The chats the Room is offered: those kept and brought in first, then the most recently used, six of them. Side

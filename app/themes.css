@@ -18,3 +18,25 @@ html[data-theme=arctic]{--bg:#2b303b;--side:#262b35;--surface:#323845;--raised:#
 html[data-theme=vampire]{--bg:#1e1f29;--side:#191a22;--surface:#262835;--raised:#303344;--line:#3a3d52;--text:#f8f8f2;--muted:#9ea2bd;--accent:#ff79c6;--on-accent:#2a0a1e;--green:#50fa7b;--warning:#f1fa8c;--danger:#ff5555;--info:#8be9fd;--link:#bd93f9;--unread:#bd93f9;--current:#343747;--selected:#4a2f45;--focus-line:#6272a4;--scrollbar:#44475a;--glow:#50fa7b}
 html[data-theme=ember]{--bg:#1d1714;--side:#18130f;--surface:#261e19;--raised:#30261f;--line:#3d3027;--text:#ebdbb2;--muted:#a89984;--accent:#fe8019;--on-accent:#1d0f00;--green:#b8bb26;--warning:#fabd2f;--danger:#fb4934;--info:#83a598;--link:#83a598;--unread:#fe8019;--current:#3a2e25;--selected:#4a3220;--focus-line:#7c6f64;--scrollbar:#504538;--glow:#8ec07c}
 html[data-theme=paper]{color-scheme:light;--bg:#f3ead6;--side:#eadfc6;--surface:#eee4cd;--raised:#e2d6ba;--line:#d4c7a6;--text:#3a3227;--muted:#776b57;--accent:#9a5a34;--on-accent:#fff;--green:#3f6e3c;--warning:#8a5a12;--danger:#a8442f;--info:#2f5f96;--link:#276aab;--unread:#2f6ec0;--current:#dfddd3;--selected:#ecdbce;--focus-line:#b8a987;--scrollbar:#cdbf9e;--glow:#14766c}
+
+/* Gradients (Koan 2026-12-20), each switched on in Settings › Appearance (look.ts). edge-a/b: the two colours an
+   outline fades between; wash-a/b: the glow in the top left and bottom right corners. Every theme takes its accent and
+   info colours; the one-colour themes fade within their own colour, and a few take a pair of their own. */
+:root{--edge-a:var(--accent);--edge-b:var(--info);--wash-a:var(--accent);--wash-b:var(--info)}
+html[data-theme=terminal]{--edge-b:#0f5a26;--wash-b:#0f5a26}
+html[data-theme=darkroom]{--edge-b:#5c1010;--wash-b:#5c1010}
+html[data-theme=amber]{--edge-b:#6b4500;--wash-b:#6b4500}
+html[data-theme=neuromancer]{--edge-b:#7a5cff;--wash-b:#1d4dff}
+html[data-theme=outrun]{--edge-a:#ff3ea5;--edge-b:#3dd8ff;--wash-a:#ff3ea5;--wash-b:#3d6bff}
+html[data-theme=tannhauser]{--edge-b:#2f8f9d;--wash-b:#1f6f7a}
+html[data-theme=vampire]{--edge-b:#bd93f9;--wash-b:#bd93f9}
+/* Outlines: the panels you work in (the message box, menus, the Room's stage and tiles) draw their edge as a gradient:
+   their own fill inside, the gradient only in the border. A state's own colour (speaking, talking) still wins. */
+html[data-edges] :is(.composer-box,.sidebar-menu,.room-card:not(.is-speaking):not(.is-talk),.room-stage:not(.is-speaking):not(.is-talk):not(.is-paused)){border-color:transparent;background:linear-gradient(var(--fill,var(--surface)),var(--fill,var(--surface))) padding-box,linear-gradient(135deg,var(--edge-a),var(--edge-b)) border-box}
+html[data-edges] .room-stage:not(.is-speaking):not(.is-talk):not(.is-paused){border:1.5px solid transparent;box-shadow:none}
+html[data-edges] .room-card:hover{--fill:var(--raised)}
+html[data-edges] .room-card.is-picked{--fill:var(--current)}
+/* Background: a soft glow in two corners over the whole window, light enough that text reads as before. */
+html[data-wash] body::after{content:"";position:fixed;inset:0;z-index:var(--z-wash,2147483000);pointer-events:none;mix-blend-mode:screen;background:radial-gradient(70vw 60vh at 0% 0%,color-mix(in srgb,var(--wash-a) 14%,transparent),transparent 70%),radial-gradient(60vw 55vh at 100% 100%,color-mix(in srgb,var(--wash-b) 12%,transparent),transparent 70%)}
+html[data-wash][data-theme=light] body::after,html[data-wash][data-theme=paper] body::after{mix-blend-mode:multiply}
+.settings-look-switches{display:flex;flex-wrap:wrap;gap:var(--space-4) var(--space-7);grid-column:1/-1}

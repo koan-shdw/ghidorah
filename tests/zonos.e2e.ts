@@ -205,6 +205,13 @@ try{
  assert.ok(bar.parts.every(part=>(part[2] as number)<=bar.width),'the title bar keeps its switch and buttons inside the window: '+JSON.stringify(bar));
  const reach=(name:string)=>bar.parts.find(part=>String(part[0]).includes(name))!;
  assert.ok((reach('kit-switch')[2] as number)<=(reach('Minimize')[1] as number)&&(reach('kit-switch')[2] as number)-(reach('kit-switch')[1] as number)>80,'the Read in turn switch shows whole, beside the window buttons: '+JSON.stringify(bar));
+ // Read updates aloud (Koan 2026-12-20): on unless switched off, kept with the voices; a finished reply has no update
+ // line, so nothing is said for it.
+ const updatesOn=async()=>(await room.evaluate(()=>window.desktop.invoke('roomState'))).room.updates;
+ assert.equal(await updatesOn(),true);
+ assert.deepEqual(await room.evaluate(([chatId,turnId])=>window.desktop.invoke('roomSay',{chatId,turnId}),[chat.id,turn.id]),{said:false},'a finished reply says nothing');
+ await tap('.kit-switch[aria-label="Read updates aloud"]');for(let n=0;n<100&&await updatesOn()!==false;n++)await page.waitForTimeout(50);assert.equal(await updatesOn(),false);
+ await room.locator('.kit-switch[aria-label="Read updates aloud"][aria-checked=false]').waitFor();await tap('.kit-switch[aria-label="Read updates aloud"]');for(let n=0;n<100&&await updatesOn()!==true;n++)await page.waitForTimeout(50);assert.equal(await updatesOn(),true);
  await assert.rejects(room.evaluate(()=>window.desktop.invoke('state')),/Request refused/,'the Room may ask only for its own actions');
  await assert.rejects(room.evaluate(()=>window.desktop.invoke('voicesSave',{})),/Request refused/);
  // Pressing a chat whose reply has been heard picks it and reads nothing. Play again reads that reply from its start,

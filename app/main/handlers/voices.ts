@@ -3,7 +3,7 @@
 import {autoSpoken,backend,browserPreviews,emit,handlers,holdZyphraKey,inlinePreviews,line,roomWindow,speaker,store,voiceInstall,watchLine,zonosSpeaker} from '../../main';
 import {isReplyEngine,isZonosVoice} from '../../reply-engines';
 import type {SavedApp} from '../../saved-apps';
-import {spokenPictures,spokenPieces} from '../../spoken-text';
+import {spokenPictures,spokenPieces,spokenText} from '../../spoken-text';
 import type {Chat,Turn} from '../../types';
 import {RATES} from '../../voice-line';
 import {checkVoice,readVoices,speakRequest,voiceForChat} from '../../voices';
@@ -11,7 +11,8 @@ import {checkZyphraKey} from '../../zonos-speaker';
 import {submitTurn} from '../context';
 import {projectFor,workingDirectory} from '../projects';
 import {snapshot} from '../snapshot';
-import {replyEngine,roomApps,roomQuiet,roomSettings,roomView,voiceKey,voicesInstalled,voicesRow,voicesView,zyphraEndpoint} from '../voices';
+import {replyEngine,roomApps,roomQuiet,roomSettings,roomUpdates,roomView,voiceKey,voicesInstalled,voicesRow,voicesView,zyphraEndpoint} from '../voices';
+import {roomSaid} from '../../room';
 
 // A chat's last reply as the Room shows it: the newest message that answered with words (a parallel group's answers
 // together). turnId is '' when there is none.
@@ -168,6 +169,19 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
     if(!turn||typeof href!=='string'||!spokenPictures(said).some(row=>row.href===href))throw Error('This page is no longer in the chat.');
     await handlers.chatLink({turnId:turn.id,href,external:true});return {opened:true};
   },
+  // A working chat's newest update line said in the Room (Koan 2026-12-20: "why not both"). Only with Read updates
+  // aloud on, the chat in the Room and not muted, Read in turn on and nothing else read, held or waiting, so it never
+  // talks over a reply; each line is said once. The words are read here from the message, not taken from the window.
+  roomSay({chatId,turnId,owner}){
+    if(!roomUpdates()||!replyEngine().engine)return {said:false};
+    const chat=typeof chatId==='string'?store.all<Chat>('chat').find(row=>row.id===chatId&&!row.archived):undefined;if(!chat)throw Error('Choose a chat in the Room.');
+    const turn=typeof turnId==='string'?store.where<Turn>('turn','chatId',chat.id).find(row=>row.id===turnId):undefined,now=line.view();
+    if(!turn||roomQuiet().includes(chat.id)||now.speaking||now.paused||now.waiting.length||now.held||now.quiet||!now.turns)return {said:false};
+    const said=roomSaid([turn],spokenText),pieces=said?spokenPieces(said.text):[];if(!said||!pieces.length)return {said:false};
+    const id='upd-'+[...turn.id+said.text].reduce((hash,char)=>(hash*33+char.charCodeAt(0))>>>0,5381).toString(36)+'-'+turn.id.slice(0,8);
+    return voicesHandlers.lineJoin({id,key:'room:update',pieces,voice:voiceForChat(voicesView(),chat),chatId:chat.id,turnId:'',pictures:[],owner});
+  },
+  roomReadUpdates({on}){if(typeof on!=='boolean')throw Error('Choose on or off.');store.put('settings',{...voicesRow(),roomUpdates:on});emit();},
   async roomSend({id,chatId,text}){
     if(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||typeof chatId!=='string'||typeof text!=='string'||!text.trim())throw Error('Say something to send.');
     const chat=store.all<Chat>('chat').find(row=>row.id===chatId);

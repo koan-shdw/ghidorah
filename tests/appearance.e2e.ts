@@ -51,6 +51,16 @@ try{
   // Terminal and Amber read as their screens did: monospace, whatever the Font setting says; the others keep it.
   assert.equal(/Cascadia Mono/.test(await page.evaluate(()=>getComputedStyle(document.documentElement).fontFamily)),['terminal','amber'].includes(value),value+' font');
  }
+ // Gradients (Koan 2026-12-20): outlines and a background, each its own switch, both off at first; on, the message
+ // box's edge is a gradient and the window has its glow; off again, both go.
+ const look=()=>page.evaluate(()=>({edges:document.documentElement.hasAttribute('data-edges'),wash:document.documentElement.hasAttribute('data-wash'),box:getComputedStyle(document.querySelector('.composer-box')!).backgroundImage,glow:getComputedStyle(document.body,'::after').backgroundImage}));
+ assert.deepEqual({...await look(),box:undefined,glow:undefined},{edges:false,wash:false,box:undefined,glow:undefined});
+ // (The window is hidden, so the clicks are dispatched, as in the other hidden-window tests.)
+ const flip=async(name:string,on:boolean)=>{const control=page.getByRole('switch',{name});await control.dispatchEvent('click');await page.locator(`[role=switch][aria-checked=${on}]`,{hasText:name}).waitFor({state:'attached'});};
+ await flip('Gradient outlines',true);await flip('Gradient background',true);
+ const on=await look();assert.equal(on.edges&&on.wash,true);assert.match(on.box,/linear-gradient/,'the message box edge is a gradient');assert.match(on.glow,/radial-gradient/,'the window has its glow');
+ await flip('Gradient outlines',false);await flip('Gradient background',false);
+ const off=await look();assert.deepEqual([off.edges,off.wash,/gradient/.test(off.box),off.glow],[false,false,false,'none']);
  const opened=run.nextWindow();await call('openChatWindow',{chatId});const detached=await opened;await detached.waitForLoadState();
  await settle([page,detached],1);await drawsIn(detached,helvetica);
  await size.selectOption('1.25');await settle([page,detached],1.25);

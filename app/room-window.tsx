@@ -7,6 +7,7 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {useDictation} from './dictation';
 import {Button,Icon,Menu,Switch,type ButtonWord,type MenuHead,type MenuItem} from './kit';
+import {watchLook} from './look';
 import {bands} from './menu-grammar';
 import {modelSummary,roomTiles,type RoomTile,type RoomView} from './room';
 import type {SavedApp} from './saved-apps';
@@ -53,12 +54,12 @@ export function RoomWindow(){
  spoken.current=words;
 
  useEffect(()=>{
-  document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark';document.title='Room';
+  const look=watchLook();document.title='Room';
   // A reply whose own window has gone is read here, so this window listens for the floor too.
   const quiet=speaker.onHush(()=>{});
   void call('roomState').then(state=>{setRoom(state.room);setApps(state.apps||[]);}).catch(fail);
   const stop=api.subscribe(next=>{if(next.room)setRoom(next.room);if(next.roomApps)setApps(next.roomApps);});
-  return()=>{stop();quiet();speaker.stop();};
+  return()=>{look();stop();quiet();speaker.stop();};
  },[]);
  useEffect(()=>{if(!note)return;const timer=setTimeout(()=>setNote(''),3600);return()=>clearTimeout(timer);},[note]);
 
@@ -87,6 +88,10 @@ export function RoomWindow(){
   void call('roomReply',{chatId}).then((value:Omit<Last,'chatId'>)=>{if(current)setLast({chatId,...value});},()=>{if(current)setLast(null);});
   return()=>{current=false;};
  },[subject?.id,subject?.stand,subject?.entry,subject?.again]);
+ // A working chat's newest update line (Koan 2026-12-20): shown on the stage, and said by the chat on the stage when
+ // nothing else is being read and Read updates aloud is on (main checks the rest, and says each line once).
+ const update=!talk&&subject?.state==='working'?subject.said:undefined,updateKey=update?subject!.id+' '+update.text:'';
+ useEffect(()=>{if(!updateKey||room?.updates===false||line.speaking||line.paused||line.waiting.length)return;void call('roomSay',{chatId:subject!.id,turnId:update!.turnId}).catch(()=>{});},[updateKey]);
  const kept:LineSpoken|null=!reading&&!talk&&subject&&last?.chatId===subject.id&&last.pieces.length?{id:'kept '+last.turnId,chatId:subject.id,title:subject.title,app:subject.app,pieces:last.pieces.length,pictures:last.pictures.length,turnId:last.turnId,text:last.pieces,piece:-1,shown:last.pictures}:null;
  // staged: the reply whose words are on the stage, being read or kept.
  const staged=reading||kept;
@@ -251,7 +256,7 @@ export function RoomWindow(){
 
  return <section className="room-window" aria-label="The Room">
   <header className="titlebar"><LineWave still={!live}/><span className="room-title">Room</span><small className="room-summary">{summary}</small>
-   <div className="window-actions"><Switch checked={line.turns} ariaLabel="Read in turn" title="On: replies are read one after another by themselves. Off: a reply waits until you press its chat." label="Read in turn" onChange={on=>void call('lineTurns',{on}).catch(fail)}/><button className="room-pin" aria-label="Keep on top" aria-pressed={room.onTop} title={room.onTop?'The Room stays above your other windows. Click to let it go behind them.':'Keep the Room above your other windows'} onClick={()=>void call('roomPin',{on:!room.onTop}).catch(fail)}><Icon name="pin"/></button><button aria-label="Minimize" onClick={()=>void call('window',{action:'minimize'}).catch(fail)}>—</button><button aria-label="Close window" onClick={()=>void call('window',{action:'close'}).catch(fail)}>×</button></div>
+   <div className="window-actions"><Switch checked={line.turns} ariaLabel="Read in turn" title="On: replies are read one after another by themselves. Off: a reply waits until you press its chat." label="Read in turn" onChange={on=>void call('lineTurns',{on}).catch(fail)}/><Switch checked={room.updates!==false} ariaLabel="Read updates aloud" title="On: a working chat on the stage says its update lines when nothing else is being read. Off: they are only shown." label="Read updates" onChange={on=>void call('roomReadUpdates',{on}).catch(fail)}/><button className="room-pin" aria-label="Keep on top" aria-pressed={room.onTop} title={room.onTop?'The Room stays above your other windows. Click to let it go behind them.':'Keep the Room above your other windows'} onClick={()=>void call('roomPin',{on:!room.onTop}).catch(fail)}><Icon name="pin"/></button><button aria-label="Minimize" onClick={()=>void call('window',{action:'minimize'}).catch(fail)}>—</button><button aria-label="Close window" onClick={()=>void call('window',{action:'close'}).catch(fail)}>×</button></div>
   </header>
   <div className="room-call">
    <section className={'room-stage'+(talk?' is-talk':stageLive?' is-speaking':reading?' is-paused':'')+(menu&&menu.chatId===subject?.id?' is-menu':'')} aria-live="polite" onContextMenu={event=>{if(!subject||talk||(event.target as HTMLElement).closest('a,.room-pic,.room-large'))return;event.preventDefault();openMenu(subject,event.clientX,event.clientY);}}>
@@ -267,6 +272,7 @@ export function RoomWindow(){
       {!talk&&!!staged?.chatId&&!!stageLinks.length&&<Button variant="outline" className="room-button room-browse" icon="globe" aria-haspopup={stageLinks.length>1?'menu':undefined} aria-expanded={stageLinks.length>1?!!links:undefined} title={stageLinks.length===1?stageLinks[0]:stageLinks.length+' links in this reply'} onClick={event=>{if(stageLinks.length===1){browse(staged!.chatId,stageLinks[0]);return;}const box=event.currentTarget.getBoundingClientRect();setLinks({x:box.left,y:box.bottom+4});}}>Preview in browser</Button>}
      </div>}
     </div>
+    {!!update&&!reading&&<p className="room-update" role="status" title={update.text}>{update.text}</p>}
     {talk?<div className="room-read room-mine"><div>{talk.picture&&<span className="room-pic is-chip"><img alt="" src={talk.picture.url} draggable={false}/></span>}<b>You{talk.picture?', about picture '+talk.picture.number:''}</b><span className="room-said">{words||(dictation.phase==='connecting'?'Connecting…':'…')}</span></div></div>
     :staged?<>
      <div ref={read} className={'room-read'+(reading?'':' is-kept')+(markdown?' is-words':'')} onScroll={scrolled} onWheel={touched} onPointerDown={touched} onPointerMove={event=>{if(event.buttons)touched();}} onKeyDown={touched}>{markdown?<RoomWords text={markdown} pieces={staged.text} piece={staged.piece} live={stageLive} link={url=>browse(staged.chatId,url)} onRange={range=>{lit.current=range;}}/>:staged.text.map((piece,index)=><span key={index} className={index===staged.piece?'on':index<staged.piece?'done':undefined}>{piece}{pictures.map((row,number)=>row.piece===index?<i key={number} className="room-mark"><Icon name="image"/>{number+1}</i>:null)} </span>)}</div>

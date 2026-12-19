@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {modelSummary,NO_PLACES,pickRoomModel,roomChats,roomDoing,roomModels,roomPlaces,roomTiles,type RoomView} from '../app/room';
+import {modelSummary,NO_PLACES,pickRoomModel,roomChats,roomDoing,roomModels,roomPlaces,roomSaid,roomTiles,type RoomView} from '../app/room';
 import {pieceSpans,replyLinks} from '../app/room-words';
 import {spokenPictures,spokenPieces} from '../app/spoken-text';
 import type {Chat,Turn} from '../app/types';
@@ -119,4 +119,14 @@ test('a working chat says the step it is on, in its chat\'s words, or what its r
  const steps=[tool('1','completed',1,'Read',{file_path:'app/room.ts'}),tool('2','running',2),tool('3','completed',3,'TodoWrite',{})];
  assert.equal(roomDoing([live('running')],id=>id==='t'?steps:[],[]),'Review final compaction code','the step running, in the words the chat shows');
  assert.equal(roomDoing([live('running')],()=>[tool('1','completed',1,'Read',{file_path:'app/room.ts'})],[]),'Read room.ts','between steps, the last one');
+});
+
+test('a working chat\'s newest update line, as the voice would say it (Koan 2026-12-20)',()=>{
+ const live=(status:string,extra:Partial<Turn>={})=>({id:'t',chatId:'a',status,created:9,prompt:'',text:'',...extra}) as unknown as Turn;
+ const say=(text:string)=>spokenPieces(text).join(' ');
+ assert.equal(roomSaid([live('completed',{text:'All done.'})],say),undefined,'a finished reply has no update line');
+ assert.equal(roomSaid([live('running')],say),undefined,'nothing written yet');
+ assert.deepEqual(roomSaid([live('running',{text:'Looking at the sidebar first.\n\n**Adding** the nine themes now.'})],say),{text:'Adding the nine themes now.',turnId:'t'},'the last paragraph, without its markup');
+ assert.deepEqual(roomSaid([live('running',{interimText:'Checking the build.',text:''})],say),{text:'Checking the build.',turnId:'t'});
+ assert.ok(roomSaid([live('running',{text:'word '.repeat(80)})],say)!.text.endsWith('…'),'a long line is cut');
 });
