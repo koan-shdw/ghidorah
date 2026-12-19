@@ -318,5 +318,9 @@
   {"version":"0.1.62","date":"2026-12-19","notes":[
     "Nine new themes in Settings › General › Appearance: Terminal, Darkroom, Amber, Neuromancer, Outrun, Tannhäuser, Arctic, Vampire and Ember",
     "Terminal and Amber use a monospace font throughout, like the screens they are named after"
+  ]},
+  {"version":"0.1.63","date":"2026-12-19","notes":[
+    "Gradient outlines and a gradient background in Settings › General › Appearance, each its own switch, in the theme's colours",
+    "The Room: a working chat's newest update line shows under its name, and is said aloud when nothing else is being read (Read updates turns that off)"
   ]}
 ]
