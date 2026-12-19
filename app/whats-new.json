@@ -307,5 +307,8 @@
     "Sidebar right-click menus name what you clicked and keep its switches in one row at the top",
     "Click an app to open its last chat; double-click opens its page (Settings › General › Behavior)",
     "Automatic compaction uses the chat's own model, and another one if it fails"
+  ]},
+  {"version":"0.1.60","date":"2026-12-19","notes":[
+    "Right-click menus are more compact and open at the pointer, upward or leftward when there is no room, so they no longer cover what you clicked"
   ]}
 ]
