@@ -6,7 +6,7 @@
 // (voice-line.ts); this window shows it and steers it.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {useDictation} from './dictation';
-import {Icon,Menu,Switch,type MenuHead,type MenuItem} from './kit';
+import {Button,Icon,Menu,Switch,type ButtonWord,type MenuHead,type MenuItem} from './kit';
 import {bands} from './menu-grammar';
 import {modelSummary,roomTiles,type RoomTile,type RoomView} from './room';
 import type {SavedApp} from './saved-apps';
@@ -30,6 +30,8 @@ const failure=(error:unknown)=>String(error).replace(/^Error: /,'').replace(/^Er
 const call=(method:string,args?:any)=>api.invoke(method,args);
 const STAND:Record<RoomTile['stand'],string>={speaking:'Speaking',waiting:'Waiting',aside:'Half heard',heard:'Heard',working:'Working',needs:'Needs you',quiet:'Quiet'};
 const IDLE:Record<RoomTile['stand'],string>={speaking:'Its reply is being read.',waiting:'Its reply is waiting. Press it to hear it now.',aside:'You left its reply part-way through. Press it to carry on from there.',heard:'You have heard its last reply.',working:'Writing its reply. It joins the line when it is done.',needs:'It is waiting for you. Answer in its chat, or hold Talk and say it.',quiet:'Nothing new from this chat.'};
+const HOLD_WORDS:ButtonWord[]=[{label:'Hold the line',icon:'pause'},{label:'Carry on',icon:'play'}];
+const PLAY_WORDS:ButtonWord[]=[{label:'Skip',icon:'skip'},{label:'Play again',icon:'restart'},{label:'Play',icon:'play'}];
 const PRESS:Record<RoomTile['stand'],string>={speaking:'Speaking now',waiting:'Hear it now',aside:'Carry on from where you left it',heard:'Pick it to talk to it',working:'Pick it to talk to it',needs:'Pick it to talk to it',quiet:'Pick it to talk to it'};
 
 export function RoomWindow(){
@@ -262,7 +264,7 @@ export function RoomWindow(){
         step), and Preview in browser for the reply's links, several of them listed. */}
      {!talk&&(subject?.state==='working'||!!staged?.chatId&&!!stageLinks.length)&&<div className="room-corner">
       {subject?.state==='working'&&<span className="room-doing" role="status" title={subject.doing||'Working'}><i aria-hidden="true"/><b>Thinking</b><span>{subject.doing||'Working'}</span></span>}
-      {!talk&&!!staged?.chatId&&!!stageLinks.length&&<button type="button" className="room-button room-browse" aria-haspopup={stageLinks.length>1?'menu':undefined} aria-expanded={stageLinks.length>1?!!links:undefined} title={stageLinks.length===1?stageLinks[0]:stageLinks.length+' links in this reply'} onClick={event=>{if(stageLinks.length===1){browse(staged!.chatId,stageLinks[0]);return;}const box=event.currentTarget.getBoundingClientRect();setLinks({x:box.left,y:box.bottom+4});}}><Icon name="globe"/>Preview in browser</button>}
+      {!talk&&!!staged?.chatId&&!!stageLinks.length&&<Button variant="outline" className="room-button room-browse" icon="globe" aria-haspopup={stageLinks.length>1?'menu':undefined} aria-expanded={stageLinks.length>1?!!links:undefined} title={stageLinks.length===1?stageLinks[0]:stageLinks.length+' links in this reply'} onClick={event=>{if(stageLinks.length===1){browse(staged!.chatId,stageLinks[0]);return;}const box=event.currentTarget.getBoundingClientRect();setLinks({x:box.left,y:box.bottom+4});}}>Preview in browser</Button>}
      </div>}
     </div>
     {talk?<div className="room-read room-mine"><div>{talk.picture&&<span className="room-pic is-chip"><img alt="" src={talk.picture.url} draggable={false}/></span>}<b>You{talk.picture?', about picture '+talk.picture.number:''}</b><span className="room-said">{words||(dictation.phase==='connecting'?'Connecting…':'…')}</span></div></div>
@@ -271,7 +273,7 @@ export function RoomWindow(){
      {!!pictures.length&&<div className="room-pics">{pictures.map((row,number)=>{
       const view=picture(number),title=view?.name||'Picture '+(number+1);
       return <span key={row.href+number} role="button" tabIndex={0} className={'room-pic'+(row.piece===staged.piece&&stageLive?' is-lit':'')} title="Click to see it large" onClick={()=>view&&setLarge(row.href)} onKeyDown={event=>{if(event.key==='Enter'&&view)setLarge(row.href);}}>
-       {view?.kind==='image'?<img alt={title} src={view.url} draggable={false}/>:<span className="room-pic-none">{view===null?'This picture could not be shown':view?title:'Loading…'}</span>}
+       {view?.kind==='image'?<img alt={title} src={view.url} draggable={false}/>:view?.kind==='html'?<span className="room-pic-page"><iframe src={view.url} title={title} sandbox="allow-scripts" tabIndex={-1} loading="lazy"/></span>:<span className="room-pic-none">{view===null?'This picture could not be shown':view?title:'Loading…'}</span>}
        <em>{number+1}</em><small>{title}</small>
        {view?.kind==='image'&&staged.chatId&&<span className="room-pic-mic" role="button" aria-label={'Hold to talk about picture '+(number+1)} title="Hold to talk about this picture" {...hold(staged.chatId,{name:title,number:number+1,url:view.url})}><Icon name="microphone"/></span>}
       </span>;
@@ -281,9 +283,14 @@ export function RoomWindow(){
     <div className="room-bar"><i style={{width:talk||!reading?0:Math.round((reading.piece+(stageLive?1:0))/reading.text.length*100)+'%'}}/></div>
     <div className="room-times"><span>{talk?'Let go to send. Esc cancels.':reading?'Part '+(reading.piece+1)+' of '+reading.text.length:kept&&subject?IDLE[subject.stand]:''}</span>
      <span>{!room.engine?'Install the voice in Voices to hear replies':''}</span></div>
-    {large&&largeShown?.kind==='image'&&<div className="room-large" role="dialog" aria-label={largeShown.name} onClick={()=>setLarge(null)}>
-     <figure><img alt={largeShown.name} src={largeShown.url} draggable={false}/><figcaption><b>{name(subject)}</b> · {largeShown.name} · {openLarge+1} of {pictures.length}</figcaption></figure>
-     {pictures.length>1&&<button type="button" className="room-button" onClick={event=>{event.stopPropagation();setLarge(pictures[(openLarge+1)%pictures.length].href);}}><Icon name="skip"/>Next picture</button>}
+    {/* Large: a picture, or a page the reply shows, live as its chat shows it, with Open in browser (Koan 2026-12-19:
+        a page showed only its name). A click beside it closes it. */}
+    {large&&largeShown&&<div className={'room-large'+(largeShown.kind==='html'?' is-page':'')} role="dialog" aria-label={largeShown.name} onClick={()=>setLarge(null)}>
+     <figure onClick={event=>{if(largeShown.kind==='html')event.stopPropagation();}}>{largeShown.kind==='image'?<img alt={largeShown.name} src={largeShown.url} draggable={false}/>:<iframe src={largeShown.url} title={largeShown.name} sandbox="allow-scripts"/>}<figcaption><b>{name(subject)}</b> · {largeShown.name} · {openLarge+1} of {pictures.length}</figcaption></figure>
+     <div className="room-large-tools">
+      {largeShown.kind==='html'&&!!staged?.turnId&&<Button variant="outline" className="room-button" icon="globe" onClick={event=>{event.stopPropagation();void call('roomOpenPreview',{turnId:staged.turnId,href:pictures[openLarge].href}).catch(fail);}}>Open in browser</Button>}
+      {pictures.length>1&&<Button variant="outline" className="room-button" icon="skip" onClick={event=>{event.stopPropagation();setLarge(pictures[(openLarge+1)%pictures.length].href);}}>Next picture</Button>}
+     </div>
     </div>}
    </section>
    <div className="room-strip">{tiles.map((tile,index)=>{
@@ -300,10 +307,12 @@ export function RoomWindow(){
    })}</div>
   </div>
   <footer className="room-foot">
-   <div className="room-tools"><button type="button" className="room-button is-fixed" onClick={()=>void call('lineHold',{on:!line.held}).catch(fail)}><Icon name={line.held?'play':'pause'}/>{line.held?'Carry on':'Hold the line'}</button>{/* Skip while a reply is read, Play when none is (Koan 2026-12-19): one button, as wide as its widest word, so it never moves. */}
-    <button type="button" className="room-button room-play" disabled={!footSkip&&!canPlay} aria-label={footWord} title={footSkip?'End the reply being read. It counts as heard.':canPlay?footWord+': '+name(subject)+'\'s last reply':'Nothing to play'} onClick={()=>footSkip?void call(onFloor!.chatId?'lineDone':'lineSkip',{chatId:onFloor!.chatId}).catch(fail):subject&&play(subject)}>{(['Skip','Play again','Play'] as const).map(word=><span key={word} className={word===footWord?undefined:'is-off'} aria-hidden="true"><Icon name={word==='Skip'?'skip':word==='Play again'?'restart':'play'}/>{word}</span>)}</button></div>
+   {/* The foot's buttons are the kit's Button (Koan 2026-12-19). Hold the line / Carry on, and Skip while a reply is
+       read / Play when none is: each says one of its words, as wide as the longest, so it never moves. */}
+   <div className="room-tools"><Button variant="outline" className="room-button room-hold" words={HOLD_WORDS} word={line.held?'Carry on':'Hold the line'} onClick={()=>void call('lineHold',{on:!line.held}).catch(fail)}/>
+    <Button variant="outline" className="room-button room-play" words={PLAY_WORDS} word={footWord} disabled={!footSkip&&!canPlay} title={footSkip?'End the reply being read. It counts as heard.':canPlay?footWord+': '+name(subject)+'\'s last reply':'Nothing to play'} onClick={()=>footSkip?void call(onFloor!.chatId?'lineDone':'lineSkip',{chatId:onFloor!.chatId}).catch(fail):subject&&play(subject)}/></div>
    <button type="button" className={'room-talk'+(talk?' is-on':'')} disabled={!picked} aria-pressed={!!talk} {...(picked?hold(picked.id):{})}><Icon name="microphone"/><span>{talk?'Talking to '+name(subject):picked?'Hold to talk to '+name(picked):'Hold to talk'}</span><kbd>Space</kbd></button>
-   <div className="room-tools is-end">{room.engine==='kokoro'&&<button type="button" className="room-button is-speed" title="Reading speed" onClick={()=>void call('lineRate',{rate}).catch(fail)}>{line.rate}× speed</button>}<button type="button" className="room-button" disabled={!subject} onClick={()=>subject&&void call('roomOpenChat',{chatId:subject.id}).catch(fail)}><Icon name="popout"/>Open chat</button></div>
+   <div className="room-tools is-end">{room.engine==='kokoro'&&<Button variant="outline" className="room-button" title="Reading speed" words={RATES.map(each=>({label:each+'× speed'}))} word={line.rate+'× speed'} onClick={()=>void call('lineRate',{rate}).catch(fail)}/>}<Button variant="outline" className="room-button" icon="popout" disabled={!subject} onClick={()=>subject&&void call('roomOpenChat',{chatId:subject.id}).catch(fail)}>Open chat</Button></div>
   </footer>
   {(error||dictation.problem||note)&&<p className={'room-note'+(error||dictation.problem?' is-error':'')} role={error||dictation.problem?'alert':'status'}>{error||(dictation.problem?dictation.problem.title+' '+dictation.problem.detail:note)}</p>}
   {models&&subject&&<Menu x={models.x} y={models.y} label={'The model '+name(subject)+' answers with'} items={modelItems} close={shutModels}/>}

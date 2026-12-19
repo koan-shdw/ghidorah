@@ -44,10 +44,13 @@ export function fileIcon(name:string,folder=false):IconName{
 
 const join=(...names:(string|false|undefined|null)[])=>names.filter(Boolean).join(' ');
 
-type ButtonProps=React.ButtonHTMLAttributes<HTMLButtonElement>&{variant?:'plain'|'outline'|'primary'|'danger';icon?:IconName;iconOnly?:boolean};
-/** A button. Icon-only buttons need an aria-label; their title shows on hover. */
-export const Button=React.forwardRef<HTMLButtonElement,ButtonProps>(function Button({variant='plain',icon,iconOnly=false,className,children,type='button',...rest},ref){
- return <button ref={ref} type={type} {...rest} className={join('kit-button','kit-'+variant,variant==='primary'&&'primary',variant==='danger'&&'danger',iconOnly&&'kit-icon-only',className)}>{icon&&<Icon name={icon}/>}{!iconOnly&&children}</button>;
+export type ButtonWord={label:string;icon?:IconName};
+type ButtonProps=React.ButtonHTMLAttributes<HTMLButtonElement>&{variant?:'plain'|'outline'|'primary'|'danger';icon?:IconName;iconOnly?:boolean;words?:ButtonWord[];word?:string};
+/** A button. Icon-only buttons need an aria-label; their title shows on hover. words: every word a button that changes
+ * may say (Skip / Play again, Hold the line / Carry on) and word the one it says now: it is as wide as the longest, and
+ * the word sits in the same place whichever it is, so the button never moves (Koan 2026-12-19). */
+export const Button=React.forwardRef<HTMLButtonElement,ButtonProps>(function Button({variant='plain',icon,iconOnly=false,className,children,type='button',words,word,...rest},ref){
+ return <button ref={ref} type={type} aria-label={words?word:undefined} {...rest} className={join('kit-button','kit-'+variant,variant==='primary'&&'primary',variant==='danger'&&'danger',iconOnly&&'kit-icon-only',className)}>{words?<span className="kit-words">{words.map(each=><span key={each.label} className={each.label===word?'kit-word is-on':'kit-word'} aria-hidden="true">{each.icon&&<Icon name={each.icon}/>}{each.label}</span>)}</span>:<>{icon&&<Icon name={icon}/>}{!iconOnly&&children}</>}</button>;
 });
 
 type SwitchProps={checked:boolean;onChange:(checked:boolean)=>void;label?:React.ReactNode;disabled?:boolean;className?:string;title?:string;ariaLabel?:string;children?:React.ReactNode;

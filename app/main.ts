@@ -570,7 +570,7 @@ export const voicesMethods=new Set(['voicesState','voicesSave','voicesRemove','v
 // (names, icons, chats) it was last sent.
 export let roomWindow:BrowserWindow|null=null;
 let roomSent='',roomAppsSent='';
-export const roomMethods=new Set(['roomState','roomSend','roomOpenChat','roomPicture','roomReply','roomModel','roomPlay','roomArrange','roomVoice','roomBrowse','lineState','lineJoin','lineEnded','lineAt','linePiece','lineRemove','lineHold','lineSkip','linePlay','lineAway','lineDone','lineTurns','lineRate','roomPin','speakStart','speakStop','dictationStart','dictationAudio','dictationFinish','dictationCancel','dictationWarm','window']);
+export const roomMethods=new Set(['roomState','roomSend','roomOpenChat','roomPicture','roomReply','roomModel','roomPlay','roomArrange','roomVoice','roomBrowse','roomOpenPreview','lineState','lineJoin','lineEnded','lineAt','linePiece','lineRemove','lineHold','lineSkip','linePlay','lineAway','lineDone','lineTurns','lineRate','roomPin','speakStart','speakStop','dictationStart','dictationAudio','dictationFinish','dictationCancel','dictationWarm','window']);
 export function openRoom(parent:BrowserWindow=win){
   if(roomWindow&&!roomWindow.isDestroyed()){if(roomWindow.isMinimized())roomWindow.restore();roomWindow.show();roomWindow.focus();return;}
   const owner=parent.isDestroyed()?win:parent,bounds=owner.getBounds(),area=screen.getDisplayMatching(bounds).workArea;

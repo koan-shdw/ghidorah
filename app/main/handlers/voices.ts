@@ -1,6 +1,6 @@
 // voices handlers: the saved voices, the Speak replies switch and speaking (Koan 2026-11-15); main.ts spreads them
 // into handlers. Installing and the Voices window are in main.ts, which holds their state.
-import {autoSpoken,backend,browserPreviews,emit,holdZyphraKey,inlinePreviews,line,roomWindow,speaker,store,voiceInstall,watchLine,zonosSpeaker} from '../../main';
+import {autoSpoken,backend,browserPreviews,emit,handlers,holdZyphraKey,inlinePreviews,line,roomWindow,speaker,store,voiceInstall,watchLine,zonosSpeaker} from '../../main';
 import {isReplyEngine,isZonosVoice} from '../../reply-engines';
 import type {SavedApp} from '../../saved-apps';
 import {spokenPictures,spokenPieces} from '../../spoken-text';
@@ -159,6 +159,14 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
     if(typeof chatId!=='string'||!store.all<Chat>('chat').some(row=>row.id===chatId))throw Error('Choose a chat.');
     if(typeof url!=='string'||url.length>2000||!/^https?:\/\/\S+$/i.test(url))throw Error('Choose a web link.');
     await browserPreviews.open(chatId,{url});return {opened:true};
+  },
+  // Open in browser for a page a reply on the stage shows (Koan 2026-12-19), as its chat's Open in browser opens it:
+  // only a picture or page that reply itself shows.
+  async roomOpenPreview({turnId,href}){
+    const turn=typeof turnId==='string'?store.all<Turn>('turn').find(row=>row.id===turnId):undefined;
+    const said=turn?[turn,...store.where<Turn>('turn','chatId',turn.chatId).filter(row=>turn.jobs?.includes(row.id))].map(row=>row.text||'').join('\n\n'):'';
+    if(!turn||typeof href!=='string'||!spokenPictures(said).some(row=>row.href===href))throw Error('This page is no longer in the chat.');
+    await handlers.chatLink({turnId:turn.id,href,external:true});return {opened:true};
   },
   async roomSend({id,chatId,text}){
     if(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||typeof chatId!=='string'||typeof text!=='string'||!text.trim())throw Error('Say something to send.');

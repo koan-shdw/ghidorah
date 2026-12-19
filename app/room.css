@@ -104,6 +104,14 @@
 .room-large img{min-height:0;max-width:100%;max-height:100%;border-radius:var(--r-lg);box-shadow:var(--shadow-dialog);object-fit:contain;animation:room-grow .25s cubic-bezier(.2,.8,.2,1)}
 .room-large figcaption{flex:none;margin-top:var(--space-5);color:var(--muted);font-size:var(--fs-ui);text-align:center}
 .room-large figcaption b{color:var(--text);font-weight:var(--fw-strong)}
+.room-large-tools{flex:none;display:flex;gap:var(--space-4)}
+/* A page the reply shows (Koan 2026-12-19): live, as its chat shows it. Small on its tile (a page drawn at 1200px wide,
+   shrunk to the tile), large in the Room, where it can be scrolled and clicked. */
+.room-pic-page{position:absolute;inset:0;overflow:hidden;border-radius:inherit;background:var(--bg);pointer-events:none}
+.room-pic-page>iframe{width:800%;height:800%;border:0;transform:scale(.125);transform-origin:0 0}
+.room-large.is-page{cursor:default}
+.room-large.is-page figure{flex:1;width:100%}
+.room-large.is-page iframe{flex:1;width:100%;min-height:0;border:0;border-radius:var(--r-lg);background:var(--bg);box-shadow:var(--shadow-dialog);animation:room-grow .25s cubic-bezier(.2,.8,.2,1)}
 @keyframes room-grow{from{transform:scale(.5);opacity:.2}}
 
 /* The other chats, as tiles. */
@@ -139,20 +147,15 @@
 .room-card:hover .room-card-mic,.room-card:focus-visible .room-card-mic{opacity:1}
 .room-card-mic:hover{background:var(--text);color:var(--bg)}
 
-/* The bar under the call. Hold the line and Carry on are one width, so Skip stays where it is. Skip and Play are one
-   button (Koan 2026-12-19): its words lie on top of each other, so it is as wide as the widest and never moves. */
-.room-play{display:inline-grid}
-.room-play>span{grid-area:1/1;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-3)}
-.room-play>span.is-off{visibility:hidden}
+/* The bar under the call. Its buttons are the kit's outline Button (Koan 2026-12-19); one whose word changes (Hold the
+   line / Carry on, Skip / Play again / Play, the speed) is as wide as its longest word, so none of them moves. */
 .room-foot{height:56px;flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:var(--space-6);padding:0 var(--space-7);border-top:1px solid var(--line)}
 .room-tools{display:flex;gap:var(--space-3)}
 .room-tools.is-end{justify-content:flex-end}
-.room-button{display:inline-flex;align-items:center;gap:var(--space-3);height:var(--h-lg);padding:0 var(--space-5);border:1px solid var(--line);border-radius:var(--r);color:var(--text);font-size:var(--fs-ui);white-space:nowrap}
-.room-button:hover:not(:disabled){background:var(--raised)}
+/* The Room's size of the kit's Button: the height of the Talk button beside it. */
+.room-button{height:var(--h-lg);color:var(--text)}
 .room-button:disabled{opacity:.4}
 .room-button .sidebar-icon{width:var(--icon-sm);height:var(--icon-sm);flex:0 0 var(--icon-sm)}
-.room-button.is-fixed{width:124px;justify-content:center}
-.room-button.is-speed{width:98px;justify-content:center}
 .room-talk{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-4);width:316px;height:var(--h-lg);padding:0 var(--space-5);border:1px solid transparent;border-radius:var(--r);background:var(--text);color:var(--bg);font-size:var(--fs-ui);font-weight:var(--fw-strong);white-space:nowrap;touch-action:none}
 .room-talk:hover:not(:disabled){background:color-mix(in srgb,var(--text) 86%,var(--bg))}
 .room-talk:disabled{opacity:.4}
@@ -162,4 +165,4 @@
 .room-talk.is-on,.room-talk.is-on:hover{border-color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent);color:var(--danger)}
 .room-note{position:absolute;left:50%;bottom:calc(56px + var(--space-6));transform:translateX(-50%);max-width:80%;margin:0;padding:var(--space-4) var(--space-7);border:1px solid var(--line);border-radius:var(--r-pill);background:var(--raised);box-shadow:var(--shadow-popover);color:var(--text);font-size:var(--fs-ui);z-index:var(--z-popover)}
 .room-note.is-error{border-color:var(--danger)}
-@media(prefers-reduced-motion:reduce){.room-said::after,.room-large img,.room-doing>i{animation:none}.room-pic{transition:none}}
+@media(prefers-reduced-motion:reduce){.room-said::after,.room-large img,.room-large iframe,.room-doing>i{animation:none}.room-pic{transition:none}}

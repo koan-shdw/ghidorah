@@ -59,8 +59,8 @@ models. Chats, keys and settings stay where they are across updates.
   you dictate and carries on after. Kokoro says Japanese lines in Japanese, in the voice you picked. A mark in each chat's title bar shows who is speaking and how many are waiting.
 - **The Room.** One window for every chat's voice, opened from that mark or from its button under Chats on the left
   rail, and kept above your other windows if you pin it. The chat that has the floor is large, with its reply drawn as
-  its chat draws it (points, headings, code) and lit as it is read; its pictures sit under the words and grow under
-  the pointer, and a link opens with Preview in browser. A long reply scrolls and follows the part being read. A
+  its chat draws it (points, headings, code) and lit as it is read; its pictures and pages sit under the words and
+  grow under the pointer, a page opens large and live with Open in browser, and a link opens with Preview in browser. A long reply scrolls and follows the part being read. A
   chat's last reply stays there, greyed, when nothing is being read, and while a chat works a Thinking pill names the
   step it is on. The others are tiles in the order they will be read, each with its app and its chat's title.
   Pressing another chat stops whoever is speaking; a reply left half heard picks up where you left it when you press

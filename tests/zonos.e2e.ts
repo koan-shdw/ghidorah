@@ -29,6 +29,8 @@ const other=store.chat(project.id),otherTurn=store.accept(crypto.randomUUID(),ot
 store.update<Turn>('turn',otherTurn.id,{text:'Nothing yet.',status:'completed'});store.db.close();
 // A picture in the chat's working folder, for a reply that shows one (the Room).
 await fs.copyFile(path.join(root,'assets/icon.png'),path.join(folder,'shot.png'));
+// And a page, for a reply that shows one (Koan 2026-12-19: the Room showed only its name).
+await fs.writeFile(path.join(folder,'page.html'),'<!doctype html><title>Page</title><h1 id="made">A page</h1>');
 const KEY='synthetic-zyphra-regression-credential';
 function wav(seconds:number){
  const rate=44100,count=Math.round(rate*seconds),bytes=Buffer.alloc(44+count*2);
@@ -261,9 +263,13 @@ try{
  await rightClick(spareCard);await tap('.kit-menu button[aria-label="Remove from the Room"]');await room.locator(spareCard).waitFor({state:'detached'});
  assert.deepEqual((await places()).removed.map((row:any)=>row.id),[spare],'a removed chat is listed to come back');
  await rightClick(mine);await tileMenu.locator('[aria-label="Swap for"]').waitFor();await room.keyboard.press('Escape');await tileMenu.waitFor({state:'detached'});
- const playWidth=(await playButton.boundingBox())!.width;
+ // The foot's buttons are the kit's Button (Koan 2026-12-19: Play again was as wide as all its words side by side, and
+ // Skip sat at its left): as wide as the longest word, and the word it says centred in the same place.
+ const wordAt=(selector:string)=>room.evaluate(selector=>{const button=document.querySelector(selector)!,box=button.getBoundingClientRect(),on=button.querySelector('.kit-word.is-on')!.getBoundingClientRect(),words=[...button.querySelectorAll('.kit-word')].map(word=>word.getBoundingClientRect().width);return {width:Math.round(box.width),middle:Math.round((on.left+on.right)/2-box.left),inner:Math.round(button.querySelector('.kit-words')!.getBoundingClientRect().width),longest:Math.round(Math.max(...words))};},selector);
+ const playAt=await wordAt('.room-play');assert.equal(playAt.inner,playAt.longest,'as wide as its longest word, not all of them');
  await tap('.room-play');await until(now=>now.speaking==='line-a','the heard reply read again by Play again');
- await room.locator('.room-play[aria-label=Skip]').waitFor();assert.equal((await playButton.boundingBox())!.width,playWidth,'Skip and Play are one width');
+ await room.locator('.room-play[aria-label=Skip]').waitFor();const skipAt=await wordAt('.room-play');
+ assert.equal(skipAt.width,playAt.width,'Skip and Play are one width');assert.ok(Math.abs(skipAt.middle-playAt.middle)<=1,'Skip sits where Play again sat: '+JSON.stringify([playAt,skipAt]));
  await room.locator('.room-stage.is-speaking').waitFor();assert.equal(await room.locator('.room-who h2').innerText(),named);
  assert.match(await room.locator('.room-read span.on').innerText(),/^Slow one\./);assert.equal(await room.locator('.room-read span.on .room-mark').count(),1,'a mark sits in the words where the picture is spoken of');
  assert.equal(await card.locator('small').innerText(),'Speaking');assert.match(await room.locator('.room-summary').innerText(),/speaking/);
@@ -274,11 +280,11 @@ try{
  await tap('.room-large');assert.equal(await room.locator('.room-large').count(),0);
  await capture('#room','room-speaking');
  // Hold the line from the Room: the reply stays on the stage, paused; Carry on reads on; Skip ends it.
- const holdButton=room.locator('.room-button.is-fixed'),holdWidth=(await holdButton.boundingBox())!.width;
- await tap('.room-button.is-fixed');await room.locator('.room-stage.is-paused').waitFor();assert.equal((await holdButton.innerText()).trim(),'Carry on');
- assert.equal((await holdButton.boundingBox())!.width,holdWidth,'Hold the line and Carry on are one width');assert.equal((await lineNow()).held,true);
- await tap('.room-button.is-fixed');await room.locator('.room-stage.is-speaking').waitFor();
- await tap('.room-tools .room-button:not(.is-fixed)');await until(now=>!now.speaking,'the reply skipped from the Room');await keptWords.waitFor();assert.equal(await room.locator('.room-read.is-idle').count(),0,'the last reply stays in place of the empty stage');
+ const holdButton=room.locator('.room-hold'),holdAt=await wordAt('.room-hold');
+ await tap('.room-hold');await room.locator('.room-stage.is-paused').waitFor();assert.equal((await holdButton.innerText()).trim(),'Carry on');
+ const carryAt=await wordAt('.room-hold');assert.equal(carryAt.width,holdAt.width,'Hold the line and Carry on are one width');assert.ok(Math.abs(carryAt.middle-holdAt.middle)<=1,'Carry on sits where Hold the line sat');assert.equal((await lineNow()).held,true);
+ await tap('.room-hold');await room.locator('.room-stage.is-speaking').waitFor();
+ await tap('.room-play');await until(now=>!now.speaking,'the reply skipped from the Room');await keptWords.waitFor();assert.equal(await room.locator('.room-read.is-idle').count(),0,'the last reply stays in place of the empty stage');
  // A long reply scrolls (Koan 2026-12-13: its end could not be read). The words follow the part being read until
  // the owner scrolls away himself, and follow again once he scrolls back to it.
  const long=Array.from({length:60},(_,index)=>'Slow sentence number '+(index+1)+' of a reply much longer than the stage is tall.');
@@ -305,9 +311,18 @@ try{
  assert.equal(await room.locator('.room-skip').count(),0,'the big chat has no Skip of its own');
  await tap('.room-play');await until(now=>!now.speaking&&now.heard[0]==='line-long'&&!now.waiting.length,'the reply on the stage skipped');await room.locator('.room-play[aria-label="Play again"]').waitFor();
  assert.deepEqual(await call('lineJoin',{id:'line-p',key:'test:p',pieces:['Slow one.','Slow two.'],voice,chatId:chat.id}),{joined:true});await room.locator('.room-stage.is-speaking').waitFor();
- await tap('.room-button.is-fixed');await room.locator('.room-stage.is-paused').waitFor();assert.equal(await playButton.getAttribute('aria-label'),'Skip','a reply held part-way can be skipped');await tap('.room-play');
+ await tap('.room-hold');await room.locator('.room-stage.is-paused').waitFor();assert.equal(await playButton.getAttribute('aria-label'),'Skip','a reply held part-way can be skipped');await tap('.room-play');
  await until(now=>now.held&&!now.paused&&!now.waiting.length&&now.heard[0]==='line-p','a paused reply skipped from the stage');
- await tap('.room-button.is-fixed');await until(now=>!now.held,'the line let go');
+ await tap('.room-hold');await until(now=>!now.held,'the line let go');
+ // A page the reply shows (Koan 2026-12-19: the Room showed only its name): live and small on its tile, large in the
+ // Room, with Open in browser, which opens only a page the reply itself shows.
+ assert.deepEqual(await call('lineJoin',{id:'line-page',key:'test:page',pieces:['Slow one.','Slow two.'],voice,chatId:chat.id,turnId:turn.id,pictures:[{href:'page.html',piece:0}]}),{joined:true});
+ const pageTile=room.locator('.room-pics .room-pic .room-pic-page iframe');await pageTile.waitFor({state:'attached'});assert.match((await pageTile.getAttribute('src'))!,/^tris-inline:\/\/[^/]+\/page\.html$/);
+ await tap('.room-pics .room-pic');const pageLarge=room.locator('.room-large.is-page iframe');await pageLarge.waitFor();
+ assert.equal(await room.locator('.room-large-tools .room-button',{hasText:'Open in browser'}).count(),1);
+ await assert.rejects(room.evaluate(turnId=>window.desktop.invoke('roomOpenPreview',{turnId,href:'page.html'}),turn.id),/no longer in the chat/,'a page the reply does not show is not opened');
+ await capture('#room','room-page');await room.keyboard.press('Escape');await room.locator('.room-large').waitFor({state:'detached'});
+ await call('lineSkip');await until(now=>!now.speaking&&now.heard[0]==='line-page','the page reply skipped');
  // Switching chats (Koan 2026-12-12). Pressing another chat stops whoever is speaking, who is set aside half heard and
  // does not start again by itself. Pressing its chat again picks up in the part it was left in; Play again starts over.
  assert.deepEqual(await call('lineJoin',{id:'line-d',key:'test:d',pieces:['Slow one.','Slow two.','Slow three.'],voice,chatId:chat.id}),{joined:true});
