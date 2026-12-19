@@ -310,5 +310,9 @@
   ]},
   {"version":"0.1.60","date":"2026-12-19","notes":[
     "Right-click menus are more compact and open at the pointer, upward or leftward when there is no room, so they no longer cover what you clicked"
+  ]},
+  {"version":"0.1.61","date":"2026-12-19","notes":[
+    "The Room: Skip, Play again and Hold the line keep one width and one place",
+    "The Room: a page a reply shows is live on its tile, and opens large with Open in browser"
   ]}
 ]
