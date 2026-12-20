@@ -322,5 +322,8 @@
   {"version":"0.1.63","date":"2026-12-19","notes":[
     "Gradient outlines and a gradient background in Settings › General › Appearance, each its own switch, in the theme's colours",
     "The Room: a working chat's newest update line shows under its name, and is said aloud when nothing else is being read (Read updates turns that off)"
+  ]},
+  {"version":"0.1.64","date":"2026-12-20","notes":[
+    "MCP servers you've signed in to connect when Ghidorah starts, and every chat is told they're there. Sign in works after a failed connection, and the sign-in lasts across restarts."
   ]}
 ]
