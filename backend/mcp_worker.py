@@ -39,6 +39,7 @@ class Connections:
         self.records = decode(json.loads(self.file.read_text(encoding='utf-8'))) if self.file.exists() else {}
         self.live = {}
         self.flows = {}
+        self.keep_grant = set()
         self.lock = asyncio.Lock()
         for key, record in self.records.items():
             try: self.register_secrets(self.resolve_config(key, record['config']))
@@ -165,6 +166,8 @@ class Connections:
         async with self.gates[key]:
             record = self.records[key]
             if not record['enabled']: raise ValueError('This connection is off.')
+            # A finished failure is not cached: the next chat retries with the saved sign-in.
+            if key in self.live and self.live[key].get('error') and self.live[key]['task'].done(): self.live.pop(key)
             if key not in self.live:
                 live = self.live[key] = {'status': 'Connecting…', 'ready': asyncio.Event(), 'stop': asyncio.Event(), 'tools': [], 'calls': set()}
                 live['task'] = asyncio.create_task(self.run_connection(key, live, flow))
@@ -181,7 +184,7 @@ class Connections:
         from tools.mcp_tool import sdk_httpx
         from tools.mcp_tool_config import _build_safe_env, _resolve_stdio_command
         from tools.mcp_oauth_manager import get_manager
-        from tools.mcp_oauth import suppress_interactive_oauth
+        from tools.mcp_oauth import OAuthNonInteractiveError, suppress_interactive_oauth
         from tools.mcp_dashboard_oauth import dashboard_oauth_flow
         from agent.redact import redact_registered_vault_values
         try:
@@ -225,6 +228,8 @@ class Connections:
             # ExceptionGroup's short str often hides the actionable leaf error.
             while isinstance(error, BaseExceptionGroup) and error.exceptions: error = error.exceptions[0]
             live['error'] = redact_registered_vault_values(str(error))[:1000] or 'Connection failed.'
+            # The CLI hint in this error means nothing here; the saved grant is missing or expired.
+            if isinstance(error, OAuthNonInteractiveError) and not flow: live['error'] = 'Sign-in needed. Open Settings > MCP and press Sign in.'
             live['status'] = live['error']
             if flow: flow.mark_error(live['error'])
         finally:
@@ -257,6 +262,7 @@ class Connections:
         if operation in ('off', 'on', 'remove', 'revoke', 'cancelLogin'):
             async with self.lock:
                 if operation != 'cancelLogin': self.records[key]['enabled'] = operation == 'on'
+                elif key in self.flows: self.keep_grant.add(key)
                 await self.close(key)
                 if operation in ('remove', 'revoke'):
                     from tools.mcp_oauth import HermesTokenStorage
@@ -284,6 +290,23 @@ class Connections:
             await self.close(key)
             redirect = urlsplit(args['redirectUri'])
             if redirect.scheme != 'http' or redirect.hostname != '127.0.0.1' or not redirect.port or redirect.username or redirect.password or redirect.fragment or redirect.query: raise ValueError('A private loopback callback is required.')
+            from tools.mcp_oauth import HermesTokenStorage
+            from tools.mcp_oauth_manager import get_manager
+            # A provider cached by a background connect keeps its unattended callback port, which refused
+            # the browser sign-in ("requires an interactive session"); rebuild it from the saved files.
+            get_manager().evict(key)
+            storage = HermesTokenStorage(key)
+            if storage.has_cached_tokens():
+                try:
+                    await self.connect(key)  # A valid or refreshable saved grant needs no browser.
+                    return self.rows()
+                except Exception:
+                    await self.close(key)
+                    get_manager().evict(key)
+            # The browser flow uses this sign-in's new callback address, which the server's saved client
+            # registration does not list, so start clean and register again.
+            backup = storage.snapshot()
+            get_manager().remove(key)
             flow = DashboardOAuthFlow(uuid.uuid4().hex, key, None, str(self.root), args['redirectUri'])
             self.flows[key] = flow
             connected = asyncio.create_task(self.connect(key, flow))
@@ -293,6 +316,14 @@ class Connections:
                 if flow.authorization_url: emit({'event': 'authorization', 'id': key, 'url': flow.authorization_url})
                 await connected
                 return self.rows()
+            except BaseException:
+                # A failed sign-in keeps the earlier grant; a cancelled or revoked one does not bring it back.
+                keep = self.flows.get(key) is flow or key in self.keep_grant
+                self.keep_grant.discard(key)
+                if keep and not storage.has_cached_tokens():
+                    get_manager().evict(key)
+                    storage.restore(backup)
+                raise
             finally:
                 if not connected.done():
                     connected.cancel()
@@ -319,6 +350,11 @@ async def main():
             from agent.redact import redact_registered_vault_values
             emit({'request': request, 'error': redact_registered_vault_values(str(error))[:1000]})
         finally: pending.pop(request, None)
+    async def warm(key):
+        try: await service.connect(key)
+        except Exception: pass  # The row status carries the failure; chats retry on their next tool listing.
+    # Signed-in servers connect when the app starts, so every chat finds them ready.
+    warming = [asyncio.create_task(warm(key)) for key, record in service.records.items() if record['enabled']]
     try:
         emit({'event': 'ready'})
         while line := await asyncio.to_thread(sys.stdin.readline):
@@ -327,7 +363,7 @@ async def main():
                 if task := pending.get(message.get('request')): task.cancel()
             else: pending[message['request']] = asyncio.create_task(handle(message))
     finally:
-        tasks = list(pending.values())
+        tasks = list(pending.values()) + warming
         for task in tasks: task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await asyncio.gather(*(service.close(key) for key in list(service.live)), return_exceptions=True)

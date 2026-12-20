@@ -11,7 +11,7 @@ import {claudeTurnUsage} from '../claude-turn';
 import {documentMutations,documentToolCall} from '../documents';
 import {handover,managementText,resumable} from '../history';
 import {imageToolCall} from '../images';
-import {apiChanging,apiProviders,backend,background,bindClaude,checkpointChanging,claude,claudeAutomatic,claudeControllers,claudeExecutable,claudeFirstCheck,commandTurns,connected,coordination,data,emit,folderRecoveryRequired,gitOperation,goals,handlers,health,hermesFixed,hermesModels,hermesQueued,hermesSent,hermesSessionRows,hermesStarted,hermesTurns,hermesWaiting,holds,mcp,mcpToolRequests,memoryCache,modeChanges,namespace,native,pluginGate,pluginRuntime,pluginsChanging,preparing,quitting,requests,root,routeTurn,runAgain,runningChats,runtimeChecked,store,taskScratchHint,testHang,visionModels} from '../main';
+import {apiChanging,apiProviders,backend,background,bindClaude,checkpointChanging,claude,claudeAutomatic,claudeControllers,claudeExecutable,claudeFirstCheck,commandTurns,connected,coordination,data,emit,folderRecoveryRequired,gitOperation,goals,handlers,health,hermesFixed,hermesModels,hermesQueued,hermesSent,hermesSessionRows,hermesStarted,hermesTurns,hermesWaiting,holds,mcp,mcpRows,mcpToolRequests,memoryCache,modeChanges,namespace,native,pluginGate,pluginRuntime,pluginsChanging,preparing,quitting,requests,root,routeTurn,runAgain,runningChats,runtimeChecked,store,taskScratchHint,testHang,visionModels} from '../main';
 import {modelLabel,providerFor,wireModel} from '../models';
 import {NativePluginInstall,checkRuntimeOnChange,hermesPluginCopies,nativePluginDirectories,pluginCommand,verifyPlugins} from '../native-plugins';
 import {createParallel,parallelContext} from '../parallel';
@@ -32,6 +32,7 @@ import {availableModels,checkDispatch,inputMismatch,loadInputCapabilities,unavai
 import {classifierActive,decisionEngine,pickerSettings} from './pickers';
 import {addAppTask,createApp,linkCurrentApp,listAppTasks,projectFor,updateApp,updateAppTask,workingDirectory} from './projects';
 import {claudeScreenEnv,screenContext,screenSettings,screenStep} from './screen';
+import {mcpContext} from '../mcp-exchange';
 import {previewTool_,publish,shareWithClient} from './sharing';
 import {askApproval} from './snapshot';
 import {hermesAccepted,releaseHermesSession,resendFixed} from './turns';
@@ -238,7 +239,7 @@ export async function dispatch(chat:Chat,turn:Turn){
       const busy=hermesTurns.has(chatId)||hermesWaiting(chatId)>0,sessionRows=chat.runtimeId?hermesSessionRows.get(chat.runtimeId):undefined;
       const rows=store.where<Turn>('turn','chatId',chatId),through=busy&&sessionRows?rows.slice(0,rows.findIndex(t=>t.id===turn.id)).reverse().find(t=>sessionRows.has(t.id))?.id:undefined;
       step('Checking plugins: history');const stored=store.beginEngine(chatId,'hermes'),position=through?{...stored,sessionId:chat.storedId||chat.runtimeId,throughTurnId:through,uncertain:false}:stored;
-      const transfer=chatHandover(chatId,turn,position,chat.context,chat.contextInstructions,appChatContext(store,chat)+'\n'+rlmContext(store,chat)+screenContext());
+      const transfer=chatHandover(chatId,turn,position,chat.context,chat.contextInstructions,appChatContext(store,chat)+'\n'+rlmContext(store,chat)+screenContext()+mcpContext(mcpRows,false));
       if(!transfer.sessionId){releaseHermesSession(chat);store.update<Chat>('chat',chatId,{runtimeId:null,storedId:null});chat.runtimeId=null;chat.storedId=null;}
       preparingStep('Opening model session');const sid=await session(chat,turn.model,signal);
       if(store.get<Turn>('turn',turn.id).status==='stopping'){store.update<Turn>('turn',turn.id,{status:'stopped'});return;}
@@ -261,7 +262,7 @@ export async function dispatch(chat:Chat,turn:Turn){
       // Resumed sessions keep their cached system prompt; current task guidance
       // also travels in the new message without rewriting earlier context.
       // Fixed text (scratch hint, memory, jobs, goals, rules) goes once per session and again only when it changed (Koan, 2026-10-08).
-      const appText=appChatContext(store,chat)+'\n'+rlmContext(store,chat)+screenContext(),fixedText=taskScratchHint+'\n\n'+backend.scrubber.text(memory)+'\n\n'+background.context(chat)+native.context(chat)+parallelContext(store,turn)+goals.context(turn);
+      const appText=appChatContext(store,chat)+'\n'+rlmContext(store,chat)+screenContext()+mcpContext(mcpRows,false),fixedText=taskScratchHint+'\n\n'+backend.scrubber.text(memory)+'\n\n'+background.context(chat)+native.context(chat)+parallelContext(store,turn)+goals.context(turn);
       const resend=resendFixed(!transfer.sessionId,busy,hermesFixed.get(sid),fixedText+appText);
       const prompt=resend?fixedText+transfer.prompt:chatHandover(chatId,turn,position,chat.context,chat.contextInstructions,appText,false).prompt;
       // From here the row is Hermes's. Idle: it starts now and its events name it. Busy: Hermes has it, not started.
@@ -358,7 +359,7 @@ export async function continueNative(chat:Chat,origin:Turn,task:{id:string;model
   emit();
   const complete=(value:ClaudeResult|Error)=>{if(value instanceof Error)store.update<Turn>('turn',turn.id,{status:controller.signal.aborted?'stopped':'interrupted',error:backend.scrubber.text(value.message)});else finishNative(chat,turn,value,task.runtimeId,started);cleanupNative(chat,turn);};
   try{
-    const transfer=chatHandover(chat.id,turn,native.position(task.runtimeId),chat.context,chat.contextInstructions,appChatContext(store,chat)+'\n'+rlmContext(store,chat)+screenContext());
+    const transfer=chatHandover(chat.id,turn,native.position(task.runtimeId),chat.context,chat.contextInstructions,appChatContext(store,chat)+'\n'+rlmContext(store,chat)+screenContext()+mcpContext(mcpRows,true));
     // Worker configuration retains the parent effort. A native agent resolves
     // its own effort; its saved record stays unknown until native reports it.
     const options=await prepareClaude(chat,{...turn,effort:origin.effort},projectFor(chat),controller,transfer,projectSourceGrant);return {options,complete};
@@ -411,7 +412,7 @@ export async function prepareClaude(chat:Chat,turn:Turn,project:Project,controll
     step('Loading project memory');
     const snapshot=memoryContext(await memoryCache.get(project.profile,controller.signal));
     step('Reading attachments');
-    const base={chrome:screenSettings().screen&&screenSettings().ownChrome,env:claudeScreenEnv(),executable:claudeExecutable,prefixArgs:fixtureClaudeArgs(),python:backend.python,worker:path.join(root,'backend','claude_worker.py'),directory:workingDirectory(project),planDirectory:project.folder?path.join(await fs.realpath(workingDirectory(project)),'.trismegistus','plans',chat.id):undefined,dataRoot:data,exchangeRoot,model:turn.model.slice(12),effort:turn.effort||'high',mode:project.mode,sessionId:transfer.sessionId||undefined,prompt:backend.scrubber.text(parallelContext(store,turn)+transfer.prompt),projectMemory:managementText(appChatContext(store,chat)+'\n'+rlmContext(store,chat)+screenContext())+'\n\n'+backend.scrubber.text(snapshot)+'\n\n'+background.context(chat)+native.context(chat)+goals.context(turn),attachments:await attachmentContent(path.join(data,'attachments'),chat.parentChatId||chat.id,transfer.attachments,true),hasFolder:!!project.folder,trustedProject,projectSettingsHash,projectSourceGrant,projectAgents,scrubber:backend.scrubber,pluginDirectories} as ClaudeRun;
+    const base={chrome:screenSettings().screen&&screenSettings().ownChrome,env:claudeScreenEnv(),executable:claudeExecutable,prefixArgs:fixtureClaudeArgs(),python:backend.python,worker:path.join(root,'backend','claude_worker.py'),directory:workingDirectory(project),planDirectory:project.folder?path.join(await fs.realpath(workingDirectory(project)),'.trismegistus','plans',chat.id):undefined,dataRoot:data,exchangeRoot,model:turn.model.slice(12),effort:turn.effort||'high',mode:project.mode,sessionId:transfer.sessionId||undefined,prompt:backend.scrubber.text(parallelContext(store,turn)+transfer.prompt),projectMemory:managementText(appChatContext(store,chat)+'\n'+rlmContext(store,chat)+screenContext()+mcpContext(mcpRows,true))+'\n\n'+backend.scrubber.text(snapshot)+'\n\n'+background.context(chat)+native.context(chat)+goals.context(turn),attachments:await attachmentContent(path.join(data,'attachments'),chat.parentChatId||chat.id,transfer.attachments,true),hasFolder:!!project.folder,trustedProject,projectSettingsHash,projectSourceGrant,projectAgents,scrubber:backend.scrubber,pluginDirectories} as ClaudeRun;
     return bindClaude(chat,turn,project,controller,base);
 }
 export function request(request:any){

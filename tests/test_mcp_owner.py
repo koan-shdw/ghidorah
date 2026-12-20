@@ -109,7 +109,7 @@ def test_private_mcp_fresh_oauth_pkce_callbacks_restart_and_revoke(tmp_path):
     from urllib.parse import urlsplit, parse_qs, urlencode
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     import windows_credentials as vault
-    observed={'tokens':[],'authorized':[],'issued':{},'callback':None,'challenge':None}
+    observed={'tokens':[],'authorized':[],'issued':{},'callback':None,'challenge':None,'registered':[],'reject':False}
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def reply(self,status,value=None,headers=None):
@@ -134,7 +134,7 @@ def test_private_mcp_fresh_oauth_pkce_callbacks_restart_and_revoke(tmp_path):
         def do_POST(self):
             raw=self.rfile.read(int(self.headers.get('Content-Length',0)))
             if self.path=='/register':
-                body=json.loads(raw);self.reply(201,{'client_id':'synthetic-client','redirect_uris':body['redirect_uris'],'token_endpoint_auth_method':'none','grant_types':['authorization_code','refresh_token'],'response_types':['code']});return
+                body=json.loads(raw);observed['registered'].append(body['redirect_uris']);self.reply(201,{'client_id':'synthetic-client','redirect_uris':body['redirect_uris'],'token_endpoint_auth_method':'none','grant_types':['authorization_code','refresh_token'],'response_types':['code']});return
             if self.path=='/token':
                 body=parse_qs(raw.decode());observed['tokens'].append(body)
                 if body.get('grant_type')!=['authorization_code'] or body.get('code',[''])[0] not in observed['issued']:
@@ -142,9 +142,10 @@ def test_private_mcp_fresh_oauth_pkce_callbacks_restart_and_revoke(tmp_path):
                 issued=observed['issued'].pop(body['code'][0]);challenge=base64.urlsafe_b64encode(hashlib.sha256(body['code_verifier'][0].encode()).digest()).decode().rstrip('=')
                 if challenge!=issued['code_challenge'][0] or body['redirect_uri']!=issued['redirect_uri']:
                     self.reply(400,{'error':'invalid_grant'});return
+                observed['reject']=False
                 self.reply(200,{'access_token':'synthetic-oauth-access','refresh_token':'synthetic-oauth-refresh','expires_in':3600,'token_type':'Bearer','scope':'tools'});return
             authorization=self.headers.get('Authorization');observed['authorized'].append(authorization)
-            if authorization!='Bearer synthetic-oauth-access':
+            if authorization!='Bearer synthetic-oauth-access' or observed['reject']:
                 self.reply(401,headers={'WWW-Authenticate':'Bearer resource_metadata="'+url+'/.well-known/oauth-protected-resource/mcp"'});return
             body=json.loads(raw)
             if 'id' not in body:self.reply(202);return
@@ -171,12 +172,35 @@ def test_private_mcp_fresh_oauth_pkce_callbacks_restart_and_revoke(tmp_path):
             text=worker.call('call',id=key,name='echo',arguments={'marker':marker})['content'][0]['text'];assert marker in text and 'synthetic-oauth-access' not in text
         for file in (tmp_path/'mcp-tokens').glob('*.json'):assert 'synthetic-oauth-' not in file.read_text(encoding='utf-8')
         worker.close();worker=Worker(tmp_path,namespace)
+        # A saved grant connects when the app starts, before any chat asks for tools.
+        deadline=time.monotonic()+20
+        while worker.call('list')[0]['status']!='Connected':assert time.monotonic()<deadline;time.sleep(.2)
         # Valid saved grants must complete without waiting for a browser URL.
         started=time.monotonic();worker.call('login',id=key,redirectUri='http://127.0.0.1:12345/callback');assert time.monotonic()-started<10
         assert len(observed['tokens'])==1
+        # The server drops the grant. The unattended provider fails with a plain message, and the failure
+        # is retried by the next chat rather than cached.
+        observed['reject']=True;before=len(observed['authorized'])
+        assert 'Sign-in needed' in worker.finish(worker.start('test',id=key),error=True)
+        middle=len(observed['authorized']);assert middle>before
+        assert 'Sign-in needed' in worker.finish(worker.start('tools',id=key),error=True);assert len(observed['authorized'])>middle
+        # Sign in after that failure opens the browser flow (it used to refuse as non-interactive) and
+        # registers this sign-in's new callback address.
+        fresh='http://127.0.0.1:23456/callback/'+uuid.uuid4().hex
+        request=worker.start('login',id=key,redirectUri=fresh)
+        while True:
+            event=worker.next()
+            assert event.get('request')!=request,event
+            if event.get('event')=='authorization':break
+        assert parse_qs(urlsplit(event['url']).query)['redirect_uri']==[fresh];assert observed['registered'][-1]==[fresh]
+        callback=parse_qs(urlsplit(json.load(urllib.request.urlopen(event['url']))['callback']).query)
+        worker.call('callback',id=key,code=callback['code'][0],state=callback['state'][0],iss=url)
+        assert worker.finish(request)[0]['status']=='Connected'
+        assert 'project-c' in worker.call('call',id=key,name='echo',arguments={'marker':'project-c'})['content'][0]['text']
+        exchanged=len(observed['tokens'])
         worker.call('revoke',id=key);worker.call('on',id=key);before=len(observed['authorized'])
         assert worker.finish(worker.start('tools',id=key),error=True)
-        assert all(header is None for header in observed['authorized'][before:]);assert len(observed['tokens'])==1
+        assert all(header is None for header in observed['authorized'][before:]);assert len(observed['tokens'])==exchanged
         # A pending browser callback cannot resurrect a revoked grant.
         request=worker.start('login',id=key,redirectUri='http://127.0.0.1:12345/callback')
         while True:
@@ -186,7 +210,7 @@ def test_private_mcp_fresh_oauth_pkce_callbacks_restart_and_revoke(tmp_path):
         callback=parse_qs(urlsplit(json.load(urllib.request.urlopen(event['url']))['callback']).query)
         worker.call('revoke',id=key)
         assert 'ended' in worker.finish(worker.start('callback',id=key,code=callback['code'][0],state=callback['state'][0],iss=url),error=True)
-        assert len(observed['tokens'])==1
+        assert len(observed['tokens'])==exchanged
     finally:
         if key:
             try:worker.call('remove',id=key)
