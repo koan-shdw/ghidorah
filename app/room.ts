@@ -2,6 +2,7 @@
 // the app's one line of voices (voice-line.ts) as a call: the chat that has the floor large, the others as tiles, and a
 // Talk button that sends what is said to the chat picked. This file is what the Room is told about the chats and how
 // it sets out its tiles; no Electron and no React here.
+import {readQuestions} from './questions';
 import {chatState,chatUpdated,turnsByChat} from './sidebar';
 import type {SavedApp} from './saved-apps';
 import {activityInfo} from './tool-words';
@@ -16,8 +17,65 @@ export interface RoomModel {id:string;label:string;on:boolean;usable:boolean}
  * models: the chips of its message box. picker: who chooses the model when none of them is on. */
 // doing: what a working chat is on now, for the Room's Thinking pill. said: its newest update line, and turnId the
 // message it belongs to.
-export interface RoomChat {id:string;title:string;app:string;voice:string;state:'working'|'needs'|'quiet';models:RoomModel[];picker:string;doing?:string;said?:{text:string;turnId:string}}
+// What a card shows (Koan 2026-12-22, his pick: version 2 of the Room mockup, the wall of cards). asked: what the
+// owner last said to it, and when. since: when the reply being written began. head: how its last reply begins. face:
+// that reply's first picture. agents: its agents at work. ask: what it is stopped on until the owner answers.
+export interface RoomChat {id:string;title:string;app:string;voice:string;state:'working'|'needs'|'quiet';models:RoomModel[];picker:string;doing?:string;said?:{text:string;turnId:string};asked?:{text:string;at:number};since?:number;head?:string;face?:{turnId:string;href:string};agents?:RoomAgent[];ask?:RoomAsk}
+/** An agent of a chat at work: its name, the step it is on, since when; waiting: it is stopped on an approval. */
+export interface RoomAgent {name:string;step:string;since:number;waiting?:boolean}
+/** An answer a card offers. value: what main is told (roomAnswer): once or deny for an approval, the choice itself for
+ * a question. An answer is always a click: no key allows a command. */
+export interface RoomOption {label:string;value:string}
+/** What a chat is stopped on until the owner answers: a question, a command to allow, a plan to approve. id: its
+ * approval. text: what it asks, in a sentence. command, directory: the command and where it would run. plan: the plan
+ * as written. options: the answers a card offers; none when it must be answered in the chat (several questions, or
+ * one to be written). since: when its message last moved, which is about when it began to wait. */
+export interface RoomAsk {id:string;kind:'question'|'command'|'plan'|'trust'|'screen';text:string;command?:string;directory?:string;plan?:string;options:RoomOption[];since?:number}
 const LIVE=['dispatching','running','waiting','stopping'];
+const short=(text:unknown,most:number)=>{const flat=String(text||'').replace(/\s+/g,' ').trim();return flat.length>most?flat.slice(0,most-1).replace(/\s+\S*$/,'')+'…':flat;};
+/** A waiting approval or question as a card asks it, with the same answers its chat offers (ui.tsx, question.tsx).
+ * A question gets buttons when it is one question with choices, one to pick; Always (screen control) stays in the
+ * chat. */
+export function roomAsk(approval:Pick<Approval,'id'|'method'|'params'>):RoomAsk{
+ const {id,method}=approval,params=approval.params||{};
+ if(method.startsWith('clarify')){
+  const questions=readQuestions(params),first=questions[0],pick=questions.length===1&&!first.multi&&first.choices.length>0&&first.choices.length<=4;
+  return {id,kind:'question',text:short(first?.question,400)||'It has a question for you.',options:pick?first.choices.map((choice:string)=>({label:short(choice.replace(/\s*\(Recommended\)\s*$/i,''),60),value:choice})):[]};
+ }
+ // The words that describe it; a description that is only the command itself is shown as the command.
+ const raw=typeof params.command==='string'?params.command.trim():'',told=String(params.description||'').trim(),described=told&&told!==raw?short(told,400):'';
+ const command=(raw||(!described&&told?told:'')).slice(0,600)||undefined,directory=typeof params.directory==='string'&&params.directory?params.directory.slice(0,300):undefined;
+ if(method==='project-trust')return {id,kind:'trust',text:described||ASKS.trust,directory,options:[{label:'Trust and continue',value:'once'},{label:params.sourceDiscovery?'Skip this operation':'Continue without project settings',value:'deny'}]};
+ if(typeof params.plan==='string'&&params.plan.trim())return {id,kind:'plan',text:ASKS.plan,plan:params.plan.slice(0,20000),directory,options:[{label:'Approve plan',value:'once'},{label:'Keep planning',value:'deny'}]};
+ if(params.screenApp)return {id,kind:'screen',text:described||ASKS.screen,options:[{label:'Allow for this chat',value:'once'},{label:'No',value:'deny'}]};
+ return {id,kind:'command',text:described||ASKS.command,command,directory,options:[{label:'Allow once',value:'once'},{label:'Deny',value:'deny'}]};
+}
+// What a card says when the approval comes without words of its own.
+const ASKS={trust:'This project has settings to review.',plan:'The plan is ready. Approve it, or keep planning?',screen:'It asks to use an app on this PC.',command:'It asks to run a command.'};
+/** What the voice says for a chat that is stopped on the owner: the question itself, or what it needs allowed. */
+export function askWords(ask:RoomAsk){
+ if(ask.kind==='question')return ask.text;
+ if(ask.kind==='plan')return 'My plan is ready for you to review.';
+ if(ask.kind==='trust')return 'This project has settings for you to review.';
+ return 'I need your approval. '+(ask.text===ASKS.command?'I want to run a command.':ask.text===ASKS.screen?'I want to use an app on this PC.':ask.text);
+}
+/** A chat's last reply (the newest message that answered with words; a parallel group's answers together) among its
+ * own messages; turnId '' when there is none. spoken: whether a text has anything a voice would read. */
+export function roomLast(turns:Turn[],spoken:(text:string)=>boolean){
+ const said=(turn:Turn)=>turn.status==='completed'||turn.status==='partial';
+ for(const turn of turns.filter(turn=>!turn.parentTurnId&&!turn.automatic&&!turn.contextSnapshot).sort((a,b)=>b.created-a.created)){
+  const text=turn.jobs?.length?turn.jobs.map(id=>turns.find(row=>row.id===id)).filter((job):job is Turn=>!!job&&said(job)&&!!job.text.trim()).map(job=>job.text).join('\n\n'):said(turn)?turn.text:'';
+  if(spoken(text))return {turnId:turn.id,text};
+ }
+ return {turnId:'',text:''};
+}
+/** What the owner last said to a chat, and when; undefined when nothing yet. */
+export function roomAsked(turns:Turn[]){
+ const turn=turns.filter(row=>!row.parentTurnId&&!row.automatic&&!row.contextSnapshot&&row.prompt?.trim()).sort((a,b)=>b.created-a.created)[0];
+ return turn?{text:short(turn.prompt,200),at:turn.created}:undefined;
+}
+/** When the reply a chat is writing began (0 when it writes none). */
+export function roomSince(turns:Turn[]){return turns.filter(row=>!row.parentTurnId&&LIVE.includes(row.status)).sort((a,b)=>b.created-a.created)[0]?.created||0;}
 /** A working chat's newest update line (Koan 2026-12-20: the lines written while it works, "Adding the themes now",
  * shown and said in the Room): the last paragraph written so far of the reply being written, as the voice would say
  * it. Undefined when nothing of it is being written or it has written nothing yet. speak: a reply's words as spoken
@@ -68,9 +126,9 @@ export function roomPlaces(value:any):RoomPlaces{
  * Room is kept above the other windows. spare: recent chats not in the Room, for Swap for; removed: those taken out;
  * voices: the saved voices, for a chat's Voice menu. updates: a working chat's update lines are read aloud. */
 export interface RoomView {chats:RoomChat[];engine:string;listening:boolean;onTop:boolean;updates?:boolean;places:RoomPlaces;spare:RoomChat[];removed:RoomChat[];voices:{id:string;name:string}[]}
-export const ROOM_TILES=6;
+export const ROOM_TILES=8;
 
-/** The chats the Room is offered: those kept and brought in first, then the most recently used, six of them. Side
+/** The chats the Room is offered: those kept and brought in first, then the most recently used, eight of them. Side
  * chats, archived chats and those removed are left out. voiceOf: the name of the voice a chat is read in. modelsOf:
  * its models and who picks among them. */
 export function roomChats(chats:Chat[],turns:Turn[],apps:Pick<SavedApp,'name'|'chatIds'>[],voiceOf:(chat:Chat)=>string,limit=ROOM_TILES,modelsOf:(chat:Chat)=>Pick<RoomChat,'models'|'picker'>=()=>({models:[],picker:''}),places:RoomPlaces=NO_PLACES):RoomChat[]{
@@ -84,8 +142,9 @@ export function roomChats(chats:Chat[],turns:Turn[],apps:Pick<SavedApp,'name'|'c
 
 /** A tile: a chat, and where it stands in the line of voices. aside: its reply was left half heard and waits for the
  * chat to be pressed. order: its place among those waiting (1 is next). entry: the reply a press reads on (waiting or
- * aside). again: the reply Play again reads from its start (the one speaking, half heard or heard). */
-export interface RoomTile extends RoomChat {stand:'speaking'|'waiting'|'aside'|'heard'|'working'|'needs'|'quiet';order:number;entry:string;again:string}
+ * aside). again: the reply Play again reads from its start (the one speaking, half heard or heard). at: when the
+ * reply that waits joined the line (0 when none waits, or it is not known). */
+export interface RoomTile extends RoomChat {stand:'speaking'|'waiting'|'aside'|'heard'|'working'|'needs'|'quiet';order:number;entry:string;again:string;at:number}
 /** The Room's tiles. A tile keeps its place while the window is open (held: the places so far), so the keys 1 to 6
  * keep meaning the same chats: a chat that joins the line or becomes recent takes the place of the stalest quiet one. */
 export function roomTiles(room:RoomView,line:LineView,held:string[],limit=ROOM_TILES):RoomTile[]{
@@ -95,11 +154,11 @@ export function roomTiles(room:RoomView,line:LineView,held:string[],limit=ROOM_T
  for(const row of [...inLine,...line.heard])if(row.chatId&&!known.has(row.chatId))known.set(row.chatId,{id:row.chatId,title:row.title,app:row.app,voice:'',state:'quiet',models:[],picker:''});
  const tile=(chat:RoomChat):RoomTile=>{
   const waiting=line.waiting.findIndex(row=>row.chatId===chat.id),aside=line.aside.find(row=>row.chatId===chat.id),heard=line.heard.find(row=>row.chatId===chat.id),again=aside?.id||heard?.id||'';
-  if(line.speaking?.chatId===chat.id)return {...chat,stand:'speaking',order:0,entry:'',again:line.speaking.id};
-  if(waiting>=0)return {...chat,stand:'waiting',order:waiting+1,entry:line.waiting[waiting].id,again};
-  if(aside)return {...chat,stand:'aside',order:0,entry:aside.id,again};
-  if(chat.state!=='quiet')return {...chat,stand:chat.state,order:0,entry:'',again};
-  return {...chat,stand:heard?'heard':'quiet',order:0,entry:'',again};
+  if(line.speaking?.chatId===chat.id)return {...chat,stand:'speaking',order:0,entry:'',again:line.speaking.id,at:0};
+  if(waiting>=0)return {...chat,stand:'waiting',order:waiting+1,entry:line.waiting[waiting].id,again,at:line.waiting[waiting].at||0};
+  if(aside)return {...chat,stand:'aside',order:0,entry:aside.id,again,at:aside.at||0};
+  if(chat.state!=='quiet')return {...chat,stand:chat.state,order:0,entry:'',again,at:0};
+  return {...chat,stand:heard?'heard':'quiet',order:0,entry:'',again,at:0};
  };
  // Who must be shown: the line first, then the recent chats; then they are seated where they sat before.
  const wanted=[...new Set([...inLine.map(row=>row.chatId).filter(id=>known.has(id)),...room.chats.map(chat=>chat.id)])].slice(0,Math.max(limit,inLine.length));

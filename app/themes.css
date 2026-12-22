@@ -31,11 +31,12 @@ html[data-theme=outrun]{--edge-a:#ff3ea5;--edge-b:#3dd8ff;--wash-a:#ff3ea5;--was
 html[data-theme=tannhauser]{--edge-b:#2f8f9d;--wash-b:#1f6f7a}
 html[data-theme=vampire]{--edge-b:#bd93f9;--wash-b:#bd93f9}
 /* Outlines: the panels you work in (the message box, menus, the Room's stage and tiles) draw their edge as a gradient:
-   their own fill inside, the gradient only in the border. A state's own colour (speaking, talking) still wins. */
-html[data-edges] :is(.composer-box,.sidebar-menu,.room-card:not(.is-speaking):not(.is-talk),.room-stage:not(.is-speaking):not(.is-talk):not(.is-paused)){border-color:transparent;background:linear-gradient(var(--fill,var(--surface)),var(--fill,var(--surface))) padding-box,linear-gradient(135deg,var(--edge-a),var(--edge-b)) border-box}
-html[data-edges] .room-stage:not(.is-speaking):not(.is-talk):not(.is-paused){border:1.5px solid transparent;box-shadow:none}
+   their own fill inside, the gradient only in the border. A state's own colour (speaking, talking, a hand up, stopped
+   on the owner) still wins. */
+html[data-edges] :is(.composer-box,.sidebar-menu,.room-card:not(.is-speaking):not(.is-talk):not(.is-ask):not(.is-hand),.room-stage:not(.is-speaking):not(.is-talk):not(.is-paused):not(.is-ask):not(.is-hand)){border-color:transparent;background:linear-gradient(var(--fill,var(--surface)),var(--fill,var(--surface))) padding-box,linear-gradient(135deg,var(--edge-a),var(--edge-b)) border-box}
+html[data-edges] .room-stage:not(.is-speaking):not(.is-talk):not(.is-paused):not(.is-ask):not(.is-hand){border:1.5px solid transparent;box-shadow:none}
 html[data-edges] .room-card:hover{--fill:var(--raised)}
-html[data-edges] .room-card.is-picked{--fill:var(--current)}
+html[data-edges] :is(.room-card.is-picked,.room-card.is-open){--fill:var(--current)}
 /* Background: a soft glow in two corners over the whole window, light enough that text reads as before. */
 html[data-wash] body::after{content:"";position:fixed;inset:0;z-index:var(--z-wash,2147483000);pointer-events:none;mix-blend-mode:screen;background:radial-gradient(70vw 60vh at 0% 0%,color-mix(in srgb,var(--wash-a) 14%,transparent),transparent 70%),radial-gradient(60vw 55vh at 100% 100%,color-mix(in srgb,var(--wash-b) 12%,transparent),transparent 70%)}
 html[data-wash][data-theme=light] body::after,html[data-wash][data-theme=paper] body::after{mix-blend-mode:multiply}

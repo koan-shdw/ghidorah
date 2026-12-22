@@ -4,10 +4,11 @@ import {modelLabel} from '../models';
 import type {NativePluginInstall} from '../native-plugins';
 import {picker} from '../pickers';
 import {readReplyEngine} from '../reply-engines';
-import {NO_PLACES,ROOM_TILES,roomChats,roomDoing,roomModels,roomPlaces,roomSaid,type RoomView} from '../room';
-import {spokenText} from '../spoken-text';
+import {activeAgents} from '../activity';
+import {NO_PLACES,ROOM_TILES,roomAsk,roomAsked,roomChats,roomDoing,roomLast,roomModels,roomPlaces,roomSaid,roomSince,type RoomView} from '../room';
+import {spokenPictures,spokenPieces,spokenText} from '../spoken-text';
 import type {SavedApp} from '../saved-apps';
-import type {Approval,Chat,ToolCall,Turn} from '../types';
+import type {Approval,Chat,Snapshot,ToolCall,Turn} from '../types';
 import {chatVoices,readVoices,voiceForChat,type VoicesRow,type VoicesView} from '../voices';
 import {ZYPHRA_URL} from '../zonos-speaker';
 import {availableModels} from './models';
@@ -38,7 +39,20 @@ export function voicesView():VoicesView{
 }
 /** What the Room is told about the chats (room.ts): the most recently used, each with its state, its voice, and its
  * models with who picks among them (a model put on select duty, else the decision engine). */
-export function roomView(state:{chats:Chat[];turns:Turn[]}):RoomView{
+// How a chat's last reply begins and its first picture, kept by the reply: a reply is cut into pieces once.
+const roomHeads=new Map<string,{key:string;head:string;face?:{turnId:string;href:string}}>();
+function roomHead(chatId:string,turns:Turn[]){
+ // The newest reply with any text names the entry; only a new one is cut into pieces (and passed over when it has
+ // nothing a voice would read).
+ const newest=roomLast(turns,text=>!!text.trim()),key=newest.turnId+' '+newest.text.length,held=roomHeads.get(chatId);
+ if(held?.key===key)return held;
+ const last=roomLast(turns,text=>spokenPieces(text).length>0);
+ // (The first piece alone is often one short sentence, "Done.", so the head runs on over the pieces after it.)
+ const picture=last.turnId?spokenPictures(last.text)[0]:undefined,head=last.turnId?spokenPieces(last.text).slice(0,6).join(' ').replace(/\s+/g,' ').trim():'';
+ const next={key,head:head.length>280?head.slice(0,279).replace(/\s+\S*$/,'')+'…':head,...(picture?{face:{turnId:last.turnId,href:picture.href}}:{})};
+ if(roomHeads.size>200)roomHeads.clear();roomHeads.set(chatId,next);return next;
+}
+export function roomView(state:Pick<Snapshot,'chats'|'turns'|'jobChats'|'approvals'|'background'>):RoomView{
  const voices=voicesView(),usable=new Set(availableModels()),label=(model:string)=>modelLabel(model,claude.models),engine=picker(decisionEngine())?.short||'Jev';
  const modelsOf=(chat:Chat)=>{const selector=chatSelector(chat);return {models:roomModels(chat,label,model=>usable.has(model)),picker:selector?label(selector):engine};};
  const places=roomSettings(),apps=store.all<SavedApp>('saved-app'),voiceOf=(chat:Chat)=>voiceForChat(voices,chat).name;
@@ -49,7 +63,22 @@ export function roomView(state:{chats:Chat[];turns:Turn[]}):RoomView{
  // A working chat says the step it is on (the Thinking pill).
  const approvals=store.all<Approval>('approval'),stepsOf=(turnId:string)=>store.where<ToolCall>('tool','turnId',turnId);
  // ...and its newest update line, shown on the stage and said when nothing else is (Koan 2026-12-20).
- for(const chat of chats)if(chat.state==='working'){const turns=state.turns.filter(turn=>turn.chatId===chat.id);chat.doing=roomDoing(turns,stepsOf,approvals);chat.said=roomSaid(turns,spokenText);}
+ // What each card shows (Koan 2026-12-22, the wall of cards): what he last asked it, how its last reply begins with
+ // its first picture, since when it works, its agents, and what it is stopped on until he answers. A chat's waiting
+ // approval is its own or one of its agents'.
+ const byChat=new Map<string,Turn[]>(chats.map(chat=>[chat.id,[]]));
+ for(const turn of state.turns)byChat.get(turn.chatId)?.push(turn);
+ for(const chat of chats){
+  const turns=byChat.get(chat.id)!,last=roomHead(chat.id,turns),asked=roomAsked(turns);
+  if(asked)chat.asked=asked;if(last.head)chat.head=last.head;if(last.face)chat.face=last.face;
+  if(chat.state==='quiet')continue;
+  const since=roomSince(turns);if(since)chat.since=since;
+  if(chat.state==='working'){chat.doing=roomDoing(turns,stepsOf,approvals);chat.said=roomSaid(turns,spokenText);}
+  const agents=activeAgents({...state,approvals},chat.id);
+  if(agents.length)chat.agents=agents.slice(0,8).map(agent=>({name:agent.name.replace(/\s+/g,' ').trim().slice(0,80),step:(agent.step||(agent.status==='waiting'?'Waiting for you':'Working')).slice(0,120),since:agent.since,...(agent.status==='waiting'?{waiting:true}:{})}));
+  const own=new Set(turns.map(turn=>turn.id)),waiting=approvals.find(row=>row.status==='pending'&&own.has(row.turnId))||approvals.find(row=>row.status==='pending'&&agents.some(agent=>agent.approvalId===row.id));
+  if(waiting){const turn=state.turns.find(row=>row.id===waiting.turnId),at=turn?.stageSince||turn?.created;chat.ask={...roomAsk(waiting),...(at?{since:at}:{})};}
+ }
  return {chats,engine:voices.engine,listening:!!listeningView().engine,onTop:(voicesRow() as {roomOnTop?:unknown}).roomOnTop===true,updates:roomUpdates(),places,spare,removed,voices:voices.list.map(({id,name})=>({id,name}))};
 }
 /** How the Room is set out (room.ts RoomPlaces), kept with the voices. */

@@ -558,7 +558,10 @@ export const line:VoiceLine=new VoiceLine({
   yield:(owner,id)=>toWindow(owner,'speech',{id,type:'yield'}),
   drop:(owner,id)=>toWindow(owner,'speech',{id,type:'drop'}),
   changed:()=>{const view=line.view();for(const id of lineWatchers)toWindow(id,'voice-line',view);},
-},owner=>{const target=webContents.fromId(owner);return !!target&&!target.isDestroyed();});
+},owner=>{const target=webContents.fromId(owner);return !!target&&!target.isDestroyed();},
+// A short pause between one reply read to its end and the next (Koan 2026-12-22), so what he says next goes to the
+// chat he means.
+then=>{setTimeout(then,1200);});
 export function watchLine(owner:number){
   if(!lineWatchers.has(owner)){lineWatchers.add(owner);webContents.fromId(owner)?.once('destroyed',()=>lineWatchers.delete(owner));}
   return line.view();
@@ -570,15 +573,17 @@ export const voicesMethods=new Set(['voicesState','voicesSave','voicesRemove','v
 // (names, icons, chats) it was last sent.
 export let roomWindow:BrowserWindow|null=null;
 let roomSent='',roomAppsSent='';
-export const roomMethods=new Set(['roomState','roomSend','roomOpenChat','roomPicture','roomReply','roomModel','roomPlay','roomArrange','roomVoice','roomBrowse','roomOpenPreview','roomSay','roomReadUpdates','lineState','lineJoin','lineEnded','lineAt','linePiece','lineRemove','lineHold','lineSkip','linePlay','lineAway','lineDone','lineTurns','lineRate','roomPin','speakStart','speakStop','dictationStart','dictationAudio','dictationFinish','dictationCancel','dictationWarm','window']);
+export const roomMethods=new Set(['roomState','roomSend','roomOpenChat','roomPicture','roomReply','roomModel','roomPlay','roomArrange','roomVoice','roomBrowse','roomOpenPreview','roomSay','roomReadUpdates','roomAskSay','roomAskOver','roomAnswer','lineState','lineJoin','lineEnded','lineAt','linePiece','lineRemove','lineHold','lineSkip','linePlay','lineAway','lineOnly','lineDone','lineTurns','lineRate','roomPin','speakStart','speakStop','dictationStart','dictationAudio','dictationFinish','dictationCancel','dictationWarm','window']);
 export function openRoom(parent:BrowserWindow=win){
   if(roomWindow&&!roomWindow.isDestroyed()){if(roomWindow.isMinimized())roomWindow.restore();roomWindow.show();roomWindow.focus();return;}
   const owner=parent.isDestroyed()?win:parent,bounds=owner.getBounds(),area=screen.getDisplayMatching(bounds).workArea;
   roomSent=roomAppsSent='';
-  const view=roomWindow=new BrowserWindow({...visibleWindowBounds({x:bounds.x+Math.round((bounds.width-960)/2),y:bounds.y+90,width:960,height:600},area),minWidth:760,minHeight:520,show:false,frame:false,title:'Room',icon:nativeImage.createFromPath(path.join(app.getAppPath(),'assets/icon.png')),backgroundColor:'#141413',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
+  // Wide enough for the wall of cards, four across and two down (Koan 2026-12-22).
+  const view=roomWindow=new BrowserWindow({...visibleWindowBounds({x:bounds.x+Math.round((bounds.width-1280)/2),y:bounds.y+60,width:1280,height:800},area),minWidth:760,minHeight:520,show:false,frame:false,title:'Room',icon:nativeImage.createFromPath(path.join(app.getAppPath(),'assets/icon.png')),backgroundColor:'#141413',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
   view.webContents.setWindowOpenHandler(()=>({action:'deny'}));view.webContents.on('will-navigate',event=>event.preventDefault());
   if((voicesRow() as {roomOnTop?:unknown}).roomOnTop===true)view.setAlwaysOnTop(true);
-  view.on('closed',()=>{if(roomWindow===view)roomWindow=null;});view.once('ready-to-show',()=>view.show());void view.loadFile(path.join(__dirname,'index.html'),{hash:'room'});
+  // A chat left open in the Room no longer holds the others back once the Room has gone.
+  view.on('closed',()=>{if(roomWindow===view){roomWindow=null;line.only('');}});view.once('ready-to-show',()=>view.show());void view.loadFile(path.join(__dirname,'index.html'),{hash:'room'});
 }
 // The Voices window (his pick: version 2 of the voice menu): one at a time, beside the window it was opened from.
 export function openVoices(parent:BrowserWindow=win){

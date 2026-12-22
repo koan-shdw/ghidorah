@@ -169,6 +169,65 @@ test('a muted chat waits in the line until it is pressed; the others go on past 
  line.ended('a',1);line.join(entry('c',1));line.mute(['chat-a','chat-c']);take();line.mute([]);assert.deepEqual(take(),[],'c was already speaking before it was muted');
 });
 
+// Koan 2026-12-22, his pick: version 2 of the Room mockup. Chats put their hand up and speak by themselves in turn:
+// those stopped on him first, then those with news.
+test('a chat stopped on the owner speaks before those that only have news',()=>{
+ const {line,entry,take,names}=setup();
+ line.join({...entry('a',1),at:100});line.join(entry('b',2));line.join(entry('c',3));take();
+ line.join({...entry('ask',4),urgent:true,at:200});assert.deepEqual(names().waiting,['ask','b','c'],'before the news, not before the one speaking');
+ line.join({...entry('ask2',5),urgent:true});assert.deepEqual(names().waiting,['ask','ask2','b','c'],'behind an urgent one that waited longer');
+ const view=line.view();
+ assert.deepEqual([view.speaking!.at,view.waiting[0].urgent,view.waiting[0].at,view.waiting[2].urgent,view.waiting[2].at],[100,true,200,undefined,undefined],'windows are told which are urgent and since when each waits');
+ // A reply the owner broke into keeps the front: he was in the middle of it.
+ line.hush(true);take();assert.deepEqual(names().waiting,['a','ask','ask2','b','c']);
+ line.join({...entry('ask3',6),urgent:true});assert.deepEqual(names().waiting,['a','ask','ask2','ask3','b','c']);
+ line.hush(false);assert.deepEqual(take(),['play a in 1 from 0']);
+ line.ended('a',1);assert.deepEqual(take(),['play ask in 4 from 0']);
+});
+
+test('the line rests a moment between two speakers, when it is given a way to wait',()=>{
+ const log:string[]=[],rests:(()=>void)[]=[];let changes=0;
+ const line=new VoiceLine({play:(owner,entry)=>log.push('play '+entry.id),yield:(owner,id)=>log.push('yield '+id),drop:(owner,id)=>log.push('drop '+id),changed:()=>changes++},()=>true,then=>rests.push(then));
+ const entry=(id:string,now=false):Omit<LineEntry,'from'|'piece'|'stopped'>=>({id,chatId:'chat-'+id,turnId:'',key:'',owner:1,pieces:['One.'],pictures:[],voice:{},now,title:'',app:''});
+ const take=()=>log.splice(0);
+ line.join(entry('a'));line.join(entry('b'));line.join(entry('c'));assert.deepEqual(take(),['play a'],'the first one starts at once');
+ line.ended('a',1);assert.deepEqual(take(),[],'the next one waits for the rest');assert.equal(line.view().speaking,null);assert.equal(rests.length,1);
+ const before=changes;rests.shift()!();assert.deepEqual(take(),['play b']);assert.ok(changes>before,'windows are told when the rest is over');
+ // Hearing one by hand ends the rest; the old rest, when it comes, starts nobody else and does not cut the next rest short.
+ line.ended('b',1);line.join(entry('say',true));assert.deepEqual(take(),['play say']);
+ line.ended('say',1);assert.equal(rests.length,2);rests.shift()!();assert.deepEqual(take(),[],'the rest after the one heard by hand still runs');
+ rests.shift()!();assert.deepEqual(take(),['play c']);
+ // Skip and Hold the line do not rest: he asked for the next thing himself.
+ line.join(entry('d'));line.skip();assert.deepEqual(take(),['yield c','drop c','play d']);
+ // With nobody waiting there is nothing to rest before: the next reply to come starts at once.
+ line.ended('d',1);assert.equal(rests.length,0);line.join(entry('e'));assert.deepEqual(take(),['play e']);
+});
+
+test('with a chat open in the Room only that chat speaks by itself; the others wait until it is closed',()=>{
+ const {line,entry,take,names}=setup();
+ line.only('chat-b');line.join(entry('a',1));line.join(entry('b',2));line.join(entry('c',3));
+ assert.deepEqual(take(),['play b in 2 from 0']);assert.deepEqual(names().waiting,['a','c']);
+ line.ended('b',2);assert.deepEqual(take(),[],'the others keep waiting');
+ assert.equal(line.play('c',9),true);assert.deepEqual(take(),['play c in 3 from 0'],'a press still plays any of them');line.ended('c',3);
+ line.only('chat-b');assert.deepEqual(take(),[],'the same chat again changes nothing');
+ line.only('');assert.deepEqual(take(),['play a in 1 from 0'],'closed, the line goes on');
+});
+
+test('turning to a quiet chat holds the line; a reply that was answered leaves it unread',()=>{
+ const {line,entry,take,names,aside}=setup();
+ line.join(entry('a',1));line.join(entry('b',2));line.join(entry('c',3));line.progress('a',1,1);take();
+ line.away(true);assert.deepEqual(take(),['yield a in 1'],'nobody starts in its place');assert.equal(line.view().held,true);assert.deepEqual(aside(),['a']);assert.deepEqual(names().waiting,['b','c']);
+ line.away(true);assert.deepEqual(take(),[],'held already, with nobody speaking');
+ // Answered: it leaves wherever it is, and is not kept as heard.
+ assert.equal(line.gone('b'),true);assert.deepEqual(take(),['drop b in 2']);assert.equal(line.gone('a'),true);assert.deepEqual(take(),['drop a in 1']);assert.deepEqual(aside(),[]);
+ assert.equal(line.gone('nobody'),false);
+ line.hold(false);assert.deepEqual(take(),['play c in 3 from 0']);
+ line.join(entry('d',1));assert.equal(line.gone('c'),true);assert.deepEqual(take(),['yield c in 3','drop c in 3','play d in 1 from 0'],'the one speaking stops and the next one starts');
+ assert.deepEqual(names().heard,[]);
+ // With nothing speaking and the line free, turning away holds it too, so a waiting chat does not start over him.
+ line.ended('d',1);line.inTurn(false);line.join(entry('e',1));line.away(true);assert.equal(line.view().held,true);
+});
+
 test('a chat\'s reply is found wherever it is in the line, so Play reads the one on the stage (Koan 2026-12-19)',()=>{
  const {line,entry}=setup();
  line.join(entry('a',1));line.join(entry('b',1,false,'chat-a'));

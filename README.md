@@ -62,18 +62,23 @@ models. Chats, keys and settings stay where they are across updates.
   window shares one line of voices, so replies are read one at a time and none is dropped; the voice gives way while
   you dictate and carries on after. Kokoro says Japanese lines in Japanese, in the voice you picked. A mark in each chat's title bar shows who is speaking and how many are waiting.
 - **The Room.** One window for every chat's voice, opened from that mark or from its button under Chats on the left
-  rail, and kept above your other windows if you pin it. The chat that has the floor is large, with its reply drawn as
-  its chat draws it (points, headings, code) and lit as it is read; its pictures and pages sit under the words and
-  grow under the pointer, a page opens large and live with Open in browser, and a link opens with Preview in browser. A long reply scrolls and follows the part being read. A
-  chat's last reply stays there, greyed, when nothing is being read, and while a chat works a Thinking pill names the
-  step it is on and its newest update line shows under its name, said aloud when nothing else is being read (Read
-  updates, beside Read in turn, turns that off). The others are tiles in the order they will be read, each with its app and its chat's title.
-  Pressing another chat stops whoever is speaking; a reply left half heard picks up where you left it when you press
-  its chat again. One button beside Hold the line skips the reply being read, and plays the chat's last reply when
-  none is; talking to a chat skips its reply too. Right-click a chat to keep it in its seat, mute it, move it to
-  another seat, swap it for another chat or remove it from the Room. A box under the chat's name shows the model it
-  answers with and lets you pick another. Hold the line, Read in turn, a speed button for Kokoro, and hold Talk (or
-  Space) to say something to any chat without opening it.
+  rail. Every chat is a card on one wall, eight at a time, with its app and its chat's title top left and one sentence
+  of what it last said, set large in the middle when it is short. A chat with something to say puts its hand up: blue
+  for news, amber when it is stopped until you answer, and then its card holds the answers (Allow once or Deny,
+  Approve plan or Keep planning, a question's choices). Hands speak by themselves in turn, those stopped on you
+  first, with a short pause between speakers. A working card shows its newest update line, its agents and what you
+  asked it. Click a card to turn to it: it reads what it has, or the line is held so you can talk to it. Double-click
+  to open the chat beside the wall, with its reply drawn as its chat draws it (points, headings, code) and lit as it
+  is read; its pictures and pages sit under the words and grow under the pointer, a page opens large and live with
+  Open in browser, and a link opens with Preview in browser. A long reply scrolls and follows the part being read,
+  and a box under the chat's name shows the model it answers with and lets you pick another. Table or Esc goes back
+  to the wall. Pressing another chat stops whoever is speaking; a reply left half heard picks up where you left it.
+  The Talk bar names the chat that hears you, works by holding it or Space, or by one tap (Hold | Tap), and reads
+  your words back for a moment before they go. Drag a card between two others to move its seat, or onto another card
+  so that chat reads the dragged one with what you say next. Right-click a card to keep it in its seat, mute it, move
+  it, swap it for another chat or remove it from the Room. Hold the line and one Skip or Play button sit at the
+  foot, with a speed button for Kokoro; Hands speak by themselves, Working chats say their updates and Keep on top
+  are in the menu at the top right.
 - **From your phone.** Over Telegram every chat has its own thread with a short name. A text typed there goes to that
   chat, the reply shows while it is written with Stop, and approvals are answered there with a code. A thread's icon
   shows its chat working, needing you or held by the limit, and a pinned Home message lists them all. Voice notes,

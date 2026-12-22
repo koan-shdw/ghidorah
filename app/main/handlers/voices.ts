@@ -4,7 +4,8 @@ import {autoSpoken,backend,browserPreviews,emit,handlers,holdZyphraKey,inlinePre
 import {isReplyEngine,isZonosVoice} from '../../reply-engines';
 import type {SavedApp} from '../../saved-apps';
 import {spokenPictures,spokenPieces,spokenText} from '../../spoken-text';
-import type {Chat,Turn} from '../../types';
+import {readQuestions} from '../../questions';
+import type {Approval,Chat,Turn} from '../../types';
 import {RATES} from '../../voice-line';
 import {checkVoice,readVoices,speakRequest,voiceForChat} from '../../voices';
 import {checkZyphraKey} from '../../zonos-speaker';
@@ -12,20 +13,44 @@ import {submitTurn} from '../context';
 import {projectFor,workingDirectory} from '../projects';
 import {snapshot} from '../snapshot';
 import {replyEngine,roomApps,roomQuiet,roomSettings,roomUpdates,roomView,voiceKey,voicesInstalled,voicesRow,voicesView,zyphraEndpoint} from '../voices';
-import {roomSaid} from '../../room';
+import {askWords,roomLast,roomSaid} from '../../room';
 
 // A chat's last reply as the Room shows it: the newest message that answered with words (a parallel group's answers
 // together). turnId is '' when there is none.
 function lastReply(chatId:unknown){
   const chat=typeof chatId==='string'?store.all<Chat>('chat').find(row=>row.id===chatId):undefined;
   if(!chat||chat.archived)throw Error('Choose an available chat.');
-  const turns=store.where<Turn>('turn','chatId',chat.id),said=(turn:Turn)=>turn.status==='completed'||turn.status==='partial';
-  for(const turn of turns.filter(turn=>!turn.parentTurnId&&!turn.automatic&&!turn.contextSnapshot).sort((a,b)=>b.created-a.created)){
-    const text=turn.jobs?.length?turn.jobs.map(id=>turns.find(row=>row.id===id)).filter((job):job is Turn=>!!job&&said(job)&&!!job.text.trim()).map(job=>job.text).join('\n\n'):said(turn)?turn.text:'';
-    if(spokenPieces(text).length)return {chat,turnId:turn.id,text};
-  }
-  return {chat,turnId:'',text:''};
+  return {chat,...roomLast(store.where<Turn>('turn','chatId',chat.id),text=>spokenPieces(text).length>0)};
 }
+// A chat seated in the Room, by its id: not archived, not a side chat.
+function roomChat(chatId:unknown){
+  const chat=typeof chatId==='string'?store.all<Chat>('chat').find(row=>row.id===chatId&&!row.archived&&!row.parentChatId):undefined;
+  if(!chat)throw Error('Choose a chat in the Room.');return chat;
+}
+// What a chat is stopped on until the owner answers, as the Room was told it (roomView): its own waiting approval or
+// one of its agents'.
+function waitingAsk(chatId:string,id:unknown){
+  const ask=roomView(snapshot({tools:false})).chats.find(row=>row.id===chatId)?.ask;
+  if(!ask||ask.id!==id)throw Error('That is no longer waiting for an answer.');return ask;
+}
+
+// A reply joins the app's one voice line (lineJoin, and the Room's own readings). urgent: its chat is stopped until the
+// owner answers, so it speaks before those that only have news; only main says so, never a window.
+function joinLine({id,key,pieces,voice,chatId,turnId,pictures,label,now,owner}:any,urgent=false){
+    if(!replyEngine().engine)throw Error('Install the voice in Voices first.');
+    if(typeof id!=='string'||!/^[A-Za-z0-9-]{1,80}$/.test(id)||typeof key!=='string'||!key||key.length>120||!Number.isInteger(owner))throw Error('Invalid speech.');
+    const checked=checkVoice(voice),request=speakRequest(pieces,checked);
+    // The reply's pictures, each with the piece it comes after; the Room asks for them by the message they belong to.
+    const shown=(Array.isArray(pictures)?pictures:[]).slice(0,24).filter(row=>typeof row?.href==='string'&&row.href.length<=600&&Number.isInteger(row.piece)&&row.piece>=0&&row.piece<request.pieces.length).map(row=>({href:row.href as string,piece:row.piece as number}));
+    if(now!==true){if(autoSpoken.has(id))return {joined:false};autoSpoken.add(id);}
+    // What the line calls it: its chat and that chat's app, or the label of a voice sample.
+    const chat=typeof chatId==='string'&&chatId?store.all<Chat>('chat').find(row=>row.id===chatId):undefined,root=chat?.parentChatId||chat?.id;
+    const app=root?store.all<SavedApp>('saved-app').find(row=>row.chatIds.includes(root))?.name||'':'';
+    const title=chat?.title||(typeof label==='string'&&label.trim()?label.trim().slice(0,60):'Voice sample');
+    return {joined:line.join({id,chatId:chat?.id||'',turnId:chat&&typeof turnId==='string'&&/^[-a-f0-9]{36}$/.test(turnId)?turnId:'',key,owner,pieces:request.pieces,pictures:chat?shown:[],voice:checked,now:now===true,title,app,at:Date.now(),...(urgent?{urgent:true}:{})})};
+}
+// The line entry that says what a chat is stopped on: one for each approval, so each is said once.
+const askEntry=(id:string)=>'ask-'+[...id].reduce((hash,char)=>(hash*33+char.charCodeAt(0))>>>0,5381).toString(36)+'-'+id.replace(/[^A-Za-z0-9]/g,'').slice(0,12);
 
 export const voicesHandlers:Record<string,(args:any)=>any>={
   voicesState(){return {voices:voicesView()};},
@@ -81,19 +106,7 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
   // aloud by the Speak replies switch joins the end of the line under its message's id and is spoken once, however
   // many windows show its chat. now: asked for by hand (Listen, a voice sample), so it takes the floor at once.
   lineState({owner}){return watchLine(owner);},
-  lineJoin({id,key,pieces,voice,chatId,turnId,pictures,label,now,owner}){
-    if(!replyEngine().engine)throw Error('Install the voice in Voices first.');
-    if(typeof id!=='string'||!/^[A-Za-z0-9-]{1,80}$/.test(id)||typeof key!=='string'||!key||key.length>120||!Number.isInteger(owner))throw Error('Invalid speech.');
-    const checked=checkVoice(voice),request=speakRequest(pieces,checked);
-    // The reply's pictures, each with the piece it comes after; the Room asks for them by the message they belong to.
-    const shown=(Array.isArray(pictures)?pictures:[]).slice(0,24).filter(row=>typeof row?.href==='string'&&row.href.length<=600&&Number.isInteger(row.piece)&&row.piece>=0&&row.piece<request.pieces.length).map(row=>({href:row.href as string,piece:row.piece as number}));
-    if(now!==true){if(autoSpoken.has(id))return {joined:false};autoSpoken.add(id);}
-    // What the line calls it: its chat and that chat's app, or the label of a voice sample.
-    const chat=typeof chatId==='string'&&chatId?store.all<Chat>('chat').find(row=>row.id===chatId):undefined,root=chat?.parentChatId||chat?.id;
-    const app=root?store.all<SavedApp>('saved-app').find(row=>row.chatIds.includes(root))?.name||'':'';
-    const title=chat?.title||(typeof label==='string'&&label.trim()?label.trim().slice(0,60):'Voice sample');
-    return {joined:line.join({id,chatId:chat?.id||'',turnId:chat&&typeof turnId==='string'&&/^[-a-f0-9]{36}$/.test(turnId)?turnId:'',key,owner,pieces:request.pieces,pictures:chat?shown:[],voice:checked,now:now===true,title,app})};
-  },
+  lineJoin(args){return joinLine(args);},
   lineEnded({id,finished,owner}){line.ended(String(id),owner,finished===true);},
   lineAt({id,at,owner}){line.at(String(id),owner,at);},
   linePiece({id,piece,owner}){line.progress(String(id),owner,piece);},
@@ -102,7 +115,10 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
   lineSkip(){line.skip();},
   // again: from the start (Play again); else a waiting reply from its start and one left half heard from where it was.
   linePlay({id,again,owner}){return {playing:line.play(String(id),owner,again===true)};},
-  lineAway(){line.away();},
+  // hold: the line is held as well, so nobody starts speaking while the owner talks to the chat he turned to.
+  lineAway({hold}){line.away(hold===true);},
+  // The Room has a chat open: only it speaks by itself, the others wait until it is closed ('').
+  lineOnly({chatId}){line.only(chatId?roomChat(chatId).id:'');},
   // Skip on a chat in the Room: whatever of that chat is speaking, half heard or waiting counts as heard.
   lineDone({chatId}){return {done:line.done(String(chatId||''))};},
   // Read in turn is kept with the voices; the reading speed lasts while the app runs.
@@ -126,7 +142,30 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
   roomPlay({chatId,owner}){
     const {chat,turnId,text}=lastReply(chatId);if(!turnId)throw Error('This chat has no reply to play yet.');
     const known=line.entryOf(chat.id,turnId);if(known&&line.play(known,owner))return {joined:true};
-    return voicesHandlers.lineJoin({id:'room-'+crypto.randomUUID(),key:'room:'+turnId,pieces:spokenPieces(text),voice:voiceForChat(voicesView(),chat),chatId:chat.id,turnId,pictures:spokenPictures(text),now:true,owner});
+    return joinLine({id:'room-'+crypto.randomUUID(),key:'room:'+turnId,pieces:spokenPieces(text),voice:voiceForChat(voicesView(),chat),chatId:chat.id,turnId,pictures:spokenPictures(text),now:true,owner});
+  },
+  // A chat stopped until the owner answers says so in the Room (Koan 2026-12-22: chats put their hand up, those
+  // stopped on him first): its question, or what it needs allowed, joins the line ahead of those that only have news.
+  // Each approval is said once; a muted chat's waits until it is pressed, like its replies.
+  roomAskSay({chatId,id,owner}){
+    if(!replyEngine().engine)return {said:false};
+    const chat=roomChat(chatId),ask=waitingAsk(chat.id,id),pieces=spokenPieces(askWords(ask));if(!pieces.length)return {said:false};
+    return {said:joinLine({id:askEntry(ask.id),key:'room:ask',pieces,voice:voiceForChat(voicesView(),chat),chatId:chat.id,turnId:'',pictures:[],owner},true).joined};
+  },
+  // It was answered (in its chat, or it expired): what the line still holds of it leaves unread.
+  roomAskOver({id}){
+    if(typeof id!=='string'||store.all<Approval>('approval').some(row=>row.id===id&&row.status==='pending'))return {gone:false};
+    return {gone:line.gone(askEntry(id))};
+  },
+  // An answer picked on a card (Koan 2026-12-22): the same approval or question its chat shows, answered by the same
+  // handlers with the same checks. Only what the Room was shown for that chat, and only one of the answers offered:
+  // Allow once or Deny (Always stays in the chat), or one choice of a single question.
+  async roomAnswer({chatId,id,value}){
+    const chat=roomChat(chatId),ask=waitingAsk(chat.id,id),option=ask.options.find(row=>row.value===value);
+    if(!option)throw Error('Choose one of the answers.');
+    if(ask.kind==='question')handlers.answer({id:ask.id,answers:Object.fromEntries(readQuestions(store.get<Approval>('approval',ask.id).params).map(question=>[question.qid,option.value]))});
+    else{if(option.value!=='once'&&option.value!=='deny')throw Error('Choose one of the answers.');await handlers.approve({id:ask.id,choice:option.value});}
+    line.gone(askEntry(ask.id));return {answered:true};
   },
   // The tile menu's seating (Koan 2026-12-19, his pick: V3 of the mockup; room.ts RoomPlaces). keep and mute switch;
   // remove takes a chat out until it is brought back, and what of it is in the line counts as heard; swap puts other in
@@ -179,14 +218,18 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
     if(!turn||roomQuiet().includes(chat.id)||now.speaking||now.paused||now.waiting.length||now.held||now.quiet||!now.turns)return {said:false};
     const said=roomSaid([turn],spokenText),pieces=said?spokenPieces(said.text):[];if(!said||!pieces.length)return {said:false};
     const id='upd-'+[...turn.id+said.text].reduce((hash,char)=>(hash*33+char.charCodeAt(0))>>>0,5381).toString(36)+'-'+turn.id.slice(0,8);
-    return voicesHandlers.lineJoin({id,key:'room:update',pieces,voice:voiceForChat(voicesView(),chat),chatId:chat.id,turnId:'',pictures:[],owner});
+    return joinLine({id,key:'room:update',pieces,voice:voiceForChat(voicesView(),chat),chatId:chat.id,turnId:'',pictures:[],owner});
   },
   roomReadUpdates({on}){if(typeof on!=='boolean')throw Error('Choose on or off.');store.put('settings',{...voicesRow(),roomUpdates:on});emit();},
-  async roomSend({id,chatId,text}){
+  // read: another chat dropped onto this one in the Room (Koan 2026-12-22), so that this one reads it: what is said
+  // goes with a line that names that chat, and this chat reads it with the tool it already has (asking first, as ever).
+  async roomSend({id,chatId,text,read}){
     if(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||typeof chatId!=='string'||typeof text!=='string'||!text.trim())throw Error('Say something to send.');
     const chat=store.all<Chat>('chat').find(row=>row.id===chatId);
     if(!chat||chat.archived||chat.parentChatId)throw Error('Choose an available chat.');
-    return submitTurn({id,chatId,text:text.trim()});
+    const other=read?roomChat(read):undefined;if(other?.id===chat.id)throw Error('Choose another chat to read.');
+    const app=other?store.all<SavedApp>('saved-app').find(row=>row.chatIds.includes(other.id))?.name||'':'';
+    return submitTurn({id,chatId,text:(other?'About the chat "'+other.title.replace(/"/g,'\'')+'"'+(app?' ('+app+')':'')+', which you can read with read_other_chat (chatId '+other.id+'): ':'')+text.trim()});
   },
   // Keep the Room above the other windows; the choice is kept with the voices.
   roomPin({on}){if(typeof on!=='boolean')throw Error('Choose on or off.');store.put('settings',{...voicesRow(),roomOnTop:on});if(roomWindow&&!roomWindow.isDestroyed())roomWindow.setAlwaysOnTop(on);emit();},

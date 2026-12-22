@@ -196,33 +196,63 @@ try{
  const tap=(selector:string)=>room.evaluate(selector=>{(document.querySelector(selector) as HTMLElement).click();},selector);
  const mine='.room-card[data-chat-id="'+chat.id+'"]',theirs='.room-card[data-chat-id="'+other.id+'"]',otherNamed=(await pollState(page,()=>true)).chats.find(row=>row.id===other.id)!.title;
  const card=room.locator(mine);await card.waitFor();assert.equal(await room.locator('.room-card').count(),2);assert.equal(await card.locator('b').innerText(),named);assert.equal(await room.locator(theirs).locator('b').innerText(),otherNamed);
- assert.equal(await card.locator('small').innerText(),'Heard');assert.equal(await room.locator(theirs).locator('small').innerText(),'Quiet');assert.equal((await card.locator('.room-card-pics').innerText()).trim(),'1','the tile says how many pictures the reply holds');
- // Always on top: a pin in the title bar; the window obeys it.
+ // The wall (Koan 2026-12-22, his pick: version 2 of the mockup): every chat is a card, no chat is open. A card says
+ // where its chat stands at its foot and leads with how its last reply begins.
+ const stands=async(selector:string)=>(await room.locator(selector+' .room-card-foot>span').first().innerText()).trim();
+ assert.deepEqual([await room.locator('.room-cards.is-wall').count(),await room.locator('.room-stage').count()],[1,0]);
+ assert.equal(await stands(mine),'Heard');assert.equal(await stands(theirs),'Quiet');assert.equal((await card.locator('.room-q').innerText()).trim(),'Done. The update is out. Two things are still open.','the card leads with how the last reply begins');
+ assert.deepEqual(await room.locator('.room-card kbd').allInnerTexts(),['1','2'],'each card shows its key');assert.equal((await room.locator('.room-summary').innerText()).trim(),'Nothing waiting');
+ // The Room's own settings sit behind the title bar's menu, each with a tick when on. Keep on top: the window obeys it.
+ const roomMenu=room.locator('.kit-menu[role=menu]');
+ // (The row is waited for as it should stand: the window is told of a change a moment after main has made it.)
+ const setting=async(label:string,ticked:boolean)=>{await tap('.room-more');await roomMenu.locator('button[aria-label="'+label+'"] '+(ticked?'.menu-tick':'.menu-icon')).waitFor();await tap('.kit-menu[role=menu] button[aria-label="'+label+'"]');await roomMenu.waitFor({state:'detached'});};
+ await tap('.room-more');await roomMenu.waitFor();assert.deepEqual(await roomMenu.locator('button').evaluateAll(rows=>rows.map(row=>[row.getAttribute('aria-label'),row.querySelector('.menu-tick')!==null])),[['Hands speak by themselves',true],['Working chats say their updates',true],['Keep on top',false]]);
+ await capture('#room','room-settings');await room.keyboard.press('Escape');await roomMenu.waitFor({state:'detached'});
  const onTop=()=>instance.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('#room'))!.isAlwaysOnTop());
- assert.equal(await onTop(),false);await tap('.room-pin');await room.locator('.room-pin[aria-pressed=true]').waitFor();assert.equal(await onTop(),true);
- await tap('.room-pin');await room.locator('.room-pin[aria-pressed=false]').waitFor();assert.equal(await onTop(),false);
+ assert.equal(await onTop(),false);await setting('Keep on top',false);for(let n=0;n<100&&!await onTop();n++)await page.waitForTimeout(50);assert.equal(await onTop(),true);
+ await setting('Keep on top',true);for(let n=0;n<100&&await onTop();n++)await page.waitForTimeout(50);assert.equal(await onTop(),false);
  const bar=await room.evaluate(()=>({width:innerWidth,parts:[...document.querySelectorAll('.room-window>.titlebar>*,.room-window>.titlebar>.window-actions>*')].map(part=>{const box=part.getBoundingClientRect();return [part.className||part.getAttribute('aria-label'),Math.round(box.left),Math.round(box.right)];})}));
  assert.ok(bar.parts.every(part=>(part[2] as number)<=bar.width),'the title bar keeps its switch and buttons inside the window: '+JSON.stringify(bar));
  const reach=(name:string)=>bar.parts.find(part=>String(part[0]).includes(name))!;
- assert.ok((reach('kit-switch')[2] as number)<=(reach('Minimize')[1] as number)&&(reach('kit-switch')[2] as number)-(reach('kit-switch')[1] as number)>80,'the Read in turn switch shows whole, beside the window buttons: '+JSON.stringify(bar));
+ assert.ok((reach('room-more')[2] as number)<=(reach('Minimize')[1] as number)&&(reach('room-summary')[2] as number)<=(reach('room-more')[1] as number),'the summary, the settings button and the window buttons sit side by side: '+JSON.stringify(bar));
+ assert.equal(await room.locator('.room-window>.titlebar .kit-switch').count(),0,'the title bar holds no switches');
  // Read updates aloud (Koan 2026-12-20): on unless switched off, kept with the voices; a finished reply has no update
  // line, so nothing is said for it.
  const updatesOn=async()=>(await room.evaluate(()=>window.desktop.invoke('roomState'))).room.updates;
  assert.equal(await updatesOn(),true);
  assert.deepEqual(await room.evaluate(([chatId,turnId])=>window.desktop.invoke('roomSay',{chatId,turnId}),[chat.id,turn.id]),{said:false},'a finished reply says nothing');
- await tap('.kit-switch[aria-label="Read updates aloud"]');for(let n=0;n<100&&await updatesOn()!==false;n++)await page.waitForTimeout(50);assert.equal(await updatesOn(),false);
- await room.locator('.kit-switch[aria-label="Read updates aloud"][aria-checked=false]').waitFor();await tap('.kit-switch[aria-label="Read updates aloud"]');for(let n=0;n<100&&await updatesOn()!==true;n++)await page.waitForTimeout(50);assert.equal(await updatesOn(),true);
+ await setting('Working chats say their updates',true);for(let n=0;n<100&&await updatesOn()!==false;n++)await page.waitForTimeout(50);assert.equal(await updatesOn(),false);
+ await setting('Working chats say their updates',false);for(let n=0;n<100&&await updatesOn()!==true;n++)await page.waitForTimeout(50);assert.equal(await updatesOn(),true);
  await assert.rejects(room.evaluate(()=>window.desktop.invoke('state')),/Request refused/,'the Room may ask only for its own actions');
  await assert.rejects(room.evaluate(()=>window.desktop.invoke('voicesSave',{})),/Request refused/);
+ // Answers on a card (Koan 2026-12-22): the Room may not approve anything by itself. It can only answer what main
+ // shows it as waiting for that chat, with one of the answers offered; nothing waits here, so every way is refused.
+ await assert.rejects(room.evaluate(()=>window.desktop.invoke('approve',{id:'anything',choice:'once'})),/Request refused/,'the chat window\'s own approval is not the Room\'s to call');
+ await assert.rejects(room.evaluate(()=>window.desktop.invoke('answer',{id:'anything',answers:{}})),/Request refused/);
+ await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomAnswer',{chatId,id:'anything',value:'once'}),chat.id),/That is no longer waiting for an answer/);
+ await assert.rejects(room.evaluate(()=>window.desktop.invoke('roomAnswer',{chatId:'nobody',id:'anything',value:'once'})),/Choose a chat in the Room/);
+ await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomAskSay',{chatId,id:'anything'}),chat.id),/That is no longer waiting for an answer/);
+ assert.deepEqual(await room.evaluate(()=>window.desktop.invoke('roomAskOver',{id:'anything'})),{gone:false});
+ await assert.rejects(room.evaluate(()=>window.desktop.invoke('lineOnly',{chatId:'nobody'})),/Choose a chat in the Room/);
  // Pressing a chat whose reply has been heard picks it and reads nothing. Play again reads that reply from its start,
  // in the window it came from. The Room shows its words lit piece by piece, and its picture under them.
  await tap(mine);await room.locator(mine+'.is-picked').waitFor();await page.waitForTimeout(400);assert.equal((await lineNow()).speaking,'','a heard reply is not read again by a press');
  // The chat's last reply stays on the stage, greyed, with nothing lit (Koan 2026-12-13): it is read from the chat
  // itself, so it is the reply of the chat's last message, whatever the line was given.
+ // A double click opens the chat beside the wall, which becomes a column of cards; Table and Esc go back.
+ const dbl=(selector:string)=>room.evaluate(selector=>{document.querySelector(selector)!.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}));},selector);
+ const openChat=async(selector:string)=>{await dbl(selector);await room.locator(selector+'.is-open').waitFor();await room.locator('.room-stage').waitFor();},toTable=async()=>{await tap('.room-back');await room.locator('.room-stage').waitFor({state:'detached'});await room.locator('.room-cards.is-wall').waitFor();};
+ assert.equal(await room.locator('.room-back').count(),0);await openChat(mine);assert.deepEqual([await room.locator('.room-cards.is-side').count(),await room.locator('.room-cards.is-wall').count()],[1,0]);
+ assert.equal((await room.locator('.room-back').innerText()).trim(),'Table');assert.equal((await lineNow()).speaking,'','opening a chat reads nothing');
+ assert.equal((await room.locator('.room-who small').innerText()).trim().toLowerCase(),'heard');assert.match(await room.locator('.room-you').innerText(),/How did it go\?/,'what he last said to it sits above its reply');
+ assert.deepEqual(await room.locator('.room-stage .room-play,.room-stage .room-hold,.room-card .room-play').count(),0,'playback is in the foot and nowhere else');
+ await room.keyboard.press('Escape');await room.locator('.room-stage').waitFor({state:'detached'});await openChat(mine);
  const keptWords=room.locator('.room-read.is-kept');await keptWords.waitFor();assert.match(await keptWords.innerText(),/^Done\. The update is out\.\s+Two things are still open\./);
  // It is drawn as its chat draws it (Koan 2026-12-19: points and paragraphs came out as one block).
  assert.equal(await keptWords.locator('.room-words p').count(),2,'two paragraphs, as written');
- assert.equal(await keptWords.locator('span.on').count(),0);assert.equal((await room.locator('.room-times>span').first().innerText()).trim(),'You have heard its last reply.');
+ assert.equal(await keptWords.locator('span.on').count(),0);
+ // Two ways to set a sentence (Koan 2026-12-22): a reply this short stands alone as a quote, in the middle of its box.
+ assert.equal(await keptWords.getAttribute('data-quote'),'1');assert.equal(await keptWords.evaluate(box=>getComputedStyle(box).justifyContent),'center');
  // One button at the foot (Koan 2026-12-19): Skip while a reply is read, Play when none is. A heard reply plays again.
  const playButton=room.locator('.room-play');assert.equal(await playButton.getAttribute('aria-label'),'Play again','a reply already heard has nothing to skip; it can be heard again');
  const otherReply=await room.evaluate(chatId=>window.desktop.invoke('roomReply',{chatId}),other.id);
@@ -255,11 +285,12 @@ try{
  // The tile menu (Koan 2026-12-19, his pick: V3 of the mockup, in the menu grammar): a right-click on a tile names the
  // chat, puts its switches in a strip, and sets out the Room. Keep and Mute are kept; Remove takes the chat out until
  // Swap for brings it back, and lists it there.
+ await toTable();
  const rightClick=(selector:string)=>room.evaluate(selector=>{const el=document.querySelector(selector)!,box=el.getBoundingClientRect();el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:box.left+10,clientY:box.top+10}));},selector);
  const tileMenu=room.locator('.kit-menu[role=menu]'),places=async()=>(await room.evaluate(()=>window.desktop.invoke('roomState'))).room;
  await rightClick(theirs);await tileMenu.waitFor();assert.equal(await tileMenu.locator('.menu-head b').innerText(),otherNamed);
  assert.deepEqual(await tileMenu.locator('.menu-quick button').evaluateAll(rows=>rows.map(row=>row.getAttribute('aria-label'))),['Play','Keep in the Room','Mute']);
- assert.deepEqual(await tileMenu.locator('[role=menuitem]:not(.menu-quick *)').evaluateAll(rows=>rows.map(row=>row.getAttribute('aria-label'))),['Voice','Open chat','Copy last reply','Move to seat','Remove from the Room'],'a chat with no models has no Model row; with no other chats there is no Swap for');
+ assert.deepEqual(await tileMenu.locator('[role=menuitem]:not(.menu-quick *)').evaluateAll(rows=>rows.map(row=>row.getAttribute('aria-label'))),['Voice','Open beside the table','Open chat','Copy last reply','Move to seat','Remove from the Room'],'a chat with no models has no Model row; with no other chats there is no Swap for');
  await capture('#room','room-tile-menu');
  await tap('.kit-menu .menu-quick button[aria-label="Keep in the Room"]');await room.locator(theirs+' .room-card-pics [title="Kept in the Room"]').waitFor();
  await rightClick(theirs);await tap('.kit-menu .menu-quick button[aria-label=Mute]');await room.locator(theirs+' .room-card-pics [title^="Muted"]').waitFor();
@@ -270,6 +301,8 @@ try{
  await rightClick(spareCard);await tap('.kit-menu button[aria-label="Remove from the Room"]');await room.locator(spareCard).waitFor({state:'detached'});
  assert.deepEqual((await places()).removed.map((row:any)=>row.id),[spare],'a removed chat is listed to come back');
  await rightClick(mine);await tileMenu.locator('[aria-label="Swap for"]').waitFor();await room.keyboard.press('Escape');await tileMenu.waitFor({state:'detached'});
+ // The menu opens a chat beside the wall too (T).
+ await rightClick(mine);await tap('.kit-menu button[aria-label="Open beside the table"]');await room.locator(mine+'.is-open').waitFor();await room.locator('.room-stage').waitFor();
  // The foot's buttons are the kit's Button (Koan 2026-12-19: Play again was as wide as all its words side by side, and
  // Skip sat at its left): as wide as the longest word, and the word it says centred in the same place.
  const wordAt=(selector:string)=>room.evaluate(selector=>{const button=document.querySelector(selector)!,box=button.getBoundingClientRect(),on=button.querySelector('.kit-word.is-on')!.getBoundingClientRect(),words=[...button.querySelectorAll('.kit-word')].map(word=>word.getBoundingClientRect().width);return {width:Math.round(box.width),middle:Math.round((on.left+on.right)/2-box.left),inner:Math.round(button.querySelector('.kit-words')!.getBoundingClientRect().width),longest:Math.round(Math.max(...words))};},selector);
@@ -279,7 +312,7 @@ try{
  assert.equal(skipAt.width,playAt.width,'Skip and Play are one width');assert.ok(Math.abs(skipAt.middle-playAt.middle)<=1,'Skip sits where Play again sat: '+JSON.stringify([playAt,skipAt]));
  await room.locator('.room-stage.is-speaking').waitFor();assert.equal(await room.locator('.room-who h2').innerText(),named);
  assert.match(await room.locator('.room-read span.on').innerText(),/^Slow one\./);assert.equal(await room.locator('.room-read span.on .room-mark').count(),1,'a mark sits in the words where the picture is spoken of');
- assert.equal(await card.locator('small').innerText(),'Speaking');assert.match(await room.locator('.room-summary').innerText(),/speaking/);
+ assert.equal((await room.locator(mine+'.is-speaking .room-card-line').innerText()).trim(),'Slow one.','beside an open chat a card is its name and one line');assert.match(await room.locator('.room-summary').innerText(),/speaking/);
  const shot=room.locator('.room-pics .room-pic img');await shot.waitFor();assert.match((await shot.getAttribute('src'))!,/^tris-inline:\/\/[^/]+\/shot\.png$/);
  await room.waitForFunction(()=>(document.querySelector('.room-pics .room-pic img') as HTMLImageElement).naturalWidth>0);
  assert.equal(await room.locator('.room-pic.is-lit').count(),1,'the picture the voice has reached is lit');
@@ -315,7 +348,6 @@ try{
  await room.evaluate(()=>window.desktop.invoke('lineRate',{rate:1}));await assert.rejects(room.evaluate(()=>window.desktop.invoke('lineRate',{rate:9})),/Choose a reading speed/);
  // Skip at the foot (Koan 2026-12-19, it was in the big chat's corner): the reply is over and counts as heard,
  // speaking or paused; then the button offers to play it again.
- assert.equal(await room.locator('.room-skip').count(),0,'the big chat has no Skip of its own');
  await tap('.room-play');await until(now=>!now.speaking&&now.heard[0]==='line-long'&&!now.waiting.length,'the reply on the stage skipped');await room.locator('.room-play[aria-label="Play again"]').waitFor();
  assert.deepEqual(await call('lineJoin',{id:'line-p',key:'test:p',pieces:['Slow one.','Slow two.'],voice,chatId:chat.id}),{joined:true});await room.locator('.room-stage.is-speaking').waitFor();
  await tap('.room-hold');await room.locator('.room-stage.is-paused').waitFor();assert.equal(await playButton.getAttribute('aria-label'),'Skip','a reply held part-way can be skipped');await tap('.room-play');
@@ -337,7 +369,9 @@ try{
  assert.equal((await call('lineState')).speaking.piece,1,'the first part has been heard');
  await tap(theirs);await until(now=>!now.speaking,'the voice stopped by turning to another chat');
  assert.deepEqual((await call('lineState')).aside.map((row:any)=>row.id),['line-d']);
- await room.locator(mine+'.is-aside').waitFor();assert.equal(await card.locator('small').innerText(),'Half heard');assert.equal(await room.locator('.room-who h2').innerText(),otherNamed,'the chat pressed is the one on the stage');
+ await room.locator(mine+'.is-aside.is-hand').waitFor();assert.equal(await room.locator('.room-who h2').innerText(),otherNamed,'with a chat open, the chat pressed is opened in its place');
+ // Turning to a chat with nothing to read holds the line (Koan 2026-12-22), so nobody starts while he talks to it.
+ assert.equal((await lineNow()).held,true);await room.locator('.room-hold.is-on').waitFor();assert.match(await room.locator('.room-summary').innerText(),/line held/);
  await page.waitForTimeout(500);assert.equal((await lineNow()).speaking,'','a reply set aside does not start again by itself');
  const resumedAt=speech().length;await tap(mine);await until(now=>now.speaking==='line-d','the half heard reply picked up');
  while(speech().length===resumedAt)await page.waitForTimeout(50);
@@ -355,14 +389,24 @@ try{
  await room.evaluate(()=>window.desktop.invoke('lineTurns',{on:false}));
  assert.deepEqual(await call('lineJoin',{id:'line-c',key:'test:c',pieces:['Hello.'],voice,chatId:chat.id}),{joined:true});
  await page.waitForTimeout(300);assert.deepEqual({speaking:(await lineNow()).speaking,waiting:(await lineNow()).waiting},{speaking:'',waiting:['line-c']});
- await room.locator(mine+'.is-waiting').waitFor();assert.equal((await room.locator('.room-badge.is-order').innerText()).trim(),'1');
+ await room.locator(mine+'.is-waiting.is-hand').waitFor();assert.equal(await room.locator(mine+' .room-card-mark .room-pill').count(),1,'its hand is up');assert.match((await room.locator('.room-who small').innerText()).toLowerCase(),/^hand up/);
  await tap(mine);await until(now=>now.heard[0]==='line-c'&&!now.speaking,'the waiting reply read once pressed');
  await room.evaluate(()=>window.desktop.invoke('lineTurns',{on:true}));assert.equal((await call('lineState')).turns,true);
+ // With a chat open only that chat speaks by itself (Koan 2026-12-22): another chat's reply waits, hand up, until the
+ // table is back.
+ assert.deepEqual(await call('lineJoin',{id:'line-w',key:'test:w',pieces:['Hello.'],voice,chatId:other.id}),{joined:true});
+ await page.waitForTimeout(500);assert.deepEqual({speaking:(await lineNow()).speaking,waiting:(await lineNow()).waiting},{speaking:'',waiting:['line-w']},'the other chat waits while this one is open');
+ await room.locator(theirs+'.is-waiting.is-hand').waitFor();
+ await toTable();await until(now=>now.heard[0]==='line-w'&&!now.speaking,'the waiting reply read by itself once the table is back');
  // Talking from the Room: its dictation takes the floor like any other, and what it sends goes to the chat picked.
  // Talking to a chat skips its reply (Koan 2026-12-13): once the Room's microphone is open, what that chat was
  // saying is over and counts as heard, and the next chat's reply starts when the Room has listened.
  assert.deepEqual(await call('lineJoin',{id:'line-e',key:'test:e',pieces:['Slow one.','Slow two.'],voice,chatId:chat.id}),{joined:true});
  assert.deepEqual(await call('lineJoin',{id:'line-f',key:'test:f',pieces:['Slow one.'],voice,chatId:other.id}),{joined:true});await until(now=>now.speaking==='line-e','the reply to be talked over');
+ // On the wall the one speaking shows its words lit as they are read, and the next one has its hand up.
+ await room.locator(mine+'.is-speaking').waitFor();assert.equal(await stands(mine),'Speaking');assert.equal((await room.locator(mine+' .room-fit.is-say span.on').innerText()).trim(),'Slow one.');
+ await room.locator(theirs+'.is-waiting.is-hand').waitFor();assert.equal(await stands(theirs),'Speaks next');assert.equal(await room.locator(theirs+' .room-card-mark .room-pill').count(),1);
+ assert.equal((await room.locator('.room-summary').innerText()).trim(),'1 with news · '+named+' speaking');await capture('#room','room-wall');
  const third=crypto.randomUUID();assert.deepEqual(await room.evaluate(({id,chatId})=>window.desktop.invoke('dictationStart',{id,chatId,language:'en'}),{id:third,chatId:chat.id}),{device:'deepgram'});
  const talkedOver=await lineNow();assert.deepEqual({speaking:talkedOver.speaking,paused:talkedOver.paused,waiting:talkedOver.waiting,heard:talkedOver.heard[0],quiet:talkedOver.quiet},{speaking:'',paused:'',waiting:['line-f'],heard:'line-e',quiet:true},'the reply of the chat talked to is over');
  await room.evaluate(id=>window.desktop.invoke('dictationCancel',{id}),third);await until(now=>now.speaking==='line-f'&&!now.quiet,'the next chat\'s reply starting after the Room has listened');
@@ -379,22 +423,106 @@ try{
  await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomSend',{id:crypto.randomUUID(),chatId,text:'  '}),chat.id),/Say something to send/);
  // This copy has no model connected, so the message is refused exactly as a typed one is: it went the same way.
  await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomSend',{id:crypto.randomUUID(),chatId,text:'Carry on, and tell me when it is done.'}),chat.id),/Connect an available model in Settings to send a message/);
- // Hold Talk with a stand-in microphone: the words heard show on the stage where the reply's were, marked as the
- // owner's, and letting go sends them (refused here for want of a model, in words, on the Room's own note).
+ // Talk with a stand-in microphone: the words heard show on the card of the chat he talks to, letting go reads them
+ // back, and they are then sent (refused here for want of a model, in words, on the Room's own note).
  // (Given as text: the test loader wraps named functions and classes in a helper the page does not have.)
  await room.evaluate(`Object.defineProperty(navigator,'mediaDevices',{value:{enumerateDevices:async()=>[],getUserMedia:async()=>({getTracks:()=>[{stop(){}}],getAudioTracks:()=>[{}]})},configurable:true});
   window.AudioContext=class {sampleRate=48000;currentTime=0;destination={};createMediaStreamSource(){return {connect(){}};}createGain(){return {gain:{value:1},connect(){}};}createScriptProcessor(){return {connect(){}};}close(){return Promise.resolve();}resume(){return Promise.resolve();}};`);
  const point=(type:string)=>room.evaluate(type=>{document.querySelector('.room-talk')!.dispatchEvent(new PointerEvent(type,{bubbles:true,button:0,pointerId:1}));},type);
+ // The Talk bar says who hears him, and how Talk works: Hold (as long as the press lasts) until Tap is picked.
+ await tap(mine);await room.locator(mine+'.is-picked').waitFor();
+ const barSays=async()=>(await room.locator('.room-talk').innerText()).replace(/\s+/g,' ').trim();
+ assert.ok((await barSays()).startsWith('Hold to talk to '+named),await barSays());assert.deepEqual(await room.locator('.room-mode button').evaluateAll(ways=>ways.map(way=>[way.textContent,way.getAttribute('aria-pressed')])),[['Hold','true'],['Tap','false']]);
  const talkLines=ears.sockets.length;await point('pointerdown');
- await room.locator('.room-stage.is-talk').waitFor();while(ears.sockets.length===talkLines)await page.waitForTimeout(50);
- assert.equal((await room.locator('.room-who small').innerText()).trim().toLowerCase(),'you, to');assert.equal(await room.locator('.room-who h2').innerText(),named,'the chat stays where it was');
- assert.equal(await card.locator('small').innerText(),'Listening to you');assert.match(await room.locator('.room-talk').innerText(),/Talking to/);
+ await room.locator(mine+'.is-talk').waitFor();while(ears.sockets.length===talkLines)await page.waitForTimeout(50);
+ assert.equal(await stands(mine),'Listening to you');assert.match(await room.locator('.room-talk.is-on').innerText(),/Talking to/);assert.equal(await room.locator('.room-mode').count(),0);
  await until(now=>now.quiet,'the line giving way while the Room listens');
  ears.sockets.at(-1)!.send(JSON.stringify({type:'Results',is_final:true,channel:{alternatives:[{transcript:'Carry on with that.'}]}}));
- await room.locator('.room-said',{hasText:'Carry on with that.'}).waitFor();assert.equal((await room.locator('.room-mine b').innerText()).trim().toLowerCase(),'you');
+ await room.locator(mine+' .room-q.is-live',{hasText:'Carry on with that.'}).waitFor();
  await capture('#room','room-talking');
- await point('pointerup');await room.locator('.room-note.is-error',{hasText:'Connect an available model in Settings to send a message.'}).waitFor({timeout:20000});
- assert.equal(await room.locator('.room-stage.is-talk').count(),0);await until(now=>!now.quiet,'the line carrying on after the Room has listened');
+ // Letting go reads his words back on the Talk bar before they go (Koan 2026-12-22): Enter sends at once, Esc stops
+ // them, and left alone they go by themselves.
+ await point('pointerup');await room.locator('.room-talk.is-sending q',{hasText:'Carry on with that.'}).waitFor({timeout:20000});
+ assert.ok((await barSays()).startsWith('To '+named+':'),await barSays());assert.equal(await stands(mine),'Sending in a moment');assert.equal(await room.locator('.room-note.is-error').count(),0,'nothing has been sent yet');
+ await capture('#room','room-sending');
+ await room.keyboard.press('Enter');await room.locator('.room-note.is-error',{hasText:'Connect an available model in Settings to send a message.'}).waitFor({timeout:20000});
+ assert.equal(await room.locator('.room-card.is-talk').count(),0);await until(now=>!now.quiet,'the line carrying on after the Room has listened');
+ // Tap: one press starts and the next ends, so his hands are free. The choice is kept. With the chat open, his words
+ // show where its reply's were, marked as his. Esc stops the words being read back; the chat stays open.
+ await tap('.room-mode button:nth-child(2)');await room.locator('.room-mode button.is-on',{hasText:'Tap'}).waitFor();assert.ok((await barSays()).startsWith('Tap to talk to '+named),await barSays());
+ assert.equal(await room.evaluate(()=>localStorage.getItem('room-talk')),'tap');
+ await openChat(mine);const tapLines=ears.sockets.length;await point('pointerdown');await point('pointerup');
+ await room.locator('.room-stage.is-talk').waitFor();while(ears.sockets.length===tapLines)await page.waitForTimeout(50);
+ assert.equal((await room.locator('.room-who small').innerText()).trim().toLowerCase(),'you, to');assert.equal(await room.locator('.room-who h2').innerText(),named,'the chat stays where it was');
+ await page.waitForTimeout(300);assert.match(await room.locator('.room-talk.is-on').innerText(),/Listening to/,'letting go does not end it');
+ ears.sockets.at(-1)!.send(JSON.stringify({type:'Results',is_final:true,channel:{alternatives:[{transcript:'And one more thing.'}]}}));
+ await room.locator('.room-said',{hasText:'And one more thing.'}).waitFor();assert.equal((await room.locator('.room-mine b').innerText()).trim().toLowerCase(),'you');
+ await capture('#room','room-talking-open');
+ await point('pointerdown');await point('pointerup');await room.locator('.room-talk.is-sending q',{hasText:'And one more thing.'}).waitFor({timeout:20000});
+ await room.keyboard.press('Escape');await room.locator('.room-note',{hasText:'Stopped. Nothing was sent.'}).waitFor();
+ assert.deepEqual([await room.locator('.room-stage.is-talk').count(),await room.locator('.room-stage').count()],[0,1],'Esc stopped the words, not the open chat');await until(now=>!now.quiet,'the line carrying on after the words were stopped');
+ await tap('.room-mode button:nth-child(1)');await room.locator('.room-mode button.is-on',{hasText:'Hold'}).waitFor();await toTable();
+ // Dragging a card (Koan 2026-12-22). Dropped at another card's edge it takes that seat, and the seats are kept.
+ const order=()=>room.locator('.room-card').evaluateAll(cards=>cards.map(each=>each.getAttribute('data-chat-id')));
+ const drag=(from:string,to:string,part:number)=>room.evaluate(async([from,to,part])=>{
+  const start=document.querySelector(from as string)!,a=start.getBoundingClientRect(),b=document.querySelector(to as string)!.getBoundingClientRect(),x0=a.left+a.width/2,y0=a.top+20,x1=b.left+b.width*(part as number),y1=b.top+b.height/2;
+  for(const [target,type,x,y] of [[start,'pointerdown',x0,y0],[window,'pointermove',x0+20,y0+20],[window,'pointermove',x1,y1]] as [EventTarget,string,number,number][])target.dispatchEvent(new PointerEvent(type,{bubbles:true,button:0,pointerId:1,clientX:x,clientY:y}));
+  await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(null))));
+  const seen={ghost:document.querySelector('.room-ghost')?.textContent||'',over:document.querySelector(to as string)!.className,words:document.querySelector('.room-drop')?.textContent||''};
+  window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,button:0,pointerId:1,clientX:x1,clientY:y1}));return seen;
+ },[from,to,part]);
+ const [firstSeat,secondSeat]=await order(),seatOf=(id:string|null)=>'.room-card[data-chat-id="'+id+'"]';
+ const moved=await drag(seatOf(firstSeat),seatOf(secondSeat),.9);assert.ok(moved.ghost&&/is-drop-after/.test(moved.over)&&!moved.words,JSON.stringify(moved));
+ for(let n=0;n<100&&(await order())[0]!==secondSeat;n++)await page.waitForTimeout(50);assert.deepEqual(await order(),[secondSeat,firstSeat]);
+ for(let n=0;n<100&&(await places()).places.seats[0]!==secondSeat;n++)await page.waitForTimeout(50);assert.deepEqual((await places()).places.seats.slice(0,2),[secondSeat,firstSeat],'the seats are kept');
+ assert.deepEqual(await room.locator('.room-card kbd').allInnerTexts(),['1','2'],'the keys follow the seats');
+ // Dropped on a card, that chat is to read the dragged one: the Talk bar says so until he has said what for, and what
+ // he says goes with a line that names the other chat. It can be taken off again.
+ const onto=await drag(mine,theirs,.5);assert.ok(/is-drop-on/.test(onto.over)&&onto.words.startsWith('Let '+otherNamed+' read '+named),JSON.stringify(onto));
+ const chip=room.locator('.room-talk .room-chip');await chip.waitFor();assert.ok((await chip.innerText()).includes(named));await room.locator(theirs+'.is-picked').waitFor();
+ assert.ok((await barSays()).includes('Hold to tell '+otherNamed),await barSays());assert.deepEqual(await order(),[secondSeat,firstSeat],'dropping one on another moves no seat');
+ await capture('#room','room-attached');
+ await tap('.room-talk .room-chip button');await chip.waitFor({state:'detached'});assert.ok((await barSays()).startsWith('Hold to talk to '+otherNamed),await barSays());
+ await assert.rejects(room.evaluate(([chatId,read])=>window.desktop.invoke('roomSend',{id:crypto.randomUUID(),chatId,text:'Use what it found.',read}),[chat.id,other.id]),/Connect an available model in Settings to send a message/,'with a chat to read it goes the same way');
+ await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomSend',{id:crypto.randomUUID(),chatId,text:'Use what it found.',read:chatId}),chat.id),/Choose another chat to read/);
+ await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomSend',{id:crypto.randomUUID(),chatId,text:'Use what it found.',read:'nobody'}),chat.id),/Choose a chat in the Room/);
+ // A look at a full wall (made-up chats, shown to this window only): every way a card can stand, dark and light, then
+ // a chat stopped on him open beside the wall. A card the Room was not given by main cannot answer anything.
+ const show=(channel:string,payload:any)=>instance.evaluate(({BrowserWindow},[channel,payload])=>{BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('#room'))!.webContents.send(channel as string,payload);},[channel,payload]);
+ const real=(await room.evaluate(()=>window.desktop.invoke('roomState'))).room,nowAt=Date.now(),ago=(minutes:number)=>nowAt-minutes*60000,seat=(id:string,title:string,app:string,state:string,more:any={})=>({id,title,app,voice:'Heart',state,models:[],picker:'Jev',...more});
+ const allow=[{label:'Allow once',value:'once'},{label:'Deny',value:'deny'}];
+ const wall=[
+  seat('made-ask','Release 2.4','Packager','needs',{head:'The tests pass on all three machines.',asked:{text:'Ship 2.4 when the tests pass.',at:ago(22)},ask:{id:'made-approval',kind:'command',text:'Build the installer and sign it.',command:'npm run release -- --sign',directory:'C:/work/packager',options:allow,since:ago(6)}}),
+  seat('made-question','Card layout','Gallery','needs',{head:'Both layouts are drawn.',asked:{text:'Try the cards on either side.',at:ago(40)},ask:{id:'made-question-ask',kind:'question',text:'Should the cards sit on the right or the left?',options:[{label:'Right',value:'Right (Recommended)'},{label:'Left',value:'Left'}],since:ago(2)}}),
+  seat('made-working','Timeline panes','Frame Studio','working',{since:ago(14),doing:'Edit timeline.tsx',said:{text:'Moving the timeline into its own pane now.',turnId:'made-turn'},asked:{text:'Give the timeline its own pane and keep the clips where they are.',at:ago(14)},agents:[{name:'Layout reviewer',step:'Read pane-tree.ts',since:ago(9)},{name:'Test runner',step:'Waiting for approval',since:ago(3),waiting:true}]}),
+  seat('made-speaking','Upload test','Frame Studio','quiet',{head:'All 212 tests pass.',asked:{text:'Fix the flaky upload test.',at:ago(31)}}),
+  seat('made-hand','Price table','Shop','quiet',{head:'The price table now reads the currency from the shop\'s settings instead of the browser. Three pages used the old way; all three are changed, and the totals in the basket match the ones on the invoice again.',asked:{text:'Why are the totals off by a cent?',at:ago(55)}}),
+  seat('made-busy','Search index','Shop','working',{since:ago(1),doing:'Run the indexer',asked:{text:'Rebuild the search index and tell me how long it takes.',at:ago(1)}}),
+  seat(chat.id,named,'','quiet',{head:'Done. The update is out. Two things are still open.',face:{turnId:turn.id,href:'shot.png'},asked:{text:'How did it go?',at:ago(90)}}),
+  seat('made-quiet','Old notes','','quiet',{}),
+ ];
+ const madeRow=(id:string,chatId:string,title:string,app:string,more:any={})=>({id,chatId,title,app,pieces:2,pictures:0,...more});
+ await show('voice-line',{speaking:{...madeRow('made-line','made-speaking','Upload test','Frame Studio'),turnId:'',text:['All 212 tests pass.','The upload test waited on a file that was still open.'],piece:0,shown:[]},paused:null,waiting:[madeRow('made-wait','made-hand','Price table','Shop',{at:ago(4)})],aside:[],heard:[],held:false,quiet:false,turns:true,rate:1});
+ await show('state',{room:{...real,chats:wall,places:{...real.places,kept:['made-ask'],muted:['made-hand']}}});
+ await room.locator('.room-card').nth(7).waitFor();await room.locator('.room-card-pic img').waitFor();await room.waitForFunction(()=>(document.querySelector('.room-card-pic img') as HTMLImageElement).naturalWidth>0);
+ assert.deepEqual(Object.fromEntries(await room.locator('.room-card').evaluateAll(cards=>cards.map(each=>[each.getAttribute('data-chat-id')!.replace(/^(?!made-).*$/,'real'),each.className.replace(/room-card|is-picked/g,'').trim().replace(/\s+/g,' ')]))),
+  {'made-ask':'is-needs is-ask','made-question':'is-needs is-ask','made-working':'is-working','made-speaking':'is-speaking','made-hand':'is-waiting is-hand','made-busy':'is-working',real:'is-quiet','made-quiet':'is-quiet'});
+ assert.equal((await room.locator('.room-summary').innerText()).trim(),'2 waiting on you · 1 with news · Frame Studio speaking');
+ assert.deepEqual(await room.locator(seatOf('made-ask')+' .room-answer').allInnerTexts(),['Allow once','Deny']);assert.match(await room.locator(seatOf('made-ask')+' .room-command').innerText(),/^npm run release -- --sign\s+in C:\/work\/packager$/);
+ assert.deepEqual(await room.locator(seatOf('made-working')+' .room-agents li').evaluateAll(rows=>rows.map(row=>[row.querySelector('b')!.textContent,row.className])),[['Layout reviewer',''],['Test runner','is-waiting']]);
+ // Two ways to set a sentence: a short one stands in the middle as a quote, all quotes one size; a long one is
+ // ordinary text from the top left. No card is wider than the wall.
+ const set=await room.locator('.room-card').evaluateAll(cards=>cards.map(each=>{const fit=each.querySelector('.room-fit') as HTMLElement,words=fit.firstElementChild as HTMLElement;return {id:each.getAttribute('data-chat-id'),quote:fit.dataset.quote==='1',size:getComputedStyle(words).fontSize,inside:each.getBoundingClientRect().right<=innerWidth+1&&each.scrollWidth<=each.clientWidth+1};}));
+ assert.ok(set.every(each=>each.inside),'every card fits: '+JSON.stringify(set));
+ const quoted=set.filter(each=>each.quote);assert.ok(quoted.some(each=>each.id==='made-quiet')&&!set.find(each=>each.id==='made-hand')!.quote&&!set.find(each=>each.id==='made-ask')!.quote,JSON.stringify(set));
+ assert.equal(new Set(quoted.map(each=>each.size)).size,1,'every quote is one size: '+JSON.stringify(set));assert.equal(new Set(set.filter(each=>!each.quote).map(each=>each.size)).size,1,'ordinary text is one size: '+JSON.stringify(set));
+ await capture('#room','room-wall-full');await room.evaluate(()=>{document.documentElement.dataset.theme='light';});await capture('#room','room-wall-full-light');
+ await openChat(seatOf('made-ask'));await room.locator('.room-stage.is-ask .room-ask').waitFor();await capture('#room','room-ask-light');await room.evaluate(()=>{document.documentElement.dataset.theme='dark';});await capture('#room','room-ask');
+ await tap('.room-stage .room-answer');await room.locator('.room-note.is-error',{hasText:'Choose a chat in the Room.'}).waitFor();
+ await openChat(seatOf('made-working'));await room.locator('.room-stage .room-agent').nth(1).waitFor();assert.equal(await room.locator('.room-stage .room-agent.is-waiting b').innerText(),'Test runner');await capture('#room','room-working');
+ await instance.evaluate(({BrowserWindow})=>{BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('#room'))!.setSize(760,560);});await page.waitForTimeout(300);
+ assert.ok(await room.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'nothing runs off the side at the narrowest width');await capture('#room','room-narrow');
+ await toTable();await capture('#room','room-wall-narrow');
  const roomClosed=room.waitForEvent('close');await room.getByLabel('Close window',{exact:true}).click();await roomClosed;
  await call('listeningDisconnect',{engine:'deepgram'});
  const closed=voices.waitForEvent('close');await voices.getByLabel('Close window',{exact:true}).click();await closed;

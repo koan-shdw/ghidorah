@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {modelSummary,NO_PLACES,pickRoomModel,roomChats,roomDoing,roomModels,roomPlaces,roomSaid,roomTiles,type RoomView} from '../app/room';
+import {askWords,modelSummary,NO_PLACES,pickRoomModel,roomAsk,roomAsked,roomChats,roomDoing,roomLast,roomModels,roomPlaces,roomSaid,roomSince,roomTiles,type RoomView} from '../app/room';
 import {pieceSpans,replyLinks} from '../app/room-words';
 import {spokenPictures,spokenPieces} from '../app/spoken-text';
 import type {Chat,Turn} from '../app/types';
@@ -13,11 +13,11 @@ const row=(id:string,chatId:string):LineRow=>({id,chatId,title:'Chat '+chatId,ap
 const spoken=(id:string,chatId:string):LineSpoken=>({...row(id,chatId),turnId:'',text:['One.','Two.'],piece:0,shown:[]});
 const line=(patch:Partial<LineView>={}):LineView=>({speaking:null,paused:null,waiting:[],aside:[],heard:[],held:false,quiet:false,turns:true,rate:1,...patch});
 
-test('the Room is offered the six most recently used chats, each with its state, its app and its voice',()=>{
- const chats=[chat('a',10),chat('b',30),chat('c',99,{archived:true}),chat('d',98,{parentChatId:'a'}),chat('e',20),...['f','g','h','i'].map((id,index)=>chat(id,index+1))];
+test('the Room is offered the eight most recently used chats, each with its state, its app and its voice',()=>{
+ const chats=[chat('a',10),chat('b',30),chat('c',99,{archived:true}),chat('d',98,{parentChatId:'a'}),chat('e',20),...['f','g','h','i','j','k','l'].map((id,index)=>chat(id,index+1))];
  const turns=[turn('b','running',40),turn('e','waiting',21),turn('a','completed',11),turn('f','needs-model',1)];
  const offered=roomChats(chats,turns,[{name:'Frame Studio',chatIds:['b']}],own=>own.id==='b'?'Ring machine':'Heart');
- assert.deepEqual(offered.map(own=>own.id),['b','e','a','i','h','g'],'newest first; archived chats and side chats are left out');
+ assert.deepEqual(offered.map(own=>own.id),['b','e','a','l','k','j','i','h'],'newest first; archived chats and side chats are left out');
  assert.deepEqual(offered[0],{id:'b',title:'Chat b',app:'Frame Studio',voice:'Ring machine',state:'working',models:[],picker:''});
  assert.deepEqual(offered.slice(1,3).map(own=>[own.id,own.app,own.voice,own.state]),[['e','','Heart','needs'],['a','','Heart','quiet']]);
  assert.equal(roomChats(chats,turns,[],()=>'',2).length,2);
@@ -53,10 +53,11 @@ test('a tile says where its chat stands in the line, and keeps its place while t
  assert.deepEqual(first.map(tile=>[tile.id,tile.stand]),[['a','quiet'],['b','quiet'],['c','working']]);
  // b speaks, a and a chat the Room was not offered (x) wait, c was heard but is working again. entry is what a press
  // reads on; again is what Play again reads from its start.
- const busy=line({speaking:spoken('s1','b'),waiting:[row('w1','x'),row('w2','a')],heard:[row('h1','c')]});
+ const busy=line({speaking:spoken('s1','b'),waiting:[row('w1','x'),{...row('w2','a'),at:700}],heard:[row('h1','c')]});
  const tiles=roomTiles(room,busy,first.map(tile=>tile.id));
  assert.deepEqual(tiles.map(tile=>[tile.id,tile.stand,tile.order,tile.entry,tile.again]),[['a','waiting',2,'w2',''],['b','speaking',0,'','s1'],['c','working',0,'','h1'],['x','waiting',1,'w1','']],'known chats keep their seats; a newcomer sits after them');
  assert.equal(tiles[3].title,'Chat x');
+ assert.deepEqual(tiles.map(tile=>tile.at),[700,0,0,0],'a card knows since when its hand is up, when the line does');
  // b was left half heard for a: a press on b reads on, a press on c (heard) reads nothing, Play again reads either.
  const left=roomTiles({...room,chats:room.chats.map(own=>({...own,state:'quiet' as const}))},line({speaking:spoken('w2','a'),aside:[row('s1','b')],heard:[row('h1','c')]}),tiles.map(tile=>tile.id));
  assert.deepEqual(left.map(tile=>[tile.id,tile.stand,tile.entry,tile.again]),[['a','speaking','','w2'],['b','aside','s1','s1'],['c','heard','','h1']]);
@@ -83,11 +84,11 @@ test('a reply\'s pictures are not read aloud; each knows the piece it comes afte
 // Koan 2026-12-19: the tile menu sets out the Room. Kept and brought-in chats are seated first; a removed one stays
 // out, even while a reply of its own waits in the line.
 test('the Room seats kept and brought-in chats first and leaves removed ones out',()=>{
- const chats=['a','b','c','d','e','f','g','h'].map((id,index)=>chat(id,100-index)),turns:Turn[]=[];
+ const chats=['a','b','c','d','e','f','g','h','i','j'].map((id,index)=>chat(id,100-index)),turns:Turn[]=[];
  const places=roomPlaces({kept:['h'],invited:['g'],out:['a','zz'],muted:['b'],seats:['c',7]});
  assert.deepEqual(places,{kept:['h'],out:['a','zz'],invited:['g'],muted:['b'],seats:['c']},'only chat ids are kept');
  assert.deepEqual(roomChats(chats,turns,[],()=>'',6,undefined,places).map(own=>own.id),['h','g','b','c','d','e']);
- assert.deepEqual(roomChats(chats,turns,[],()=>'').map(own=>own.id),['a','b','c','d','e','f'],'with nothing set out, the six most recent');
+ assert.deepEqual(roomChats(chats,turns,[],()=>'').map(own=>own.id),['a','b','c','d','e','f','g','h'],'with nothing set out, the eight most recent');
  const room:RoomView={chats:roomChats(chats,turns,[],()=>'',6,undefined,places),engine:'kokoro',listening:true,onTop:false,places,spare:[],removed:[],voices:[]};
  const tiles=roomTiles(room,line({waiting:[row('w1','a'),row('w2','f')]}),[]);
  assert.ok(!tiles.some(tile=>tile.id==='a'),'a removed chat is not seated for a reply of its own');
@@ -129,4 +130,51 @@ test('a working chat\'s newest update line, as the voice would say it (Koan 2026
  assert.deepEqual(roomSaid([live('running',{text:'Looking at the sidebar first.\n\n**Adding** the nine themes now.'})],say),{text:'Adding the nine themes now.',turnId:'t'},'the last paragraph, without its markup');
  assert.deepEqual(roomSaid([live('running',{interimText:'Checking the build.',text:''})],say),{text:'Checking the build.',turnId:'t'});
  assert.ok(roomSaid([live('running',{text:'word '.repeat(80)})],say)!.text.endsWith('…'),'a long line is cut');
+});
+
+// Koan 2026-12-22, his pick: version 2 of the Room mockup. A chat stopped on him shows what it asks on its card, with
+// the answers its chat offers.
+test('a card asks what its chat is stopped on, with the chat\'s own answers',()=>{
+ const ask=(method:string,params:any)=>roomAsk({id:'ap',method,params});
+ // A command: its words, the command, where it runs. Always is not offered on a card.
+ assert.deepEqual(ask('approval',{command:'npm run release',description:'Build the installer',directory:'C:/work/app'}),{id:'ap',kind:'command',text:'Build the installer',command:'npm run release',directory:'C:/work/app',options:[{label:'Allow once',value:'once'},{label:'Deny',value:'deny'}]});
+ assert.deepEqual(ask('approval',{command:'git push',description:'git push'}),{id:'ap',kind:'command',text:'It asks to run a command.',command:'git push',directory:undefined,options:[{label:'Allow once',value:'once'},{label:'Deny',value:'deny'}]},'a description that is only the command is not said twice');
+ assert.equal(ask('approval',{description:'Delete the old build folder'}).command,undefined);
+ // A plan, a project's settings, an app on this PC.
+ const plan=ask('approval',{plan:'1. Move the file.\n2. Run the tests.',description:'Plan'});
+ assert.deepEqual([plan.kind,plan.plan,plan.options.map(option=>option.label)],['plan','1. Move the file.\n2. Run the tests.',['Approve plan','Keep planning']]);
+ assert.deepEqual(ask('project-trust',{directory:'C:/work/app'}).options.map(option=>option.label),['Trust and continue','Continue without project settings']);
+ assert.deepEqual(ask('project-trust',{sourceDiscovery:true}).options.map(option=>option.label),['Trust and continue','Skip this operation']);
+ const screen=ask('approval',{screenApp:'Notepad',description:'Use Notepad'});
+ assert.deepEqual([screen.kind,screen.text,screen.options.map(option=>[option.label,option.value])],['screen','Use Notepad',[['Allow for this chat','once'],['No','deny']]]);
+ // A question: one question with a few choices, one to pick, gets a button for each; anything else is answered in the chat.
+ const one=ask('clarify',{question:'Which side should the cards sit on?',choices:['Right (Recommended)','Left']});
+ assert.deepEqual(one,{id:'ap',kind:'question',text:'Which side should the cards sit on?',options:[{label:'Right',value:'Right (Recommended)'},{label:'Left',value:'Left'}]},'the answer sent is the choice as the chat wrote it');
+ assert.deepEqual(ask('clarify',{question:'What should it be called?'}).options,[],'a question to be written');
+ assert.deepEqual(ask('clarify',{question:'Which of these?',choices:['A','B'],multi_select:true}).options,[],'several may be picked');
+ assert.deepEqual(ask('clarify',{questions:[{qid:'1',question:'First?',choices:['A','B']},{qid:'2',question:'Second?',choices:['C','D']}]}).options,[],'several questions');
+ assert.deepEqual(ask('clarify',{question:'Which?',choices:['A','B','C','D','E']}).options,[],'more choices than a card holds');
+ // What the voice says for each.
+ assert.equal(askWords(one),'Which side should the cards sit on?');
+ assert.equal(askWords(plan),'My plan is ready for you to review.');
+ assert.equal(askWords(ask('project-trust',{})),'This project has settings for you to review.');
+ assert.equal(askWords(ask('approval',{command:'npm run release',description:'Build the installer'})),'I need your approval. Build the installer');
+ assert.equal(askWords(ask('approval',{command:'git push'})),'I need your approval. I want to run a command.','a command is not read out');
+ assert.equal(askWords(ask('approval',{screenApp:'Notepad'})),'I need your approval. I want to use an app on this PC.');
+});
+
+test('what a card shows of its chat: its last reply, what he last said to it, and since when it works',()=>{
+ const own=(id:string,status:string,created:number,extra:Record<string,unknown>={})=>({id,chatId:'a',status,created,prompt:'',text:'',...extra}) as unknown as Turn;
+ const spoken=(text:string)=>!!text.trim();
+ const turns=[own('t1','completed',1,{prompt:'Make the cards bigger.',text:'Done, they are bigger.'}),own('t2','completed',2,{prompt:'ignored',text:'A check ran.',automatic:{originTurnId:'t1',taskId:'task'}}),own('t3','running',3,{prompt:'  And  the\nfooter? ',text:'Looking.'})];
+ assert.deepEqual(roomLast(turns,spoken),{turnId:'t1',text:'Done, they are bigger.'},'a reply still being written is not the last reply, nor is an automatic one');
+ assert.deepEqual(roomLast([own('t','failed',1,{text:'Half.'})],spoken),{turnId:'',text:''});
+ assert.deepEqual(roomLast([own('t','partial',1,{text:'Half.'})],spoken),{turnId:'t',text:'Half.'});
+ // A parallel group: its answers together, those that have words.
+ const group=[own('g','completed',5,{jobs:['j1','j2','j3']}),own('j1','completed',5,{parentTurnId:'g',text:'First answer.'}),own('j2','failed',5,{parentTurnId:'g',text:'Broken.'}),own('j3','completed',5,{parentTurnId:'g',text:'Third answer.'})];
+ assert.deepEqual(roomLast(group,spoken),{turnId:'g',text:'First answer.\n\nThird answer.'});
+ assert.deepEqual(roomAsked(turns),{text:'And the footer?',at:3},'his newest words, on one line');
+ assert.equal(roomAsked([own('t','completed',1)]),undefined);
+ assert.ok(roomAsked([own('t','completed',1,{prompt:'word '.repeat(80)})])!.text.endsWith('…'));
+ assert.equal(roomSince(turns),3);assert.equal(roomSince(turns.slice(0,2)),0,'a chat writing nothing');
 });

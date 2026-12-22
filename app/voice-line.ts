@@ -7,10 +7,12 @@
 /** A picture in a reply (a `::preview` line): what it points at, and the piece of the reply it comes with. */
 export interface LinePicture {href:string;piece:number}
 // turnId: the message the reply answers, for its pictures. stopped: the floor was taken back from it part-way (it
-// stays set while the reply carries on, until it has been heard).
-export interface LineEntry {id:string;chatId:string;turnId:string;key:string;owner:number;pieces:string[];pictures:LinePicture[];voice:unknown;from:number;piece:number;now:boolean;stopped:boolean;title:string;app:string}
+// stays set while the reply carries on, until it has been heard). urgent: its chat is stopped until the owner answers
+// (a question, an approval), so it speaks before those that only have news. at: when it joined, for how long it has
+// waited.
+export interface LineEntry {id:string;chatId:string;turnId:string;key:string;owner:number;pieces:string[];pictures:LinePicture[];voice:unknown;from:number;piece:number;now:boolean;stopped:boolean;title:string;app:string;urgent?:boolean;at?:number}
 /** What every window is told: who is speaking, who waits, in order, and who was heard last. */
-export interface LineRow {id:string;chatId:string;title:string;app:string;pieces:number;pictures:number}
+export interface LineRow {id:string;chatId:string;title:string;app:string;pieces:number;pictures:number;urgent?:boolean;at?:number}
 /** A row with its words: the pieces, the one being read, and its pictures. */
 export interface LineSpoken extends LineRow {turnId:string;text:string[];piece:number;shown:LinePicture[]}
 // paused: the reply the floor was taken back from, while the line is held or a window records. aside: the replies set
@@ -35,9 +37,13 @@ const HEARD=12;
 
 export class VoiceLine {
  private floor:LineEntry|null=null;private waiting:LineEntry[]=[];private aside:LineEntry[]=[];private heard:LineEntry[]=[];private held=false;private quiet=false;private turns=true;private muted=new Set<string>();rate=1;
- // alive: whether a window can still play its entries.
- constructor(private out:Out,private alive:(owner:number)=>boolean){}
- private row=(entry:LineEntry):LineRow=>({id:entry.id,chatId:entry.chatId,title:entry.title,app:entry.app,pieces:entry.pieces.length,pictures:entry.pictures.length});
+ // sole: the one chat that may speak by itself for now (the Room has it open); the others wait. resting: the pause
+ // between one reply read to its end and the next.
+ private sole='';private resting=false;private rests=0;
+ // alive: whether a window can still play its entries. rest: waits a moment, then calls back (Koan 2026-12-22: a pause
+ // between two speakers, so what is said next goes to the chat meant); without it the next one starts at once.
+ constructor(private out:Out,private alive:(owner:number)=>boolean,private rest?:(then:()=>void)=>void){}
+ private row=(entry:LineEntry):LineRow=>({id:entry.id,chatId:entry.chatId,title:entry.title,app:entry.app,pieces:entry.pieces.length,pictures:entry.pictures.length,...(entry.urgent?{urgent:true}:{}),...(entry.at?{at:entry.at}:{})});
  private spoken=(entry:LineEntry,piece:number):LineSpoken=>({...this.row(entry),turnId:entry.turnId,text:entry.pieces,piece,shown:entry.pictures});
  view():LineView{
   const front=this.waiting[0];
@@ -49,6 +55,9 @@ export class VoiceLine {
  /** Chats muted in the Room (Koan 2026-12-19): their replies join the line and wait there, never read by themselves;
   * a press plays one. A chat removed from the Room is muted too. */
  mute(chatIds:string[]){this.muted=new Set(chatIds);this.advance();this.out.changed();}
+ /** The Room has one chat open (Koan 2026-12-22): only that chat speaks by itself, and the others wait in the line
+  * until it is closed (''). A press still plays any of them. */
+ only(chatId:string){if(this.sole===chatId)return;this.sole=chatId;this.advance();this.out.changed();}
  /** How much faster than its own speed each voice reads. Whoever is speaking starts the piece it is in again at the
   * new speed (Koan 2026-12-13: the button changed nothing he could hear). */
  speed(rate:number){
@@ -60,7 +69,7 @@ export class VoiceLine {
  entryOf(chatId:string,turnId:string){return [...(this.floor?[this.floor]:[]),...this.waiting,...this.aside,...this.heard].find(entry=>chatId&&turnId&&entry.chatId===chatId&&entry.turnId===turnId)?.id||'';}
  has(id:string){return this.floor?.id===id||this.waiting.some(entry=>entry.id===id)||this.aside.some(entry=>entry.id===id);}
  // stopped stays set on a reply that carries on, so the line knows the owner broke into it (join).
- private give(entry:LineEntry){this.floor=entry;entry.piece=entry.from;this.out.play(entry.owner,entry);}
+ private give(entry:LineEntry){this.floor=entry;this.resting=false;entry.piece=entry.from;this.out.play(entry.owner,entry);}
  // The floor goes back to the front of the line; its window reports where it stopped (at).
  private back(){const entry=this.floor;if(!entry)return;this.floor=null;entry.stopped=true;entry.from=entry.piece;this.waiting.unshift(entry);this.out.yield(entry.owner,entry.id);}
  // The floor is set aside, half heard: it keeps its place and waits for its chat to be pressed. A voice sample (no
@@ -72,14 +81,23 @@ export class VoiceLine {
  // Heard: the last reply of each chat, newest first. A voice sample (no chat) is not kept.
  private keep(entry:LineEntry){entry.stopped=false;if(entry.chatId)this.heard=[entry,...this.heard.filter(row=>row.chatId!==entry.chatId)].slice(0,HEARD);}
  private advance(){
-  if(this.floor||this.held||this.quiet||!this.turns)return;
-  for(let index=0;index<this.waiting.length;){const next=this.waiting[index];if(this.muted.has(next.chatId)){index++;continue;}this.waiting.splice(index,1);if(this.alive(next.owner)){this.give(next);return;}}
+  if(this.floor||this.held||this.quiet||!this.turns||this.resting)return;
+  for(let index=0;index<this.waiting.length;){const next=this.waiting[index];if(this.muted.has(next.chatId)||this.sole&&next.chatId!==this.sole){index++;continue;}this.waiting.splice(index,1);if(this.alive(next.owner)){this.give(next);return;}}
+ }
+ // After a reply read to its end the line rests a moment before the next one starts; with nobody waiting there is
+ // nothing to rest before. A rest that something else ended (a reply heard by hand) does not end a later one.
+ private pause(){
+  if(!this.rest||!this.waiting.length){this.advance();return;}
+  const mine=++this.rests;
+  this.resting=true;this.rest(()=>{if(!this.resting||mine!==this.rests)return;this.resting=false;this.advance();this.out.changed();});
  }
  /** A reply joins the end of the line. now: asked for by hand (Listen), so it takes the floor at once, even while the
   * line is held; whoever was speaking waits at the front. A newer reply from a chat takes the place of that chat's
   * older one that the owner broke into (Koan 2026-12-13: the latest one should play): one set aside half heard
   * leaves the line; one stopped part-way by a recording or the hold, waiting or carrying on since, gives the newer
-  * reply its place. One that was never broken into keeps its turn. False when the entry is already in the line. */
+  * reply its place. One that was never broken into keeps its turn. An urgent one (its chat is stopped until the owner
+  * answers) goes before those that only have news, behind any other urgent one and behind a reply already begun.
+  * False when the entry is already in the line. */
  join(entry:Omit<LineEntry,'from'|'piece'|'stopped'>){
   if(this.has(entry.id))return false;
   const row:LineEntry={...entry,from:0,piece:0,stopped:false};
@@ -96,13 +114,17 @@ export class VoiceLine {
   }
   if(row.now){this.back();this.give(row);}
   else if(floor)this.give(row);
-  else{if(place>=0)this.waiting.splice(place,0,row);else this.waiting.push(row);this.advance();}
+  else{
+   const news=row.urgent?this.waiting.findIndex(old=>!old.urgent&&!old.stopped):-1;
+   if(place>=0)this.waiting.splice(place,0,row);else if(news>=0)this.waiting.splice(news,0,row);else this.waiting.push(row);
+   this.advance();
+  }
   this.out.changed();return true;
  }
  /** The window read the entry to its end (finished), or its reader stopped it: either way it has been heard. A window
   * whose floor was just taken back may still say it finished: then the entry does not wait on. */
  ended(id:string,owner:number,finished=true){
-  if(this.floor?.id===id&&this.floor.owner===owner){this.keep(this.floor);this.floor=null;this.advance();this.out.changed();return;}
+  if(this.floor?.id===id&&this.floor.owner===owner){this.keep(this.floor);this.floor=null;this.pause();this.out.changed();return;}
   const late=finished&&[...this.waiting,...this.aside].find(row=>row.id===id&&row.owner===owner);
   if(late){this.waiting=this.waiting.filter(row=>row!==late);this.aside=this.aside.filter(row=>row!==late);this.keep(late);this.out.changed();}
  }
@@ -129,8 +151,18 @@ export class VoiceLine {
   this.keep(gone[gone.length-1]);this.advance();this.out.changed();return true;
  }
  /** The owner turned to another chat that has nothing to read: whoever is speaking stops at once and is set aside,
-  * and the line goes on with whoever is next. */
- away(){if(!this.floor)return;this.park();this.advance();this.out.changed();}
+  * and the line goes on with whoever is next. hold: the line is held instead, so nobody starts speaking while the
+  * owner talks to that chat (Koan 2026-12-22); Carry on, or hearing one, lets it go. */
+ away(hold=false){
+  if(!this.floor&&!(hold&&!this.held))return;
+  this.park();if(hold)this.held=true;else this.advance();this.out.changed();
+ }
+ /** An entry leaves the line unread, wherever it is: what it asked has been answered. */
+ gone(id:string){
+  if(this.floor?.id===id){const entry=this.floor;this.floor=null;this.out.yield(entry.owner,entry.id);this.out.drop(entry.owner,entry.id);this.advance();this.out.changed();return true;}
+  const entry=[...this.waiting,...this.aside].find(row=>row.id===id);if(!entry)return false;
+  this.waiting=this.waiting.filter(row=>row!==entry);this.aside=this.aside.filter(row=>row!==entry);this.out.drop(entry.owner,entry.id);this.out.changed();return true;
+ }
  /** Hear this one: a waiting entry jumps the line; one set aside half heard picks up where it was left; with again,
   * or for one already heard, it is read from its start. Whoever was speaking is set aside. player: the window that
   * reads it when its own window has gone. Lets go of a held line. */
