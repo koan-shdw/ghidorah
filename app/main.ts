@@ -26,7 +26,7 @@ import {readChatLayout} from './chat-layout';
 import {readAlwaysOn,loginItem,keepAwake} from './always-on';
 import {existsSync,appendFileSync,writeFileSync,copyFileSync,rmSync} from 'node:fs';
 import {appSummarySources,summaryRevision,summaryBatches,validateSummary,applyTodoTitles,appSummaryError,type AppSummary,type SummaryItem} from './app-summary';
-import {changeAppGroup,saveApp,removeApp,appTool,appFolderName,appTodo,listAppsTool,appTodoTool,appLinkTool,appUpdateTodoTool,appUpdateTool,directAppTools,updateAppTodo,linkAppChat,appChatContext,type AppTodo,type SavedApp} from './saved-apps';
+import {changeAppGroup,copyAppLinks,separateAppChats,saveApp,removeApp,appTool,appFolderName,appTodo,listAppsTool,appTodoTool,appLinkTool,appUpdateTodoTool,appUpdateTool,directAppTools,updateAppTodo,linkAppChat,appChatContext,type AppTodo,type SavedApp} from './saved-apps';
 import {app,BrowserWindow,ipcMain,dialog,Tray,Menu,Notification,nativeImage,shell,powerMonitor,powerSaveBlocker,protocol,screen,globalShortcut,webContents} from 'electron';
 import {SpeechWorker,type SpeechEvent} from './speech-worker';
 import {VoiceLine} from './voice-line';
@@ -1358,7 +1358,7 @@ export const handlers:Record<string,(args:any)=>any>={
       let newChatId:string|undefined;
       if(retry&&result.results.every(row=>row.status==='restored')){
         newChatId=sidebar.fork(chatId,{beforeTurnId:turnId});
-        for(const entry of store.all<SavedApp>('saved-app'))if(entry.chatIds.includes(chatId))saveApp(store,{id:entry.id,chatIds:[...entry.chatIds,newChatId]});
+        copyAppLinks(store,chatId,newChatId);
         win.webContents.send('select-chat',newChatId);
       }
       return {...result,newChatId};
@@ -1703,7 +1703,7 @@ app.whenReady().then(async()=>{
   app.setAppUserModelId(dev?'app.trismegistus.dev':'app.trismegistus.desktop');
   await fs.mkdir(data,{recursive:true});
   await promisify(execFile)('icacls',[data,'/inheritance:r','/grant:r',`${process.env.USERDOMAIN}\\${process.env.USERNAME}:(OI)(CI)F`,'/grant:r','SYSTEM:(OI)(CI)F'],{windowsHide:true});
-  store=new Store(path.join(data,'chat.sqlite'));timing.wrapStore(store);workNotifications=new WorkNotifications(store);sidebar=new Sidebar(store);sidebar.initialize();health=new AccountHealth(store);store.interrupt();store.initializeWorkingFolder();store.initializeNativeMemoryIsolation();store.initializeToolContext();
+  store=new Store(path.join(data,'chat.sqlite'));timing.wrapStore(store);workNotifications=new WorkNotifications(store);sidebar=new Sidebar(store);sidebar.initialize();health=new AccountHealth(store);store.interrupt();store.initializeWorkingFolder();store.initializeNativeMemoryIsolation();store.initializeToolContext();separateAppChats(store);
   browserPreviews=new BrowserPreviews(store,data,defaultFolder,url=>shell.openExternal(url));
   inlinePreviews=new InlinePreviews(store,data);protocol.handle('tris-inline',request=>inlinePreviews.response(request));
   for(const c of store.all<Chat>('chat'))store.update<Chat>('chat',c.id,{runtimeId:null});

@@ -2,7 +2,7 @@
 import {handoverStart,pushText,seriesTitles,unpushed} from '../../handover';
 import {checkHandover} from '../../handover-check';
 import type {Routine} from '../../routines';
-import {saveApp,type SavedApp} from '../../saved-apps';
+import {copyAppLinks} from '../../saved-apps';
 import type {Chat,Turn} from '../../types';
 import {data,emit,goals,managingChats,sidebar,store,win} from '../../main';
 import {configure} from '../backend';
@@ -51,7 +51,7 @@ export const handoverHandlers:Record<string,(args:any)=>any>={
         store.update<Chat>('chat',old.id,{title:titles.old,handover:{stage:'live',newChatId:id,mode:oldProject.mode,pushedToOld:null,pushedToNew:turn.id}});
         for(const routine of store.all<Routine>('routine'))if(routine.chatId===old.id)store.put('routine',{...routine,chatId:id});
         if(goals.get(old.id))goals.clear(old.id);
-        for(const entry of store.all<SavedApp>('saved-app'))if(entry.chatIds.includes(old.id))saveApp(store,{id:entry.id,chatIds:[...entry.chatIds,id]});
+        copyAppLinks(store,old.id,id);
       });
       // The old chat reads but does not change files until Close brings its own mode back.
       if(oldProject.mode!=='plan')await changeProjectMode(oldProject.id,'plan').catch(error=>store.update<Chat>('chat',old.id,{engineNotice:'Could not switch this chat to Plan mode: '+String(error).replace(/^Error: /,'')}));

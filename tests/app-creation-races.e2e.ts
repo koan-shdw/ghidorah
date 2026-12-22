@@ -14,14 +14,17 @@ try{
  await app.evaluate(({app,BrowserWindow})=>{for(const w of BrowserWindow.getAllWindows())w.webContents.setBackgroundThrottling(false);app.on('browser-window-created',(_e,w)=>w.webContents.setBackgroundThrottling(false));BrowserWindow.prototype.show=function(){};BrowserWindow.prototype.showInactive=function(){};BrowserWindow.prototype.focus=function(){};});
  const page=await mainWindow(app),call=(method:string,args:any={})=>page.evaluate(({method,args})=>window.desktop.invoke(method,args),{method,args});
  await pollState(page,state=>!!state.claude?.models?.length);await call('wizardFinish');await call('workingFolder',{folder});
- const chats=[await call('newChat'),await call('newChat')];for(const chatId of chats)await call('addModel',{chatId,model:'claude-code:haiku'});
+ const chats=[await call('newChat'),await call('newChat'),await call('newChat'),await call('newChat')];for(const chatId of chats)await call('addModel',{chatId,model:'claude-code:haiku'});
  let snapshot=await call('state');const projects=chats.map(chatId=>snapshot.chats.find((chat:any)=>chat.id===chatId).projectId);for(const projectId of projects)await call('mode',{projectId,mode:'bypass'});
  const submit=async(chatId:string,name:string,repositories?:string[])=>{const id=crypto.randomUUID();await call('submit',{id,chatId,text:JSON.stringify({action:'mcp',server:'ghidorah',tool:'create_app',arguments:{name,description:'Request from '+chatId,...(repositories?{repositories}:{})}}),models:['claude-code:haiku']});return id;};
- for(const name of ['Concurrent existing','Concurrent new']){
-  const ids=await Promise.all(chats.map(chatId=>submit(chatId,name,name.endsWith('existing')?['existing']:undefined)));
+ // A chat belongs to one app, so each name is asked for by its own two chats.
+ for(const [index,name] of ['Concurrent existing','Concurrent new'].entries()){
+  const pair=chats.slice(index*2,index*2+2),ids=await Promise.all(pair.map(chatId=>submit(chatId,name,name.endsWith('existing')?['existing']:undefined)));
   snapshot=await pollState(page,state=>ids.every(id=>state.turns.some(turn=>turn.id===id&&turn.status==='completed')));
-  const rows=snapshot.savedApps.filter((row:any)=>row.name===name);assert.equal(rows.length,1);assert.deepEqual(new Set(rows[0].chatIds),new Set(chats));
+  const rows=snapshot.savedApps.filter((row:any)=>row.name===name);assert.equal(rows.length,1);assert.deepEqual(new Set(rows[0].chatIds),new Set(pair));
  }
+ // A chat that has an app asks for another: the app is saved and the chat stays where it is.
+ {const id=await submit(chats[0],'Concurrent new');snapshot=await pollState(page,state=>state.turns.some(turn=>turn.id===id&&turn.status==='completed'));assert.deepEqual(new Set(snapshot.savedApps.find((row:any)=>row.name==='Concurrent new').chatIds),new Set(chats.slice(2)));assert.ok(snapshot.savedApps.find((row:any)=>row.name==='Concurrent existing').chatIds.includes(chats[0]));}
  // Hold only the first realpath of the working folder. This lands inside createApp,
  // after its entry permission check and before any requested filesystem effect.
  await app.evaluate(({},{folder})=>{const scope=globalThis as any,io=process.getBuiltinModule('fs/promises') as any,realpath=io.realpath;scope.creationHeld=false;io.realpath=async(file:any,...rest:any[])=>{if(String(file).toLowerCase()===folder.toLowerCase()&&new Error().stack?.includes('createAppRecord')){io.realpath=realpath;scope.creationHeld=true;await new Promise(resolve=>scope.creationRelease=resolve);}return realpath(file,...rest);};},{folder});

@@ -37,14 +37,13 @@ try{
  const menuBox=await page.getByRole('menu',{name:'Video Dancer Studio actions',exact:true}).boundingBox();assert.ok(menuBox&&menuBox.x>=0&&menuBox.y>=0&&menuBox.x+menuBox.width<=1100&&menuBox.y+menuBox.height<=800);
  await screenshot('app-menu.png');
  await page.locator('.app-overview-header').click({position:{x:250,y:70}});assert.equal(await page.getByRole('menu').count(),0,'Outside click closes the menu');
- // Chat context menu links are independent of sidebar folders and can target multiple apps.
+ // Chat context menu links are independent of sidebar folders. A chat belongs to one app, so picking another moves it.
  await page.getByRole('button',{name:'Chats',exact:true}).click();
  const extra=await call('savedAppSave',{name:'Sprite Dancer'});
  const row=()=>page.locator('[data-chat-id="'+chatId+'"]');
  const menuLink=async(label:string)=>{await row().click({button:'right'});await page.getByRole('menuitem',{name:'App',exact:true}).click();await page.getByRole('menuitem',{name:label,exact:true}).click();};
- await menuLink('Sprite Dancer');await pollState(page,s=>s.savedApps?.find(a=>a.id===extra.id)?.chatIds.includes(chatId)===true);
- await menuLink('Video Dancer Studio');await pollState(page,s=>s.savedApps?.find(a=>a.id===first.id)?.chatIds.includes(chatId)===false);
- assert.ok((await call('state')).savedApps.find((a:any)=>a.id===extra.id).chatIds.includes(chatId));
+ await menuLink('Sprite Dancer');await pollState(page,s=>s.savedApps?.find(a=>a.id===extra.id)?.chatIds.includes(chatId)===true&&s.savedApps?.find(a=>a.id===first.id)?.chatIds.includes(chatId)===false);
+ await menuLink('Sprite Dancer');await pollState(page,s=>s.savedApps?.find(a=>a.id===extra.id)?.chatIds.includes(chatId)===false);
  await menuLink('Video Dancer Studio');await pollState(page,s=>s.savedApps?.find(a=>a.id===first.id)?.chatIds.includes(chatId)===true);
  const extras=[extra.id];for(let i=0;i<9;i++)extras.push((await call('savedAppSave',{name:'Project '+(i+1)})).id);
  const grid=page.locator('.saved-app-grid');await page.locator('.saved-app-tile').nth(10).waitFor();

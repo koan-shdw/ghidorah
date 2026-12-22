@@ -328,6 +328,7 @@
   ]},
   {"version":"0.1.65","date":"2026-12-22","notes":[
     "Claude Opus 5.6 and Sonnet 5.6: update Claude Code to 2.1.354 or later and both are in the model menu. Chats and defaults set to Opus or Sonnet move to 5.6; Opus 5.5 and Sonnet 5.5 stay in the menu.",
-    "The reply's checklist works on the newer Claude models (Opus 5.6, Sonnet 5.6, Fable), where Claude Code had turned its task list off, and in chats without a folder."
+    "The reply's checklist works on the newer Claude models (Opus 5.6, Sonnet 5.6, Fable), where Claude Code had turned its task list off, and in chats without a folder.",
+    "A chat belongs to one app. Mentioning another app no longer links the chat to it; the Room, app icons, voices, the chat list and app summaries follow that one app. Picking another app in a chat's App menu moves the chat. Chats that were in several apps keep one."
   ]}
 ]

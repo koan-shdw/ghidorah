@@ -18,7 +18,7 @@ import {previewable} from '../../preview-files';
 import {questionResult} from '../../questions';
 import {redactPastedKeys} from '../../redaction';
 import {bindingDigest} from '../../remote-code';
-import {SavedApp,saveApp} from '../../saved-apps';
+import {copyAppLinks} from '../../saved-apps';
 import {SIDE_SUMMARY_SOURCE,SIDE_SUMMARY_SYSTEM,sideChatDraft,sideChatNew} from '../../side-chat';
 import {turnsText} from '../../handover';
 import type {Approval,Chat,SideAnswer,ToolCall,Turn} from '../../types';
@@ -101,7 +101,7 @@ export const chatsHandlers:Record<string,(args:any)=>any>={
     const turn=store.get<Turn>('turn',turnId);
     if(turn.chatId!==chatId)throw Error('This message belongs to another chat.');
     const id=await handlers.sidebarChat({action:'fork',chatId,beforeTurnId:turnId});
-    for(const entry of store.all<SavedApp>('saved-app'))if(entry.chatIds.includes(chatId))saveApp(store,{id:entry.id,chatIds:[...entry.chatIds,id]});
+    copyAppLinks(store,chatId,id);
     emit();win.webContents.send('select-chat',id);
     if(!process.argv.includes('--hidden')){win.show();win.focus();}
     return id;

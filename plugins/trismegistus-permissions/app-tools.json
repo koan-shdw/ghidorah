@@ -74,7 +74,7 @@
   },
   {
     "name": "link_app_chat",
-    "description": "Link this chat to a saved app when the conversation concerns that app. Use a known app ID/name; list_apps supplies missing details. Chats may link to multiple apps. Set linked:false only when the user asks to unlink this chat.",
+    "description": "Link this chat to the one saved app it is about. A chat belongs to one app: this does nothing when the chat already has an app, and another app being mentioned or worked on is no reason to link it. Use a known app ID/name; list_apps supplies missing details. Set linked:false only when the user asks to unlink this chat.",
     "inputSchema": {
       "type": "object",
       "properties": {

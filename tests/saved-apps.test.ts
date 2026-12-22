@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Store} from '../app/store';
-import {saveApp,removeApp,appTurnOwners,appFolderName,appTodo,updateAppTodo,linkAppChat,appChatContext,changeAppGroup} from '../app/saved-apps';
+import {saveApp,removeApp,appTurnOwners,appFolderName,appTodo,updateAppTodo,linkAppChat,appChatContext,changeAppGroup,copyAppLinks,separateAppChats} from '../app/saved-apps';
 import {handover} from '../app/history';
 test('app folders preserve app data, reject invalid moves and ungroup apps when removed',()=>{
  const store=new Store(':memory:'),chat=store.chat(store.project().id),first=saveApp(store,{name:'Core',chatIds:[chat.id],ideas:'Keep this',repositories:['I:/DEV/Core']}),second=saveApp(store,{name:'Experiment'});
@@ -60,8 +60,9 @@ test('app links preserve metadata, deduplicate and resolve child chats to the pa
  const store=new Store(':memory:'),project=store.project(),a=store.chat(project.id),b=store.chat(project.id),child=store.chat(project.id);
  store.update<import('../app/types').Chat>('chat',child.id,{parentChatId:a.id});
  const first=saveApp(store,{name:'Video Dancer',stage:'Beta',ideas:'Keep',repositories:['vi-dancer']}),second=saveApp(store,{name:'Sprite Dancer'});
- linkAppChat(store,first.id,child.id,true);linkAppChat(store,first.id,a.id,true);linkAppChat(store,first.id,b.id,true);linkAppChat(store,second.id,a.id,true);
+ linkAppChat(store,first.id,child.id,true);linkAppChat(store,first.id,a.id,true);linkAppChat(store,first.id,b.id,true);
  let saved=store.get<any>('saved-app',first.id);assert.deepEqual(saved.chatIds,[a.id,b.id]);assert.equal(saved.ideas,'Keep');assert.deepEqual(saved.repositories,['vi-dancer']);
+ linkAppChat(store,second.id,child.id,true);assert.deepEqual(store.get<any>('saved-app',first.id).chatIds,[b.id],'A link the user makes moves the chat');
  linkAppChat(store,first.id,child.id,false);assert.deepEqual(store.get<any>('saved-app',first.id).chatIds,[b.id]);assert.deepEqual(store.get<any>('saved-app',second.id).chatIds,[a.id]);
  const title='Use PDMD https://pdmd2026.github.io/';store.transaction(()=>{const todo=appTodo(store,{app:first.id,title})!;linkAppChat(store,todo.appId,a.id,true);});assert.equal(appTodo(store,{app:first.id,title})!.chatId,undefined);assert.equal(store.all('app-todo').length,1);
  assert.throws(()=>store.transaction(()=>{const todo=appTodo(store,{app:first.id,title:'Rollback'})!;linkAppChat(store,todo.appId,'missing',true);}));assert.equal(store.all('app-todo').length,1);
@@ -86,4 +87,32 @@ test('only linked development apps advertise map retrieval without injecting ful
  assert.match(prompt,/\.repo-map\/index.txt/);assert.match(prompt,/continue with source search/);
  assert.ok(context.length<2000,'App orientation should advertise retrieval without loading source into the prompt');
  linkAppChat(store,app.id,chat.id,false);assert.doesNotMatch(appChatContext(store,chat),/repoMap/);store.db.close();
+});
+test('a chat belongs to one app: the model links only a chat without one and the user moves it',()=>{
+ const store=new Store(':memory:'),p=store.project(),chat=store.chat(p.id),fork=store.chat(p.id);
+ const ghidorah=saveApp(store,{name:'Ghidorah',chatIds:[chat.id]}),video=saveApp(store,{name:'Video Dancer'});
+ const ids=(app:{id:string})=>store.get<any>('saved-app',app.id).chatIds;
+ linkAppChat(store,video.id,chat.id,true,'model');assert.deepEqual(ids(video),[],'Naming a second app does not link the chat to it');assert.deepEqual(ids(ghidorah),[chat.id]);
+ assert.match(appChatContext(store,chat),/belongs to the saved app "Ghidorah"/);assert.doesNotMatch(appChatContext(store,chat),/At the start/);
+ copyAppLinks(store,chat.id,fork.id);assert.deepEqual(ids(ghidorah),[chat.id,fork.id],'A fork joins the one app');assert.deepEqual(ids(video),[]);
+ linkAppChat(store,video.id,chat.id,true);assert.deepEqual(ids(video),[chat.id],'A link the user makes moves the chat');assert.deepEqual(ids(ghidorah),[fork.id]);
+ assert.deepEqual(store.get<any>('saved-app',ghidorah.id).unlinkedChatIds,[chat.id]);
+ linkAppChat(store,video.id,chat.id,false);linkAppChat(store,ghidorah.id,chat.id,true,'model');assert.deepEqual(ids(ghidorah),[fork.id],'The app it was moved from stays off');
+ const sprite=saveApp(store,{name:'Sprite Dancer',chatIds:[fork.id]});assert.deepEqual(ids(sprite),[fork.id]);assert.deepEqual(ids(ghidorah),[],'A chat an app is saved with leaves the other app');
+ saveApp(store,{id:ghidorah.id,stage:'Beta'});assert.deepEqual(ids(sprite),[fork.id],'An ordinary save moves nothing');
+ store.db.close();
+});
+test('chats left in several apps keep one: the links the model made come off, then the older app',()=>{
+ const store=new Store(':memory:'),p=store.project(),[plain,mentioned,both,single]=[0,1,2,3].map(()=>store.chat(p.id));
+ const video=saveApp(store,{name:'Video Dancer'}),ghidorah=saveApp(store,{name:'Ghidorah'}),sprite=saveApp(store,{name:'Sprite Dancer'});
+ // Earlier versions saved a chat in several apps; saveApp no longer does, so the rows are written directly.
+ store.update<any>('saved-app',video.id,{chatIds:[plain.id,mentioned.id,both.id]});store.update<any>('saved-app',ghidorah.id,{chatIds:[plain.id,mentioned.id]});store.update<any>('saved-app',sprite.id,{chatIds:[both.id,single.id]});
+ const link=(chatId:string,app:string,started:number)=>store.put('tool',{id:crypto.randomUUID(),turnId:store.accept(crypto.randomUUID(),chatId,'Work').id,name:'mcp__ghidorah__link_app_chat',args:{app,linked:true},result:null,status:'completed',started});
+ link(mentioned.id,ghidorah.id,1);link(both.id,'sprite dancer',1);link(both.id,video.id,2);link(single.id,video.id,1);
+ const ids=(app:{id:string})=>store.get<any>('saved-app',app.id).chatIds;
+ assert.deepEqual(separateAppChats(store).map(row=>[row.chatId,row.kept,row.dropped]),[[plain.id,'Ghidorah',['Video Dancer']],[mentioned.id,'Video Dancer',['Ghidorah']],[both.id,'Sprite Dancer',['Video Dancer']]]);
+ assert.deepEqual(ids(video),[mentioned.id]);assert.deepEqual(ids(ghidorah),[plain.id]);assert.deepEqual(ids(sprite),[both.id,single.id]);
+ assert.deepEqual(store.get<any>('saved-app',video.id).unlinkedChatIds,[plain.id,both.id]);
+ linkAppChat(store,video.id,plain.id,true,'model');assert.deepEqual(ids(video),[mentioned.id],'The link that came off stays off');
+ assert.deepEqual(separateAppChats(store),[]);store.db.close();
 });

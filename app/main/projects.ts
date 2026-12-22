@@ -3,7 +3,7 @@ import {hasWork} from './turns';
 import {existingAppPath} from '../app-repositories';
 import {backend,checkpointChanging,coordination,createAppLocks,creatingProjects,data,emit,folderChanging,folderRecoveryRequired,gitOperation,modeChanges,native,pluginControllers,preparing,refreshAppLights,sideChatOpening,startingAppTasks,store,submittingChats,terminals,voiceWindow,workspaceDrafts,workspaceWindows} from '../main';
 import {redactPastedKeys} from '../redaction';
-import {AppTodo,SavedApp,appFolderName,appTodo,linkAppChat,saveApp,updateAppTodo} from '../saved-apps';
+import {AppTodo,SavedApp,appFolderName,appTodo,chatApp,linkAppChat,saveApp,updateAppTodo} from '../saved-apps';
 import type {Chat,Mode,Project,Turn} from '../types';
 import {workspacePath} from '../workspace-files';
 import {nativeImage} from 'electron';
@@ -31,7 +31,7 @@ export function workingDirectory(project:Project){
 }
 // App tools use the desktop's store, just like the form. Existing repositories are registered in place.
 export function listAppTasks(chat:Chat){const root=chat.parentChatId||chat.id;return store.all<SavedApp>('saved-app').map(({id,name,stage,current,repositories,chatIds})=>({id,name,stage,current,repositories:repositories||[],linked:chatIds.includes(root),todos:store.all<AppTodo>('app-todo').filter(todo=>todo.appId===id)}));}
-export function addAppTask(chat:Chat,args:any){if(projectFor(chat).mode==='plan')throw Error('Plan mode permits inspection and proposals only.');const todo=store.transaction(()=>{const value=appTodo(store,{app:args?.app,title:redactPastedKeys(backend.scrubber.text(String(args?.title||'')))});linkAppChat(store,value!.appId,chat.id,true,'model');return value;});emit();return todo;}
+export function addAppTask(chat:Chat,args:any){if(projectFor(chat).mode==='plan')throw Error('Plan mode permits inspection and proposals only.');const todo=appTodo(store,{app:args?.app,title:redactPastedKeys(backend.scrubber.text(String(args?.title||'')))});emit();return todo;}
  
 export function updateAppTask(chat:Chat,args:any,turnId:string){
  let result;
@@ -46,7 +46,8 @@ export function updateAppTask(chat:Chat,args:any,turnId:string){
  }
  emit();return result;
 }
-export function linkCurrentApp(chat:Chat,args:any){const app=linkAppChat(store,args?.app,chat.id,args?.linked,'model');emit();return {id:app.id,app:app.name,linked:app.chatIds.includes(chat.parentChatId||chat.id),userUnlinked:!!app.unlinkedChatIds?.includes(chat.parentChatId||chat.id)};}
+// A link the model asks for on a chat that has an app is refused, and the reply says which app the chat belongs to.
+export function linkCurrentApp(chat:Chat,args:any){const app=linkAppChat(store,args?.app,chat.id,args?.linked,'model'),root=chat.parentChatId||chat.id,home=chatApp(store,root);emit();return {id:app.id,app:app.name,linked:app.chatIds.includes(root),userUnlinked:!!app.unlinkedChatIds?.includes(root),...(args?.linked===true&&home&&home.id!==app.id?{chatApp:home.name,note:'Not linked: this chat belongs to '+home.name+'. A chat belongs to one app, and only the user moves it.'}:{})};}
 export async function appIcon(base:string,iconPath:unknown){
  const file=await existingAppPath(base,iconPath,data),stat=await fs.stat(file);
  if(!stat.isFile()||stat.size>250*1024||! /\.(png|jpe?g|webp)$/i.test(file))throw Error('Use a PNG, JPEG or WebP icon up to 250 KB.');
@@ -99,10 +100,12 @@ export async function createAppRecord(chat:Chat,args:any,expectedMode:Mode,start
   if(args?.register_only!==undefined&&typeof args.register_only!=='boolean')throw Error('Choose whether to register the app without creating a folder.');
   for(const [key,max] of [['stage',40],['description',2000]] as const)if(args?.[key]!==undefined&&(typeof args[key]!=='string'||args[key].length>max))throw Error('Invalid app '+key+'.');
   const known=store.all<SavedApp>('saved-app').find(app=>app.name.toLowerCase()===name.toLowerCase());
+  // The chat joins the app only when it has none: a chat belongs to one app, and the user's unlinks stand.
+  const chatIds=()=>{const now=known?store.get<SavedApp>('saved-app',known.id):undefined,own=now?.chatIds||[];return chatApp(store,root.id)||now?.unlinkedChatIds?.includes(root.id)?own:[...own,root.id];};
   if(args?.register_only&&args.repositories===undefined&&args.icon_path===undefined){
     startEffects();
-    const app=saveApp(store,{id:known?.id,name:known?.name||name,stage:args.stage??known?.stage??'',current:args.description??known?.current??'',chatIds:[...new Set([...(known?.chatIds||[]),root.id])]});
-    emit();return {id:app.id,app:app.name,folder:app.repositories?.[0]||null,repositories:app.repositories,createdFolder:false,linkedChat:root.title};
+    const app=saveApp(store,{id:known?.id,name:known?.name||name,stage:args.stage??known?.stage??'',current:args.description??known?.current??'',chatIds:chatIds()});
+    emit();return {id:app.id,app:app.name,folder:app.repositories?.[0]||null,repositories:app.repositories,createdFolder:false,linkedChat:app.chatIds.includes(root.id)?root.title:null};
   }
   if(!project.folder)throw Error('Choose a working folder in Settings first.');
   const folderName=appFolderName(name);
@@ -127,8 +130,8 @@ export async function createAppRecord(chat:Chat,args:any,expectedMode:Mode,start
   }
   check();
   startEffects();
-  const app=saveApp(store,{id:known?.id,name:known?.name||name,icon,stage:args?.stage??known?.stage??'Started',current:args?.description??known?.current??'',ideas:known?.ideas||'',planned:known?.planned||'',questions:known?.questions||'',chatIds:[...new Set([...(known?.chatIds||[]),root.id])],repositories:[...new Set([...(known?.repositories||[]),...repositories])]});
-  emit();void refreshAppLights();return {id:app.id,app:app.name,folder:repositories[0]||null,repositories:app.repositories,createdFolder,linkedChat:root.title};
+  const app=saveApp(store,{id:known?.id,name:known?.name||name,icon,stage:args?.stage??known?.stage??'Started',current:args?.description??known?.current??'',ideas:known?.ideas||'',planned:known?.planned||'',questions:known?.questions||'',chatIds:chatIds(),repositories:[...new Set([...(known?.repositories||[]),...repositories])]});
+  emit();void refreshAppLights();return {id:app.id,app:app.name,folder:repositories[0]||null,repositories:app.repositories,createdFolder,linkedChat:app.chatIds.includes(root.id)?root.title:null};
 }
 export async function writePolicy(project?:Project){
   const home=project?path.join(data,'hermes','profiles',project.profile):path.join(data,'hermes'),file=path.join(home,'trismegistus-policy.json'),temporary=file+'.'+randomUUID()+'.tmp';
