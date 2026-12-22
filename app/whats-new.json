@@ -325,5 +325,16 @@
   ]},
   {"version":"0.1.64","date":"2026-12-20","notes":[
     "MCP servers you've signed in to connect when Ghidorah starts, and every chat is told they're there. Sign in works after a failed connection, and the sign-in lasts across restarts."
+  ]},
+  {"version":"0.1.66","date":"2026-12-22","notes":[
+    "Claude Opus 5.6 and Sonnet 5.6: update Claude Code to 2.1.354 or later and both are in the model menu. Chats and defaults set to Opus or Sonnet move to 5.6; Opus 5.5 and Sonnet 5.5 stay in the menu.",
+    "The reply's checklist works on the newer Claude models (Opus 5.6, Sonnet 5.6, Fable), where Claude Code had turned its task list off, and in chats without a folder.",
+    "A chat belongs to one app. Mentioning another app no longer links the chat to it; the Room, app icons, voices, the chat list and app summaries follow that one app. Picking another app in a chat's App menu moves the chat. Chats that were in several apps keep one.",
+    "The Room is a wall of cards, one for each chat, eight at a time. A chat with something to say puts its hand up: blue for news, amber when it is stopped until you answer. Hands speak by themselves in turn, those stopped on you first, with a short pause between speakers.",
+    "The Room: click a card to turn to it, double-click to open it beside the wall; Table or Esc goes back. Short sentences are set large in the middle of the card, longer ones as ordinary text.",
+    "The Room: answer from the card. Allow once or Deny, Approve plan or Keep planning, and a question's choices are buttons on the card of the chat that asks.",
+    "The Room: the Talk bar names the chat that hears you, works by holding or by one tap (Hold | Tap), and reads your words back for three seconds before they go; Enter sends at once, Esc stops them.",
+    "The Room: drag a card between two others to move its seat, or onto another card so that chat reads the dragged one with what you say next.",
+    "The Room: Hands speak by themselves, Working chats say their updates and Keep on top are in the menu at the top right."
   ]}
 ]
