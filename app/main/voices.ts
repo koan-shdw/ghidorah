@@ -1,11 +1,11 @@
 // voices: the saved voices and the voice that speaks replies (Koan 2026-11-15); module state stays in main.ts.
-import {backend,claude,emit,heldZyphraKey,holdZyphraKey,installing,pluginRuntime,pluginsChanging,quitting,store,voiceInstall,voiceProgress} from '../main';
+import {backend,claude,emit,heldZyphraKey,holdZyphraKey,installing,line,pluginRuntime,pluginsChanging,quitting,store,voiceInstall,voiceProgress} from '../main';
 import {modelLabel} from '../models';
 import type {NativePluginInstall} from '../native-plugins';
 import {picker} from '../pickers';
 import {readReplyEngine} from '../reply-engines';
 import {activeAgents} from '../activity';
-import {NO_PLACES,ROOM_TILES,roomAsk,roomAsked,roomChats,roomDoing,roomLast,roomModels,roomPlaces,roomSaid,roomSince,type RoomView} from '../room';
+import {NO_PLACES,ROOM_TILES,roomAsk,roomAsked,roomChats,roomDoing,roomLast,roomModels,roomPlaces,roomSaid,roomSince,stillOut,type RoomView} from '../room';
 import {spokenPictures,spokenPieces,spokenText} from '../spoken-text';
 import type {SavedApp} from '../saved-apps';
 import type {Approval,Chat,Snapshot,ToolCall,Turn} from '../types';
@@ -57,9 +57,9 @@ export function roomView(state:Pick<Snapshot,'chats'|'turns'|'jobChats'|'approva
  const modelsOf=(chat:Chat)=>{const selector=chatSelector(chat);return {models:roomModels(chat,label,model=>usable.has(model)),picker:selector?label(selector):engine};};
  const places=roomSettings(),apps=store.all<SavedApp>('saved-app'),voiceOf=(chat:Chat)=>voiceForChat(voices,chat).name;
  const chats=roomChats(state.chats,state.turns,apps,voiceOf,ROOM_TILES,modelsOf,places),shown=new Set(chats.map(chat=>chat.id));
- // Swap for lists the next recent chats; those removed are listed apart, so one can be brought back.
+ // Swap for lists the next recent chats; those taken out are listed apart, so one can be brought back.
  const spare=roomChats(state.chats,state.turns,apps,voiceOf,ROOM_TILES+8,undefined,places).filter(chat=>!shown.has(chat.id)).slice(0,8);
- const removed=roomChats(state.chats.filter(chat=>places.out.includes(chat.id)),state.turns,apps,voiceOf,8,undefined,NO_PLACES);
+ const removed=roomChats(state.chats.filter(chat=>places.out.some(row=>row.id===chat.id)),state.turns,apps,voiceOf,20,undefined,NO_PLACES);
  // A working chat says the step it is on (the Thinking pill).
  const approvals=store.all<Approval>('approval'),stepsOf=(turnId:string)=>store.where<ToolCall>('tool','turnId',turnId);
  // ...and its newest update line, shown on the stage and said when nothing else is (Koan 2026-12-20).
@@ -83,10 +83,31 @@ export function roomView(state:Pick<Snapshot,'chats'|'turns'|'jobChats'|'approva
 }
 /** How the Room is set out (room.ts RoomPlaces), kept with the voices. */
 export function roomSettings(){return roomPlaces((voicesRow() as {room?:unknown}).room);}
+/** A chat taken out of the Room is back the moment it is used again: a message sent in it, from any window, or
+ * anything else that starts a turn there (the Room always shows the latest chats). It then comes off the saved list,
+ * as does one archived or deleted meanwhile. True when somebody came back. */
+export function roomReturns(){
+ const places=roomSettings();if(!places.out.length)return false;
+ const out=stillOut(places.out,id=>store.find<Chat>('chat',id),store.whereIn<Turn>('turn','chatId',places.out.map(row=>row.id)));
+ if(out.length===places.out.length)return false;
+ // What the line holds of a chat that is back (a reply that came while it was out, and waited unread) counts as
+ // heard, as on the day it was taken out: an old reply is not read aloud the moment he writes to the chat again.
+ for(const row of places.out)if(!out.includes(row))line.done(row.id);
+ store.put('settings',{...voicesRow(),room:{...places,out}});return true;
+}
 /** Read updates aloud (Koan 2026-12-20): a working chat's update lines are said in the Room; on unless switched off. */
 export function roomUpdates(){return (voicesRow() as {roomUpdates?:unknown}).roomUpdates!==false;}
-/** The chats whose replies wait until pressed: muted, or removed from the Room. */
-export const roomQuiet=()=>{const places=roomSettings();return [...places.muted,...places.out];};
+/** The chats whose replies wait until pressed: muted, or taken out of the Room. */
+export const roomQuiet=()=>{const places=roomSettings();return [...places.muted,...places.out.map(row=>row.id)];};
+// Before the windows are told of a change (emit): the chats used since they were taken out come back, and the line is
+// told who is quiet when that list has changed, so a chat that is back speaks again. Nothing is read when no row was
+// written since the last look.
+let quietAt=-1,quietTold='';
+export function tellQuiet(){
+ if(store.revision===quietAt)return;
+ roomReturns();quietAt=store.revision;
+ const quiet=roomQuiet(),mark=quiet.join();if(mark===quietTold)return;quietTold=mark;line.mute(quiet);
+}
 /** The apps as the Room draws them, and a short mark that changes when a name, an icon or an app's chats do: the Room
  * is sent them again then (Koan 2026-12-13: a chat linked to its app after the Room opened showed letters). */
 export function roomApps(){

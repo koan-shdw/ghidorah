@@ -336,5 +336,12 @@
     "The Room: the Talk bar names the chat that hears you, works by holding or by one tap (Hold | Tap), and reads your words back for three seconds before they go; Enter sends at once, Esc stops them.",
     "The Room: drag a card between two others to move its seat, or onto another card so that chat reads the dragged one with what you say next.",
     "The Room: Hands speak by themselves, Working chats say their updates and Keep on top are in the menu at the top right."
+  ]},
+  {"version":"0.1.67","date":"2026-12-24","notes":[
+    "The Room always shows your latest eight chats, the same eight your list of chats has at its top. A chat removed or swapped out is back the moment a message is sent in it, from any window. Chats removed before this version are back now, and an older chat with a reply waiting gets a card of its own after the eight.",
+    "The Room: Talk is one gesture. Tap to talk and tap again to send, or hold, talk and let go to send, with the bar, Space, Ctrl+D or a picture's microphone. Your words go at once and Esc throws them away. The Hold | Tap switch and the three second wait are gone.",
+    "The Room: Stop keeps your words on the Talk bar, unsent. Talk again to add to them, then Send or Discard.",
+    "The Room: the Talk bar draws your voice while it listens, and a right-click on it picks the microphone and the language.",
+    "The Room: closing it no longer leaves your replies waiting unread. Turning to a chat there holds the voices so you can talk to it, and that hold now ends with the Room."
   ]}
 ]

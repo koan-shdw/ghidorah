@@ -62,7 +62,8 @@ models. Chats, keys and settings stay where they are across updates.
   window shares one line of voices, so replies are read one at a time and none is dropped; the voice gives way while
   you dictate and carries on after. Kokoro says Japanese lines in Japanese, in the voice you picked. A mark in each chat's title bar shows who is speaking and how many are waiting.
 - **The Room.** One window for every chat's voice, opened from that mark or from its button under Chats on the left
-  rail. Every chat is a card on one wall, eight at a time, with its app and its chat's title top left and one sentence
+  rail. Your latest eight chats are always there, the same eight your list of chats has at its top, each a card on one
+  wall, and an older chat with a reply waiting gets a card after them. A card has its app and its chat's title top left and one sentence
   of what it last said, set large in the middle when it is short. A chat with something to say puts its hand up: blue
   for news, amber when it is stopped until you answer, and then its card holds the answers (Allow once or Deny,
   Approve plan or Keep planning, a question's choices). Hands speak by themselves in turn, those stopped on you
@@ -73,10 +74,13 @@ models. Chats, keys and settings stay where they are across updates.
   Open in browser, and a link opens with Preview in browser. A long reply scrolls and follows the part being read,
   and a box under the chat's name shows the model it answers with and lets you pick another. Table or Esc goes back
   to the wall. Pressing another chat stops whoever is speaking; a reply left half heard picks up where you left it.
-  The Talk bar names the chat that hears you, works by holding it or Space, or by one tap (Hold | Tap), and reads
-  your words back for a moment before they go. Drag a card between two others to move its seat, or onto another card
-  so that chat reads the dragged one with what you say next. Right-click a card to keep it in its seat, mute it, move
-  it, swap it for another chat or remove it from the Room. Hold the line and one Skip or Play button sit at the
+  The Talk bar names the chat that hears you. Tap it to talk and tap again to send, or hold it, talk and let go to
+  send; Space and Ctrl+D do the same, and Esc throws your words away. Stop keeps them on the bar unsent: talk again to
+  add to them, then Send or Discard. The bar draws your voice while it listens, and a right-click on it picks the
+  microphone and the language. Drag a card between two
+  others to move its seat, or onto another card so that chat reads the dragged one with what you say next. Right-click
+  a card to keep it in its seat, mute it, move it, swap it for another chat or remove it from the Room; a chat swapped
+  out or removed is back the moment a message is sent in it, from any window. Hold the line and one Skip or Play button sit at the
   foot, with a speed button for Kokoro; Hands speak by themselves, Working chats say their updates and Keep on top
   are in the menu at the top right.
 - **From your phone.** Over Telegram every chat has its own thread with a short name. A text typed there goes to that

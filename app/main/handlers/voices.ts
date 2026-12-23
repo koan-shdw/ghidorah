@@ -12,8 +12,8 @@ import {checkZyphraKey} from '../../zonos-speaker';
 import {submitTurn} from '../context';
 import {projectFor,workingDirectory} from '../projects';
 import {snapshot} from '../snapshot';
-import {replyEngine,roomApps,roomQuiet,roomSettings,roomUpdates,roomView,voiceKey,voicesInstalled,voicesRow,voicesView,zyphraEndpoint} from '../voices';
-import {askWords,roomLast,roomSaid} from '../../room';
+import {replyEngine,roomApps,roomQuiet,roomSettings,roomUpdates,roomView,tellQuiet,voiceKey,voicesInstalled,voicesRow,voicesView,zyphraEndpoint} from '../voices';
+import {askWords,roomLast,roomSaid,takeOut} from '../../room';
 
 // A chat's last reply as the Room shows it: the newest message that answered with words (a parallel group's answers
 // together). turnId is '' when there is none.
@@ -126,7 +126,7 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
   lineRate({rate}){if(!RATES.includes(rate))throw Error('Choose a reading speed from the list.');line.speed(rate);},
   // The Room (room.ts): the chats it shows, with the apps' icons as it opens; main sends the apps again when they
   // change (roomApps). What it sends goes to the chat as a typed message would.
-  roomState(){return {room:roomView(snapshot({tools:false})),apps:roomApps().apps};},
+  roomState(){tellQuiet();return {room:roomView(snapshot({tools:false})),apps:roomApps().apps};},
   // A chat's last reply, for the Room to keep on its stage when nothing of the chat is being read (Koan 2026-12-13):
   // its words in the pieces a voice reads, and its pictures. It comes from the chat itself, so a reply the Room never
   // read is there too.
@@ -168,8 +168,8 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
     line.gone(askEntry(ask.id));return {answered:true};
   },
   // The tile menu's seating (Koan 2026-12-19, his pick: V3 of the mockup; room.ts RoomPlaces). keep and mute switch;
-  // remove takes a chat out until it is brought back, and what of it is in the line counts as heard; swap puts other in
-  // chatId's seat and takes chatId out; seats is the seats' order after Move to seat.
+  // remove takes a chat out until it is used again or brought back, and what of it is in the line counts as heard; swap
+  // puts other in chatId's seat and takes chatId out the same way; seats is the seats' order after Move to seat.
   roomArrange({action,chatId,other,seats}){
     const known=(id:unknown):id is string=>typeof id==='string'&&store.all<Chat>('chat').some(row=>row.id===id&&!row.archived&&!row.parentChatId);
     const places=roomSettings(),flip=(list:string[],id:string)=>list.includes(id)?list.filter(row=>row!==id):[...list,id],without=(list:string[],...ids:string[])=>list.filter(row=>!ids.includes(row));
@@ -177,14 +177,14 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
     else if(!known(chatId))throw Error('Choose a chat in the Room.');
     else if(action==='keep')places.kept=flip(places.kept,chatId);
     else if(action==='mute')places.muted=flip(places.muted,chatId);
-    else if(action==='remove'){places.out=[chatId,...without(places.out,chatId)];places.kept=without(places.kept,chatId);places.invited=without(places.invited,chatId);line.done(chatId);}
+    else if(action==='remove'){places.out=takeOut(places.out,chatId,Date.now());places.kept=without(places.kept,chatId);line.done(chatId);}
     else if(action==='swap'){
       if(!known(other)||other===chatId)throw Error('Choose another chat.');
-      places.out=[chatId,...without(places.out,chatId,other)];places.kept=without(places.kept,chatId);places.invited=[other,...without(places.invited,chatId,other)];
+      places.out=takeOut(places.out,chatId,Date.now(),other);places.kept=without(places.kept,chatId);
       places.seats=places.seats.map(id=>id===chatId?other:id);line.done(chatId);
     }
     else throw Error('Choose what to do with the chat.');
-    store.put('settings',{...voicesRow(),room:places});line.mute(roomQuiet());emit();
+    store.put('settings',{...voicesRow(),room:places});tellQuiet();emit();
   },
   // Voice from the tile menu: a chat speaks in its app's voice, so this changes it for every chat in that app.
   roomVoice({chatId,voice}){

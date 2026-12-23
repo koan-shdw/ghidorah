@@ -137,7 +137,7 @@ import {connectionsHandlers} from './main/handlers/connections';
 import {pluginsHandlers} from './main/handlers/plugins';
 import {settingsHandlers} from './main/handlers/settings';
 import {voicesHandlers} from './main/handlers/voices';
-import {addJapaneseReader,roomApps,roomQuiet,roomView,voicesRow,voicesView,zyphraEndpoint,zyphraKey} from './main/voices';
+import {addJapaneseReader,roomApps,roomView,tellQuiet,voicesRow,voicesView,zyphraEndpoint,zyphraKey} from './main/voices';
 import {sharingHandlers} from './main/handlers/sharing';
 import {windowsHandlers} from './main/handlers/windows';
 import {workspaceHandlers} from './main/handlers/workspace';
@@ -582,8 +582,9 @@ export function openRoom(parent:BrowserWindow=win){
   const view=roomWindow=new BrowserWindow({...visibleWindowBounds({x:bounds.x+Math.round((bounds.width-1280)/2),y:bounds.y+60,width:1280,height:800},area),minWidth:760,minHeight:520,show:false,frame:false,title:'Room',icon:nativeImage.createFromPath(path.join(app.getAppPath(),'assets/icon.png')),backgroundColor:'#141413',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
   view.webContents.setWindowOpenHandler(()=>({action:'deny'}));view.webContents.on('will-navigate',event=>event.preventDefault());
   if((voicesRow() as {roomOnTop?:unknown}).roomOnTop===true)view.setAlwaysOnTop(true);
-  // A chat left open in the Room no longer holds the others back once the Room has gone.
-  view.on('closed',()=>{if(roomWindow===view){roomWindow=null;line.only('');}});view.once('ready-to-show',()=>view.show());void view.loadFile(path.join(__dirname,'index.html'),{hash:'room'});
+  // A chat left open in the Room no longer holds the others back once the Room has gone, nor does a chat he had
+  // turned to there to talk to.
+  view.on('closed',()=>{if(roomWindow===view){roomWindow=null;line.only('');line.left();}});view.once('ready-to-show',()=>view.show());void view.loadFile(path.join(__dirname,'index.html'),{hash:'room'});
 }
 // The Voices window (his pick: version 2 of the voice menu): one at a time, beside the window it was opened from.
 export function openVoices(parent:BrowserWindow=win){
@@ -889,7 +890,7 @@ export function emit(){
   const resets=[...health.rows().filter(row=>row.blocked&&row.reason==='limit'&&row.resetAt!==null&&row.resetAt>Date.now()).map(row=>row.resetAt!),...store.where<Turn>('turn','status','queued').filter(turn=>turn.resume&&turn.resume.at>Date.now()).map(turn=>turn.resume!.at),...carryTimes()];
   const next=resets.length?Math.min(...resets):null;
   if(next!==scheduledReset){clearTimeout(resetTimer);scheduledReset=next;if(next!==null){resetTimer=setTimeout(()=>{scheduledReset=null;emit();},Math.min(next-Date.now()+10,2147483647));resetTimer.unref();}}
-  if(updateTimer)return;updateTimer=setTimeout(()=>{updateTimer=null;if(!quitting)workNotifications?.scan(alwaysOn().desktopNotifications,notificationChatVisible,showWorkNotice,()=>{if(alwaysOn().questionSound&&!namespace.startsWith('Trismegistus/Test/'))shell.beep();});let shared:ReturnType<typeof snapshot>|undefined;const light=()=>shared??=snapshot({tools:false});for(const w of BrowserWindow.getAllWindows())if(!w.isDestroyed()&&!closingWindows.has(w)){if(w===voicesWindow){const voices=voicesView(),text=JSON.stringify(voices);if(text!==voicesSent){voicesSent=text;sendState(w,{voices});}continue;}if(w===roomWindow){const room=roomView(light()),text=JSON.stringify(room),known=roomApps(),next:{room?:typeof room;roomApps?:typeof known.apps}={};if(text!==roomSent){roomSent=text;next.room=room;}if(known.mark!==roomAppsSent){roomAppsSent=known.mark;next.roomApps=known.apps;}if(next.room||next.roomApps)sendState(w,next);continue;}const job=[...jobWindows].find(([,window])=>window===w)?.[0];const chat=[...chatWindows].find(([,window])=>window===w)?.[0];const workspace=[...workspaceWindows.values()].find(entry=>entry.window===w);if(w===win)sendMainState(w,light());else if(workspace||job||chat)sendState(w,workspace?workspaceWindowState(workspace,light()):job?.startsWith('agent:')?agentSnapshot(job.slice(6),light()):job?jobSnapshot(job,light()):chatSnapshot(chat!,light()));}},32);
+  if(updateTimer)return;updateTimer=setTimeout(()=>{updateTimer=null;if(!quitting)tellQuiet();if(!quitting)workNotifications?.scan(alwaysOn().desktopNotifications,notificationChatVisible,showWorkNotice,()=>{if(alwaysOn().questionSound&&!namespace.startsWith('Trismegistus/Test/'))shell.beep();});let shared:ReturnType<typeof snapshot>|undefined;const light=()=>shared??=snapshot({tools:false});for(const w of BrowserWindow.getAllWindows())if(!w.isDestroyed()&&!closingWindows.has(w)){if(w===voicesWindow){const voices=voicesView(),text=JSON.stringify(voices);if(text!==voicesSent){voicesSent=text;sendState(w,{voices});}continue;}if(w===roomWindow){const room=roomView(light()),text=JSON.stringify(room),known=roomApps(),next:{room?:typeof room;roomApps?:typeof known.apps}={};if(text!==roomSent){roomSent=text;next.room=room;}if(known.mark!==roomAppsSent){roomAppsSent=known.mark;next.roomApps=known.apps;}if(next.room||next.roomApps)sendState(w,next);continue;}const job=[...jobWindows].find(([,window])=>window===w)?.[0];const chat=[...chatWindows].find(([,window])=>window===w)?.[0];const workspace=[...workspaceWindows.values()].find(entry=>entry.window===w);if(w===win)sendMainState(w,light());else if(workspace||job||chat)sendState(w,workspace?workspaceWindowState(workspace,light()):job?.startsWith('agent:')?agentSnapshot(job.slice(6),light()):job?jobSnapshot(job,light()):chatSnapshot(chat!,light()));}},32);
 }
 // Outputs saved whole by earlier versions move to their own table a few rows at a time, after the window is up
 // (store.splitResults, OUTPUTS 2026-11-09): 15 rows take about 25 ms, so typing never waits; the whole pass over a
@@ -1712,7 +1713,7 @@ app.whenReady().then(async()=>{
   browserPreviews=new BrowserPreviews(store,data,defaultFolder,url=>shell.openExternal(url));
   inlinePreviews=new InlinePreviews(store,data);protocol.handle('tris-inline',request=>inlinePreviews.response(request));
   for(const c of store.all<Chat>('chat'))store.update<Chat>('chat',c.id,{runtimeId:null});
-  line.inTurn((voicesRow() as {readInTurn?:unknown}).readInTurn!==false);line.mute(roomQuiet());
+  line.inTurn((voicesRow() as {readInTurn?:unknown}).readInTurn!==false);tellQuiet();
   backend=new Backend(root,data,namespace,()=>{
     if(['failed','stopped'].includes(backend.status)){void background?.lost('The backend stopped. Inspect effects before retrying.');void syncWake();}
     if(backend.status==='failed'){

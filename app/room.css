@@ -233,10 +233,10 @@
 .room-button .sidebar-icon{width:var(--icon-sm);height:var(--icon-sm);flex:0 0 var(--icon-sm)}
 .room-button.kit-primary{color:var(--bg)}
 .room-hold.is-on{border-color:var(--warning);color:var(--warning)}
-/* The Talk bar, in the Send arrow's colour: who hears him, how Talk works (Hold or Tap), and the key. Listening is the
-   red of the message box's microphone while it records; his words read back before they go. */
+/* The Talk bar, in the Send arrow's colour: who hears him, and the key. Listening is the red of the message box's
+   microphone while it records, with Stop after a tap; words kept unsent sit on it with Discard and Send. */
 .room-talk{position:relative;display:flex;align-items:center;gap:var(--space-4);width:min(580px,50vw);height:38px;padding:0 var(--space-6) 0 var(--space-5);border:1px solid transparent;border-radius:var(--r);background:var(--text);color:var(--bg);font-size:var(--fs-list);white-space:nowrap;overflow:hidden;touch-action:none;cursor:pointer}
-.room-talk:not(.is-on):not(.is-sending):hover{background:color-mix(in srgb,var(--text) 88%,var(--bg))}
+.room-talk:not(.is-on):not(.is-unsent):hover{background:color-mix(in srgb,var(--text) 88%,var(--bg))}
 .room-talk[aria-disabled=true]{opacity:.4;cursor:default}
 .room-talk>.sidebar-icon{width:var(--icon);height:var(--icon);flex:0 0 var(--icon)}
 .room-talk-to{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -249,17 +249,16 @@
 .room-chip button:hover{background:color-mix(in srgb,var(--bg) 22%,transparent)}
 .room-chip button .sidebar-icon{width:12px;height:12px}
 .room-talk.is-on{border-color:var(--danger);background:color-mix(in srgb,var(--danger) 12%,var(--bg));color:var(--danger)}
-.room-talk.is-sending{cursor:default;border-color:var(--line);background:var(--raised);color:var(--text)}
-.room-talk.is-sending q{color:var(--muted)}
-.room-talk.is-sending button{flex:none;display:inline-flex;align-items:center;gap:var(--space-3);height:var(--h-sm);padding:0 var(--space-3);border:1px solid var(--line);border-radius:var(--r-sm);color:inherit;font-size:var(--fs-ui)}
-.room-talk.is-sending button:hover{background:var(--surface)}
-.room-talk.is-sending kbd{opacity:1;color:var(--muted);border-color:var(--line)}
-.room-mode{flex:none;display:inline-flex;padding:var(--space-1);border-radius:var(--r-sm);background:color-mix(in srgb,var(--bg) 14%,transparent)}
-.room-mode button{height:20px;padding:0 var(--space-4);border-radius:var(--r-sm);color:inherit;font-size:var(--fs-meta);font-weight:var(--fw-strong);opacity:.6}
-.room-mode button:hover{opacity:1}
-.room-mode button.is-on{background:var(--bg);color:var(--text);opacity:1}
-.room-count{position:absolute;left:0;bottom:0;width:100%;height:2px;background:var(--green);transform-origin:0 50%;animation:room-count 3s linear forwards}
-@keyframes room-count{to{transform:scaleX(0)}}
+.room-talk.is-unsent{cursor:default;border-color:var(--line);background:var(--raised);color:var(--text)}
+.room-talk.is-unsent q{color:var(--muted)}
+.room-talk.is-unsent button,.room-stop{flex:none;display:inline-flex;align-items:center;gap:var(--space-3);height:var(--h-sm);padding:0 var(--space-3);border:1px solid var(--line);border-radius:var(--r-sm);color:inherit;font-size:var(--fs-ui)}
+.room-talk.is-unsent button:hover{background:var(--surface)}
+.room-talk.is-unsent kbd{opacity:1;color:var(--muted);border-color:var(--line)}
+.room-more-words .sidebar-icon{width:var(--icon-sm);height:var(--icon-sm)}
+/* His voice while the bar listens (dictation-waves.tsx), in the bar's own red. */
+.room-talk>.dictation-waves{flex:0 1 72px;min-width:0;height:var(--h-sm);color:inherit}
+.room-stop{border-color:currentColor}
+.room-stop:hover{background:color-mix(in srgb,var(--danger) 16%,transparent)}
 .room-note{position:absolute;left:50%;bottom:calc(58px + var(--space-6));transform:translateX(-50%);max-width:80%;margin:0;padding:var(--space-4) var(--space-7);border:1px solid var(--line);border-radius:var(--r-pill);background:var(--raised);box-shadow:var(--shadow-popover);color:var(--text);font-size:var(--fs-ui);z-index:var(--z-popover)}
 .room-note.is-error{border-color:var(--danger)}
 /* A narrow window: the open chat sits over the cards, which run along under it; the foot keeps Talk on its own row. */
@@ -272,7 +271,7 @@
  .room-foot{height:auto;grid-template-columns:auto 1fr auto;row-gap:var(--space-4);padding:var(--space-4) var(--space-7)}
  .room-foot>.room-talk{grid-column:1/-1;grid-row:1;width:auto}
  .room-foot>.room-tools.is-end{grid-column:3}
- .room-talk-to span,.room-talk>kbd{display:none}
+ .room-talk-title,.room-talk>kbd{display:none}
  .room-note{bottom:calc(96px + var(--space-6))}
 }
-@media(prefers-reduced-motion:reduce){.room-q.is-live::after,.room-said.is-live::after,.room-large img,.room-large iframe,.room-doing>i,.room-count{animation:none}.room-pic,.room-card{transition:none}}
+@media(prefers-reduced-motion:reduce){.room-q.is-live::after,.room-said.is-live::after,.room-large img,.room-large iframe,.room-doing>i{animation:none}.room-pic,.room-card{transition:none}}

@@ -228,6 +228,21 @@ test('turning to a quiet chat holds the line; a reply that was answered leaves i
  line.ended('d',1);line.inTurn(false);line.join(entry('e',1));line.away(true);assert.equal(line.view().held,true);
 });
 
+// 2026-12-24, found beside the chats missing from the Room: turning to a chat in the Room holds the line for him;
+// closed without a word, the Room left it held, and replies then waited unread in every window.
+test('a line held only by turning to a chat is let go when the Room closes; Hold the line stays held',()=>{
+ const {line,entry,take}=setup();
+ line.join(entry('a',1));line.join(entry('b',2));take();
+ line.away(true);take();assert.equal(line.view().held,true);
+ line.left();assert.equal(line.view().held,false);assert.deepEqual(take(),['play b in 2 from 0'],'the next reply is read again');
+ line.left();assert.deepEqual(take(),[],'nothing more to let go');
+ // His own Hold the line outlives the Room, whether he turned to a chat after it or before it.
+ line.hold(true);assert.deepEqual(take(),['yield b in 2']);line.away(true);line.left();assert.equal(line.view().held,true);
+ line.hold(false);take();line.away(true);line.hold(true);line.left();assert.equal(line.view().held,true,'held by turning, then by Hold the line');
+ // Hearing a reply lets the line go, so there is nothing left for the Room's closing to undo.
+ line.hold(false);line.away(true);assert.equal(line.play('a',9),true);line.hold(true);line.left();assert.equal(line.view().held,true);
+});
+
 test('a chat\'s reply is found wherever it is in the line, so Play reads the one on the stage (Koan 2026-12-19)',()=>{
  const {line,entry}=setup();
  line.join(entry('a',1));line.join(entry('b',1,false,'chat-a'));

@@ -3,11 +3,14 @@
 // stopped until he answers (a question, an approval, a plan), blue when it only has news. Hands speak in turn by
 // themselves, those stopped on him first. A click turns to a chat (it reads what it has, or the line is held so he
 // can talk to it); a double click opens it beside the wall, which becomes a column. Its answers are buttons on the
-// card. The Talk bar says who hears him, by holding or by one tap, and reads his words back before they go. Dragging a
-// card between two others moves its seat; dropping it on one lets that one read it. The line itself is main's
-// (voice-line.ts); this window shows it and steers it.
+// card. The Talk bar says who hears him and is one gesture, as Video Dancer's Co-Director has it (Koan 2026-12-24): a
+// tap listens until the next tap, a hold until it is let go, and either sends his words at once. Stop keeps them on
+// the bar instead, where he can say more, send or discard them. Dragging a card between two others moves its seat;
+// dropping it on one lets that one read it. The line itself is main's (voice-line.ts); this window shows it and
+// steers it.
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {useDictation} from './dictation';
+import {DICTATION_LANGUAGES,dictationChoice,microphones,useDictation} from './dictation';
+import {DictationWaves} from './dictation-waves';
 import {Button,Icon,Menu,type ButtonWord,type MenuHead,type MenuItem} from './kit';
 import {watchLook} from './look';
 import {bands} from './menu-grammar';
@@ -23,8 +26,9 @@ const api=window.desktop;
 type Apps=Pick<SavedApp,'name'|'icon'|'chatIds'>[];
 type Shown={url:string;name:string;kind:'image'|'html'};
 type Talk={chatId:string;picture:{name:string;number:number;url:string}|null};
-// What he said, read back on the Talk bar for a moment before it goes.
-type Sending={to:Talk;text:string};
+// What he said that has not gone: kept by Stop (or by a dictation that ended by itself, or a send that was refused)
+// on the Talk bar until he sends or discards it. Talking again adds to it.
+type Unsent={to:Talk;text:string};
 // A card being dragged: where the pointer is, the card under it and the part of that card (its edges move the seat,
 // its middle lets that chat read the dragged one).
 type Drag={id:string;x:number;y:number;over:string;where:'before'|'after'|'on'|''};
@@ -41,10 +45,9 @@ const IDLE:Record<RoomTile['stand'],string>={speaking:'Its reply is being read.'
 const HOLD_WORDS:ButtonWord[]=[{label:'Hold the line',icon:'pause'},{label:'Carry on',icon:'play'}];
 const PLAY_WORDS:ButtonWord[]=[{label:'Skip',icon:'skip'},{label:'Play again',icon:'restart'},{label:'Play',icon:'play'}];
 const PRESS:Record<RoomTile['stand'],string>={speaking:'Speaking now',waiting:'Hear it now',aside:'Carry on from where you left it',heard:'Turn to it to talk to it',working:'Turn to it to talk to it',needs:'Turn to it to talk to it',quiet:'Turn to it to talk to it'};
-// How long his words are read back before they are sent.
-const READ_BACK=3000;
-// How Talk works, kept between visits: hold (it lasts as long as the press) or tap (one press starts, the next ends).
-const talkWay={get(){try{return localStorage.getItem('room-talk')==='tap';}catch{return false;}},set(tap:boolean){try{localStorage.setItem('room-talk',tap?'tap':'hold');}catch{/* the choice lasts this visit */}}};
+// A press of Talk let go sooner than this was a tap (it keeps listening); held longer it was a hold (letting go sends).
+// The same length as Video Dancer's Co-Director.
+const TALK_HOLD=350;
 // "6 min", "1 h 20": how long ago a moment was.
 const since=(from:number,now:number)=>{const minutes=Math.max(0,Math.floor((now-from)/60000));return minutes<1?'now':minutes<60?minutes+' min':Math.floor(minutes/60)+' h '+String(minutes%60).padStart(2,'0');};
 
@@ -88,13 +91,17 @@ export function RoomWindow(){
  const [room,setRoom]=useState<RoomView|null>(null),[apps,setApps]=useState<Apps>([]),[note,setNote]=useState(''),[error,setError]=useState('');
  // target: the chat pressed last. open: the chat open beside the wall ('' for the wall alone).
  const [target,setTarget]=useState(''),[open,setOpen]=useState(''),[talk,setTalk]=useState<Talk|null>(null),[words,setWords]=useState(''),[large,setLarge]=useState<string|null>(null);
- const [sending,setSending]=useState<Sending|null>(null),[tap,setTap]=useState(talkWay.get),[attach,setAttach]=useState<{from:string;to:string}|null>(null),[drag,setDrag]=useState<Drag|null>(null);
+ // held: the press of Talk has lasted long enough to be a hold. ending: he has finished talking, and once the last
+ // words are in they are sent or kept.
+ const [unsent,setUnsent]=useState<Unsent|null>(null),[held,setHeld]=useState(false),[ending,setEnding]=useState<''|'send'|'keep'>(''),[attach,setAttach]=useState<{from:string;to:string}|null>(null),[drag,setDrag]=useState<Drag|null>(null);
  const [shown,setShown]=useState<Record<string,Shown|null>>({}),[last,setLast]=useState<Last|null>(null),[now,setNow]=useState(()=>Date.now());
  // models: where the model box's list is open (under the box). shutAt: when it last closed, so the press that closes
  // it does not open it again.
  const [models,setModels]=useState<{x:number;y:number}|null>(null),shutAt=useRef(0),shutModels=useRef(()=>{shutAt.current=performance.now();setModels(null);}).current;
  // menu: the card menu; links: the open chat's list of links, open under its button; settings: the Room's own menu.
  const [menu,setMenu]=useState<TileMenu|null>(null),[links,setLinks]=useState<{x:number;y:number}|null>(null),[settings,setSettings]=useState<{x:number;y:number}|null>(null),[moved,setMoved]=useState(0);
+ // micMenu: the Talk bar's own menu (a right-click): the microphone and the language it listens in.
+ const [micMenu,setMicMenu]=useState<{x:number;y:number;mics:MediaDeviceInfo[]}|null>(null);
  const seats=useRef<string[]>([]),spoken=useRef(''),box=useRef<HTMLTextAreaElement>(null),asked=useRef(new Set<string>()),root=useRef<HTMLElement>(null);
  // The open chat's words scroll: they follow the piece being read until the owner scrolls away himself (hand: when he
  // last moved them; own: he has scrolled the piece being read out of sight).
@@ -130,7 +137,7 @@ export function RoomWindow(){
  // Whoever takes the floor becomes the chat picked, as in a call, until the owner turns to a chat that has nothing to
  // read (to talk to it): then that chat stays picked while the line waits.
  const following=useRef(true);
- useEffect(()=>{if(line.speaking?.chatId&&!talk&&!sending&&following.current)setTarget(line.speaking.chatId);},[line.speaking?.id]);
+ useEffect(()=>{if(line.speaking?.chatId&&!talk&&!unsent&&following.current)setTarget(line.speaking.chatId);},[line.speaking?.id]);
  // A chat that left the Room is no longer open; while one is open only it speaks by itself, the others wait.
  useEffect(()=>{if(open&&room&&!tiles.some(tile=>tile.id===open))setOpen('');},[open,tiles]);
  useEffect(()=>{if(room)void call('lineOnly',{chatId:open}).catch(()=>{});},[open,!!room]);
@@ -150,7 +157,7 @@ export function RoomWindow(){
  // (main checks the rest, and says each line once): the open chat's, or on the wall any working chat's.
  const updates=(subject?[subject]:tiles).filter(tile=>tile.state==='working'&&tile.said).map(tile=>({chatId:tile.id,turnId:tile.said!.turnId,key:tile.id+' '+tile.said!.text}));
  useEffect(()=>{
-  if(room?.updates===false||talk||sending||line.speaking||line.paused||line.waiting.length)return;
+  if(room?.updates===false||talk||unsent||line.speaking||line.paused||line.waiting.length)return;
   for(const update of updates)if(!said.current.has(update.key)){said.current.add(update.key);void call('roomSay',{chatId:update.chatId,turnId:update.turnId}).catch(()=>{});break;}
  },[updates.map(update=>update.key).join('\n'),!!line.speaking,line.waiting.length]);
  // A chat stopped until he answers says so, ahead of those that only have news (main says each once); one answered
@@ -199,53 +206,84 @@ export function RoomWindow(){
  useLayoutEffect(()=>{fitAll(root.current);});
  useEffect(()=>{const again=()=>fitAll(root.current);window.addEventListener('resize',again);return()=>window.removeEventListener('resize',again);},[]);
 
- // Talking: the dictation the message box uses, pointed at the chat picked. Ending it waits for the last words, reads
- // them back on the Talk bar for a moment (Esc stops them, Enter sends at once), then sends them as a typed message
- // would go.
+ // Talking: the dictation the message box uses, pointed at the chat picked. Ending it waits for the last words, then
+ // sends them as a typed message would go, or keeps them on the Talk bar when it was Stop that ended it.
  const dictation=useDictation({chatId:talk?.chatId||picked?.id||'',draft:words,change:setWords,input:box});
  useEffect(()=>{if(talk)void dictation.start();},[talk]);
- const began=useRef(false);
- useEffect(()=>{if(dictation.phase!=='idle')began.current=true;else if(began.current){began.current=false;setTalk(null);}},[dictation.phase]);
+ // settled: what he said has been sent, kept or thrown away. A dictation that ends without that (a minute without
+ // words, a lost connection, a microphone that would not open) keeps what it heard on the bar.
+ // before: the words kept on the bar that he is adding to; Esc then throws away only what he added.
+ const began=useRef(false),settled=useRef(true),before=useRef('');
+ useEffect(()=>{
+  if(dictation.phase!=='idle'){began.current=true;return;}
+  if(!began.current)return;began.current=false;
+  if(!settled.current&&talk){settled.current=true;const text=spoken.current.trim();if(text)setUnsent({to:talk,text});else{following.current=true;letGo();}}
+  setTalk(null);
+ },[dictation.phase]);
  // The line he held by turning to a chat goes on once he has spoken to it, or decided not to.
  const letGo=()=>{if(!turned.current)return;turned.current=false;void call('lineHold',{on:false}).catch(()=>{});};
- function talkStart(chatId:string,about:Talk['picture']=null){
-  if(talk||sending||!chatId)return;
-  if(!room?.listening){setError('Set up listening in Settings › Voice to talk to a chat.');return;}
-  setError('');setNote('');setWords('');setLarge(null);setTarget(chatId);setTalk({chatId,picture:about});
+ // to: the chat that hears him, and the picture his words are about. more: the words kept on the bar, which what he
+ // says now is added to (the dictation starts with them in its box, as the message box's does). False: it did not start.
+ function talkStart(to:Talk,more=''){
+  if(talk||!to.chatId)return false;
+  if(!room?.listening){setError('Set up listening in Settings › Voice to talk to a chat.');return false;}
+  settled.current=false;before.current=more;setEnding('');setError('');setNote('');setWords(more);setUnsent(null);setLarge(null);setMicMenu(null);setTarget(to.chatId);setTalk(to);return true;
  }
- function readBack(to:Talk){
-  const text=spoken.current.trim();setTalk(null);
+ // The last words are in.
+ function talkDone(to:Talk,keep:boolean){
+  const text=spoken.current.trim();settled.current=true;setTalk(null);
   if(!text){setWords('');following.current=true;letGo();setNote('Nothing was heard, so nothing was sent.');return;}
-  setSending({to,text});
+  if(keep)setUnsent({to,text});else deliver.current({to,text});
  }
- const deliver=useRef(()=>{});
- deliver.current=()=>{
-  const going=sending;if(!going)return;
+ const deliver=useRef((_:Unsent)=>{});
+ deliver.current=going=>{
   const to=going.to,tile=tiles.find(row=>row.id===to.chatId),other=attach&&attach.to===to.chatId?tiles.find(row=>row.id===attach.from):undefined;
-  setSending(null);setWords('');following.current=true;letGo();
+  setUnsent(kept=>kept===going?null:kept);setWords('');following.current=true;letGo();
   void call('roomSend',{id:crypto.randomUUID(),chatId:to.chatId,text:(to.picture?'About the picture '+to.picture.name+' in your reply: ':'')+going.text,...(other?{read:other.id}:{})})
-   .then(()=>{if(other)setAttach(null);setNote('Sent to '+name(tile)+(to.picture?', about picture '+to.picture.number:'')+(other?', with '+name(other)+' to read':'')+'. Its hand goes up when it has answered.');},fail);
+   .then(()=>{if(other)setAttach(null);setNote('Sent to '+name(tile)+(to.picture?', about picture '+to.picture.number:'')+(other?', with '+name(other)+' to read':'')+'. Its hand goes up when it has answered.');},problem=>{fail(problem);setUnsent(going);});
  };
- useEffect(()=>{if(!sending)return;const timer=setTimeout(()=>deliver.current(),READ_BACK);return()=>clearTimeout(timer);},[sending]);
- function stopSend(){if(!sending)return;setSending(null);setWords('');following.current=true;letGo();setNote('Stopped. Nothing was sent.');}
- function talkEnd(){const to=talk;if(!to)return;if(!dictation.finishThen(()=>readBack(to))){setTalk(null);setWords('');}}
- function talkCancel(){if(!talk)return;dictation.cancel();setTalk(null);setWords('');following.current=true;letGo();setNote('Cancelled. Nothing was sent.');}
- // One press of Talk (the bar, Space, a picture's microphone): it starts; in tap mode the next press ends it. Letting
- // go ends it in hold mode.
- const talkPress=(chatId:string,about:Talk['picture']=null)=>{if(sending)return;if(!talk)talkStart(chatId,about);else if(tap)talkEnd();};
- const talkRelease=()=>{if(!tap)talkEnd();};
+ function discard(){if(!unsent)return;setUnsent(null);setWords('');dictation.dismiss();following.current=true;letGo();setNote('Discarded. Nothing was sent.');}
+ function talkEnd(how:'send'|'keep'='send'){
+  const to=talk;if(!to||ending)return;letUp();
+  if(dictation.finishThen(()=>talkDone(to,how==='keep'))){setEnding(how);return;}
+  // Nothing was listening yet: nothing new was said, and words he had kept before stay on the bar.
+  const kept=before.current;settled.current=true;setTalk(null);setWords(kept);if(kept)setUnsent({to,text:kept});
+ }
+ // Esc while he talks throws the recording away. Words he had kept before it stay on the bar.
+ function talkCancel(){
+  const to=talk,kept=before.current;if(!to)return;letUp();settled.current=true;dictation.cancel();setTalk(null);setWords(kept);
+  if(kept){setUnsent({to,text:kept});setNote('Cancelled. What you said before is still here.');}
+  else{following.current=true;letGo();setNote('Cancelled. Nothing was sent.');}
+ }
+ // One gesture with no setting, as the Co-Director's Talk bar has it: a press (the bar, Space, Ctrl+D, a picture's
+ // microphone) starts, or sends when it is already listening; a press that starts and is held past TALK_HOLD is a
+ // hold, and letting go of it sends. by: what is pressed, so only its own release counts.
+ const down=useRef<{at:number;by:string;timer:ReturnType<typeof setTimeout>}|null>(null);
+ function letUp(){const was=down.current;down.current=null;if(was)clearTimeout(was.timer);setHeld(false);return was;}
+ // His kept words come first: a second message would take their place.
+ const waits=()=>{if(unsent&&!talk)setNote('Send or discard what you said first.');return !!talk||!!unsent;};
+ function talkPress(by:string,chatId:string,about:Talk['picture']=null){
+  if(talk){talkEnd();return;}
+  // Words kept on the bar: Talk adds to them, for the chat they are for (as the Co-Director's box keeps what Stop
+  // left in it). A picture's microphone would begin another message, so they come first.
+  if(unsent&&about){setNote('Send or discard what you said first.');return;}
+  letUp();if(!talkStart(unsent?unsent.to:{chatId,picture:about},unsent?.text))return;
+  down.current={at:performance.now(),by,timer:setTimeout(()=>{if(down.current)setHeld(true);},TALK_HOLD)};
+ }
+ function talkRelease(by:string){if(down.current?.by!==by)return;const was=letUp();if(was&&performance.now()-was.at>=TALK_HOLD)talkEnd();}
+ useEffect(()=>()=>clearTimeout(down.current?.timer),[]);
  // Pressing a chat turns to it (Koan 2026-12-12). One with something to read takes the floor: a waiting reply from
  // its start, one left half heard from where it was left. Any other chat stops whoever is speaking, who is set aside
  // half heard, and holds the line so nobody starts while he talks to it (Koan 2026-12-22). A reply already heard is
  // not read again by a press: Play again does that. With a chat open, a press opens the one pressed instead.
  function press(tile:RoomTile){
-  if(talk||sending)return;setError('');setTarget(tile.id);if(open)setOpen(tile.id);
+  if(waits())return;setError('');setTarget(tile.id);if(open)setOpen(tile.id);
   const reads=tile.stand==='speaking'||!!tile.entry;following.current=reads;
   if(tile.stand==='speaking')return;
   if(tile.entry){turned.current=false;void call('linePlay',{id:tile.entry}).catch(fail);}
   else if(line.speaking||line.waiting.length){turned.current=true;void call('lineAway',{hold:true}).catch(fail);}
  }
- const openChat=(tile:RoomTile)=>{if(talk||sending)return;setError('');setLarge(null);setTarget(tile.id);setOpen(tile.id);};
+ const openChat=(tile:RoomTile)=>{if(waits())return;setError('');setLarge(null);setTarget(tile.id);setOpen(tile.id);};
  // An answer picked on a card or in the open chat: the same approval or question its chat shows.
  function answer(tile:RoomTile,ask:RoomAsk,option:RoomOption){
   if(answering.current)return;answering.current=true;setError('');
@@ -271,7 +309,7 @@ export function RoomWindow(){
  // takes the floor, one left half heard reads on, one heard is read again from its start, and one the line no longer
  // holds (or never had) is read from the chat. It is always the chat's last reply; main finds it (roomPlay).
  function play(tile:RoomTile){
-  if(talk||sending)return;setError('');setTarget(tile.id);following.current=true;turned.current=false;
+  if(waits())return;setError('');setTarget(tile.id);following.current=true;turned.current=false;
   void call('roomPlay',{chatId:tile.id}).catch(fail);
  }
  const playWord=(tile?:RoomTile)=>tile?.entry?'Play':tile?.again?'Play again':'Play';
@@ -281,7 +319,7 @@ export function RoomWindow(){
  // or the open chat. Its last reply is read when it opens, for Copy and its links.
  const shutMenu=useRef(()=>setMenu(null)).current;
  function openMenu(tile:RoomTile,x:number,y:number){
-  if(talk||sending)return;setError('');setModels(null);setLinks(null);setSettings(null);setMenu({x,y,chatId:tile.id,reply:null});
+  if(waits())return;setError('');setModels(null);setLinks(null);setSettings(null);setMicMenu(null);setMenu({x,y,chatId:tile.id,reply:null});
   void call('roomReply',{chatId:tile.id}).then((value:Omit<Last,'chatId'>)=>setMenu(open=>open?.chatId===tile.id?{...open,reply:{text:value.text||'',links:replyLinks(value.text||'')}}:open)).catch(()=>{});
  }
  function arrange(args:Record<string,unknown>,done:string){void call('roomArrange',args).then(()=>setNote(done),fail);}
@@ -290,10 +328,10 @@ export function RoomWindow(){
   const order=[...seats.current],from=order.indexOf(tile.id);if(from<0||from===to||!order[to])return;
   [order[from],order[to]]=[order[to],order[from]];seats.current=order;setMoved(count=>count+1);arrange({action:'seats',seats:order},name(tile)+' is now on '+(to+1)+'.');
  }
- // Swap for: another chat takes this seat; this one leaves, and is listed under Swap for to come back.
+ // Swap for: another chat takes this seat; this one leaves until it is used again, or comes back by Swap for.
  function swap(tile:RoomTile,other:{id:string;app:string;title:string}){
   seats.current=seats.current.map(id=>id===tile.id?other.id:id);setMoved(count=>count+1);
-  arrange({action:'swap',chatId:tile.id,other:other.id},(other.app||other.title)+' took seat '+(tiles.indexOf(tile)+1)+'. '+name(tile)+' is under Swap for.');
+  arrange({action:'swap',chatId:tile.id,other:other.id},(other.app||other.title)+' took seat '+(tiles.indexOf(tile)+1)+'. '+name(tile)+' is back when it is next used.');
  }
  const menuTile=menu?tiles.find(tile=>tile.id===menu.chatId):undefined;
  const tileMenu=((tile:RoomTile|undefined,shownMenu:TileMenu|null):{head:MenuHead;quick:MenuItem[];items:MenuItem[]}|null=>{
@@ -317,15 +355,29 @@ export function RoomWindow(){
      !!reply&&reply.links.length>1&&{label:'Preview link in browser',icon:'globe',key:'B',children:reply.links.map((url,index):MenuItem=>({label:url.replace(/^https?:\/\//,''),icon:'globe',key:index<9?String(index+1):undefined,title:url,action:act(()=>browse(tile.id,url))}))}],
     [{label:'Move to seat',icon:'seat',children:tiles.map((other,index):MenuItem=>({label:'Seat '+(index+1),hint:other.id===tile.id?undefined:name(other),icon:'seat',key:index<9?String(index+1):undefined,checked:other.id===tile.id,action:act(()=>seat(tile,index))}))},
      !!(room.spare?.length||room.removed?.length)&&{label:'Swap for',icon:'swap',children:[...(room.spare||[]).map(chat=>others(chat)),...(room.removed?.length?[{label:'Removed from the Room',icon:'swap',info:true,separator:!!room.spare?.length} as MenuItem,...room.removed.map(chat=>others(chat,true))]:[])]}],
-    [{label:'Remove from the Room',icon:'close',key:'Del',danger:true,title:'It leaves the Room until Swap for brings it back. The chat itself is not touched.',action:act(()=>arrange({action:'remove',chatId:tile.id},name(tile)+' left the Room. Swap for brings it back.'))}],
+    [{label:'Remove from the Room',icon:'close',key:'Del',danger:true,title:'It leaves the Room until you next use it, or Swap for brings it back. The chat itself is not touched.',action:act(()=>arrange({action:'remove',chatId:tile.id},name(tile)+' left the Room. It is back when it is next used.'))}],
    ),
   };
  })(menuTile,menu);
- // A microphone that talks to one chat (a picture's): pressed and let go as the Talk bar is.
+ // A microphone that talks to one chat (a picture's, or Say more beside the words kept on the bar): pressed and let go
+ // as the Talk bar is. The letting go is heard by the window (keys, below): what was pressed may be gone by then.
  const mic=(chatId:string,about:Talk['picture']=null)=>({
-  onPointerDown:(event:React.PointerEvent)=>{if(event.button!==0)return;event.preventDefault();event.stopPropagation();try{event.currentTarget.setPointerCapture(event.pointerId);}catch{/* a pointer that cannot be held still talks */}talkPress(chatId,about);},
-  onPointerUp:(event:React.PointerEvent)=>{if(event.button===0)talkRelease();},onPointerCancel:()=>{if(!tap)talkCancel();},onClick:(event:React.MouseEvent)=>event.stopPropagation(),
+  onPointerDown:(event:React.PointerEvent)=>{if(event.button!==0)return;event.preventDefault();event.stopPropagation();try{event.currentTarget.setPointerCapture(event.pointerId);}catch{/* a pointer that cannot be held still talks */}talkPress('pointer',chatId,about);},
+  // (The keyboard's Enter on it is a tap.)
+  onClick:(event:React.MouseEvent)=>{event.stopPropagation();if(event.detail===0){talkPress('Enter',chatId,about);talkRelease('Enter');}},
  });
+ // The Talk bar's own menu, on a right-click, as the message box's microphone has: which microphone listens, and in
+ // which language. The choice is the app's, the same one the message box uses.
+ function openMicMenu(event:React.MouseEvent){
+  event.preventDefault();if(talk)return;const x=event.clientX,y=event.clientY;setMenu(null);setSettings(null);setModels(null);setLinks(null);
+  void microphones().catch(()=>[] as MediaDeviceInfo[]).then(mics=>setMicMenu({x,y,mics}));
+ }
+ const micPick=(key:'dictation-mic'|'dictation-language',value:string,said:string)=>()=>{setMicMenu(null);dictationChoice.save(key,value);setError('');setNote(said);};
+ const micItems:MenuItem[]=micMenu?[
+  {label:'Microphone',icon:'microphone',children:[{label:'System default',icon:'microphone',checked:!micMenu.mics.some(each=>each.deviceId===dictationChoice.mic),action:micPick('dictation-mic','','Talk listens on the system\'s microphone.')},
+   ...micMenu.mics.map((each,index):MenuItem=>{const label=each.label||'Microphone '+(index+1);return {label,icon:'microphone',checked:each.deviceId===dictationChoice.mic,separator:index===0,action:micPick('dictation-mic',each.deviceId,'Talk listens on '+label+'.')};})]},
+  {label:'Language',icon:'globe',children:Object.entries(DICTATION_LANGUAGES).map(([code,label]):MenuItem=>({label,icon:'globe',checked:code===dictationChoice.language,action:micPick('dictation-language',code,code?'Talk listens for '+label+'.':'Talk listens for the app\'s language.')}))},
+ ]:[];
 
  // Dragging a card (Koan 2026-12-22): dropped between two cards it takes that seat; dropped on a card, that chat is
  // to read the dragged one, and the Talk bar says so until he has said what for.
@@ -337,7 +389,7 @@ export function RoomWindow(){
   seats.current=order;setMoved(count=>count+1);arrange({action:'seats',seats:order},name(from)+' is now on '+(place+1)+'.');
  }
  function dragFrom(event:React.PointerEvent,tile:RoomTile){
-  if(event.button!==0||open||talk||sending||(event.target as HTMLElement).closest('button,a'))return;
+  if(event.button!==0||open||talk||unsent||(event.target as HTMLElement).closest('button,a'))return;
   const x0=event.clientX,y0=event.clientY;let live=false;
   const at=(x:number,y:number):Drag=>{
    const card=(document.elementFromPoint(x,y) as HTMLElement|null)?.closest<HTMLElement>('.room-card'),over=card?.dataset.chatId||'';
@@ -352,24 +404,29 @@ export function RoomWindow(){
   window.addEventListener('pointermove',move);window.addEventListener('pointerup',end);window.addEventListener('pointercancel',cancel);
  }
 
- // Keys: 1 to 9 press a chat, Space is the Talk bar, Enter sends what is being read back, Esc closes a large picture,
- // stops what is being read back, cancels talking, then goes back to the table.
- const keys=useRef({down:(_:KeyboardEvent)=>{},up:(_:KeyboardEvent)=>{}});
+ // Keys: 1 to 9 press a chat, Space and Ctrl+D are the Talk bar, Enter sends what he is saying or has kept (Shift+Enter
+ // keeps it, as Stop does), Esc closes a large picture, throws away what he is saying or has kept, then goes back to
+ // the table. lift: the pointer that pressed Talk was let go, wherever it then was. away: the window lost the focus,
+ // so a key or pointer held down may never be seen to come up: the hold becomes a tap, which listens on and sends
+ // nothing by itself.
+ const keys=useRef({down:(_:KeyboardEvent)=>{},up:(_:KeyboardEvent)=>{},lift:()=>{},away:()=>{}});
  keys.current={
+  lift:()=>talkRelease('pointer'),away:()=>{letUp();},
   down:event=>{
+   if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==='d'){event.preventDefault();if(!event.repeat&&picked)talkPress('d',picked.id);return;}
    if(event.ctrlKey||event.metaKey||event.altKey||(event.target as HTMLElement).closest?.('input,textarea,select,.kit-menu'))return;
-   if(event.key===' '){event.preventDefault();if(!event.repeat&&picked)talkPress(picked.id);}
-   else if(event.key==='Enter'&&sending){event.preventDefault();deliver.current();}
-   else if(event.key==='Escape'){if(large)setLarge(null);else if(sending)stopSend();else if(talk)talkCancel();else if(open)setOpen('');}
+   if(event.key===' '){event.preventDefault();if(!event.repeat&&picked)talkPress(' ',picked.id);}
+   else if(event.key==='Enter'&&(talk||unsent)){if((event.target as HTMLElement).closest?.('button'))return;event.preventDefault();if(event.repeat)return;if(talk)talkEnd(event.shiftKey?'keep':'send');else if(unsent&&!event.shiftKey)deliver.current(unsent);}
+   else if(event.key==='Escape'){if(large)setLarge(null);else if(talk)talkCancel();else if(unsent)discard();else if(open)setOpen('');}
    else if(large&&(event.key==='ArrowRight'||event.key==='ArrowLeft')&&pictures.length>1){const at=pictures.findIndex(row=>row.href===large);setLarge(pictures[(at+(event.key==='ArrowRight'?1:pictures.length-1))%pictures.length].href);}
    else if(/^[1-9]$/.test(event.key)&&tiles[Number(event.key)-1])press(tiles[Number(event.key)-1]);
   },
-  up:event=>{if(event.key===' ')talkRelease();},
+  up:event=>{if(event.key===' ')talkRelease(' ');else if(event.key.toLowerCase()==='d'||event.key==='Control'||event.key==='Meta')talkRelease('d');},
  };
  useEffect(()=>{
-  const down=(event:KeyboardEvent)=>keys.current.down(event),up=(event:KeyboardEvent)=>keys.current.up(event);
-  window.addEventListener('keydown',down);window.addEventListener('keyup',up);
-  return()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);};
+  const down=(event:KeyboardEvent)=>keys.current.down(event),up=(event:KeyboardEvent)=>keys.current.up(event),lift=(event:PointerEvent)=>{if(event.type==='pointercancel'||event.button===0)keys.current.lift();},away=()=>keys.current.away();
+  window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('pointerup',lift);window.addEventListener('pointercancel',lift);window.addEventListener('blur',away);
+  return()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('pointerup',lift);window.removeEventListener('pointercancel',lift);window.removeEventListener('blur',away);};
  },[]);
 
  if(!room)return <p className="room-opening" role={error?'alert':'status'}>{error||'Opening the Room…'}</p>;
@@ -381,14 +438,15 @@ export function RoomWindow(){
  const openLarge=pictures.findIndex(row=>row.href===large),largeShown=openLarge>=0?picture(openLarge):null;
  // The foot's button: Skip while a reply is being read or held part-way (it counts as heard), else Play for the chat
  // picked, when it has a reply to read.
- const footSkip=!!onFloor,footWord=footSkip?'Skip':playWord(picked),canPlay=!!room.engine&&!talk&&!sending&&!!picked&&(!!picked.entry||!!picked.again||!!picked.head);
- // talking: the chat he talks to, or whose words are being read back.
- const talking=talk?.chatId||sending?.to.chatId||'',mine=words||(talk&&dictation.phase==='connecting'?'Connecting…':'…');
+ const footSkip=!!onFloor,footWord=footSkip?'Skip':playWord(picked),canPlay=!!room.engine&&!talk&&!unsent&&!!picked&&(!!picked.entry||!!picked.again||!!picked.head);
+ // talking: the chat he talks to, or that his kept words are for.
+ // heardBy: the card of that chat, else of the one Talk would talk to.
+ const mineTo=talk||unsent?.to,talking=mineTo?.chatId||'',heardBy=mineTo?tiles.find(tile=>tile.id===mineTo.chatId):picked,mine=(talk?words:unsent?.text)||(talk&&dictation.phase==='connecting'?'Connecting…':'…');
  const muted=(tile:RoomTile)=>!!room.places?.muted.includes(tile.id);
  // What a card leads with: what it asks, what it is doing, or how its last reply begins.
  const headline=(tile:RoomTile)=>tile.ask?tile.ask.text:tile.stand==='working'?tile.said?.text||tile.doing||'Working':tile.stand==='needs'?IDLE.needs:tile.head||(tile.stand==='waiting'||tile.stand==='aside'?'It has something to say.':'Nothing from this chat yet.');
  const footWords=(tile:RoomTile)=>{
-  if(talking===tile.id)return sending?'Sending in a moment':'Listening to you';
+  if(talking===tile.id)return !talk?'Not sent yet':ending==='send'?'Sending…':ending?'Finishing…':'Listening to you';
   if(tile.stand==='speaking')return 'Speaking';
   if(line.paused?.chatId===tile.id)return 'Paused';
   if(tile.ask)return 'Waiting for your answer';
@@ -414,7 +472,7 @@ export function RoomWindow(){
 
  return <section ref={root} className={'room-window'+(drag?' is-dragging':'')} aria-label="The Room">
   <header className="titlebar">{!!subject&&<button type="button" className="room-back" title="Back to every chat (Esc)" onClick={()=>setOpen('')}><Icon name="left"/>Table</button>}<LineWave still={!live}/><span className="room-title">Room</span><small className="room-summary">{!!stopped&&<b>{stopped} waiting on you</b>}{!!stopped&&!!summary&&' · '}{summary||(stopped?'':'Nothing waiting')}</small>
-   <div className="window-actions"><button type="button" className="room-more" aria-label="Room settings" aria-haspopup="menu" aria-expanded={!!settings} title="Room settings" onClick={event=>{const edge=event.currentTarget.getBoundingClientRect();setMenu(null);setSettings(settings?null:{x:edge.left,y:edge.bottom+4});}}><Icon name="more"/></button><button aria-label="Minimize" onClick={()=>void call('window',{action:'minimize'}).catch(fail)}>—</button><button aria-label="Close window" onClick={()=>void call('window',{action:'close'}).catch(fail)}>×</button></div>
+   <div className="window-actions"><button type="button" className="room-more" aria-label="Room settings" aria-haspopup="menu" aria-expanded={!!settings} title="Room settings" onClick={event=>{const edge=event.currentTarget.getBoundingClientRect();setMenu(null);setMicMenu(null);setSettings(settings?null:{x:edge.left,y:edge.bottom+4});}}><Icon name="more"/></button><button aria-label="Minimize" onClick={()=>void call('window',{action:'minimize'}).catch(fail)}>—</button><button aria-label="Close window" onClick={()=>void call('window',{action:'close'}).catch(fail)}>×</button></div>
   </header>
   <div className="room-call">
    {subject&&<section className={'room-stage'+(talking===subject.id?' is-talk':stageLive?' is-speaking':reading?' is-paused':subject.ask?' is-ask':subject.stand==='waiting'||subject.stand==='aside'?' is-hand':'')+(menu&&menu.chatId===subject.id?' is-menu':'')} aria-live="polite" onContextMenu={event=>{if(talk||(event.target as HTMLElement).closest('a,.room-pic,.room-large'))return;event.preventDefault();openMenu(subject,event.clientX,event.clientY);}}>
@@ -434,7 +492,7 @@ export function RoomWindow(){
     </div>
     {talking!==subject.id&&!!subject.asked&&<p className="room-you"><small>You, {since(subject.asked.at,now)==='now'?'just now':since(subject.asked.at,now)+' ago'}</small>{subject.asked.text}</p>}
     {!!update&&!reading&&<p className="room-update" role="status" title={update.text}>{update.text}</p>}
-    {talking===subject.id?<div className="room-read room-mine room-fit" data-plain="1"><div>{(talk||sending!.to).picture&&<span className="room-pic is-chip"><img alt="" src={(talk||sending!.to).picture!.url} draggable={false}/></span>}<b>You{(talk||sending!.to).picture?', about picture '+(talk||sending!.to).picture!.number:''}</b><span className={'room-said'+(talk?' is-live':'')}>{mine}</span></div></div>
+    {talking===subject.id?<div className="room-read room-mine room-fit" data-plain="1"><div>{!!mineTo?.picture&&<span className="room-pic is-chip"><img alt="" src={mineTo.picture.url} draggable={false}/></span>}<b>You{mineTo?.picture?', about picture '+mineTo.picture.number:''}</b><span className={'room-said'+(talk?' is-live':'')}>{mine}</span></div></div>
     :plan?<div ref={read} className="room-read is-words is-plan"><RoomWords text={plan} pieces={[]} piece={-1} live={false} link={url=>browse(subject.id,url)}/></div>
     :staged?<>
      <div ref={read} className={'room-read room-fit'+(reading?'':' is-kept')+(markdown?' is-words':'')} onScroll={scrolled} onWheel={touched} onPointerDown={touched} onPointerMove={event=>{if(event.buttons)touched();}} onKeyDown={touched}>{markdown?<RoomWords text={markdown} pieces={staged.text} piece={staged.piece} live={stageLive} link={url=>browse(staged.chatId,url)} onRange={range=>{lit.current=range;}}/>:<div className="room-pieces">{staged.text.map((piece,index)=><span key={index} className={index===staged.piece?'on':index<staged.piece?'done':undefined}>{piece}{pictures.map((row,number)=>row.piece===index?<i key={number} className="room-mark"><Icon name="image"/>{number+1}</i>:null)} </span>)}</div>}</div>
@@ -443,7 +501,7 @@ export function RoomWindow(){
       return <span key={row.href+number} role="button" tabIndex={0} className={'room-pic'+(row.piece===staged.piece&&stageLive?' is-lit':'')} title="Click to see it large" onClick={()=>view&&setLarge(row.href)} onKeyDown={event=>{if(event.key==='Enter'&&view)setLarge(row.href);}}>
        {view?.kind==='image'?<img alt={title} src={view.url} draggable={false}/>:view?.kind==='html'?<span className="room-pic-page"><iframe src={view.url} title={title} sandbox="allow-scripts" tabIndex={-1} loading="lazy"/></span>:<span className="room-pic-none">{view===null?'This picture could not be shown':view?title:'Loading…'}</span>}
        <em>{number+1}</em><small>{title}</small>
-       {view?.kind==='image'&&staged.chatId&&<span className="room-pic-mic" role="button" aria-label={(tap?'Tap':'Hold')+' to talk about picture '+(number+1)} title={(tap?'Tap':'Hold')+' to talk about this picture'} {...mic(staged.chatId,{name:title,number:number+1,url:view.url})}><Icon name="microphone"/></span>}
+       {view?.kind==='image'&&staged.chatId&&<span className="room-pic-mic" role="button" aria-label={'Talk about picture '+(number+1)} title="Tap or hold to talk about this picture" {...mic(staged.chatId,{name:title,number:number+1,url:view.url})}><Icon name="microphone"/></span>}
       </span>;
      })}</div>}
     </>
@@ -467,7 +525,7 @@ export function RoomWindow(){
     const agents=tile.state==='quiet'?[]:tile.agents||[],listed=agents.slice(0,ask?2:3),progress=speaks?Math.round((speaks.piece+1)/speaks.text.length*100):0;
     return <div key={tile.id} data-chat-id={tile.id} role="button" tabIndex={0} aria-haspopup="menu" className={'room-card '+lookOf(tile)+(picked?.id===tile.id?' is-picked':'')+(open===tile.id?' is-open':'')+(menu?.chatId===tile.id?' is-menu':'')+(drag?.id===tile.id?' is-dragged':'')+(drag?.over===tile.id&&drag.where?' is-drop-'+drag.where:'')} title={subject?PRESS[tile.stand]+'. Right-click for more.':undefined}
      onClick={()=>{if(performance.now()-dragged.current>250)press(tile);}} onDoubleClick={()=>openChat(tile)} onPointerDown={event=>dragFrom(event,tile)} onContextMenu={event=>{event.preventDefault();openMenu(tile,event.clientX,event.clientY);}}
-     onKeyDown={event=>{if(event.target!==event.currentTarget)return;if(event.key==='Enter'&&!sending){if(event.shiftKey)openChat(tile);else press(tile);}else if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10'){event.preventDefault();const edge=event.currentTarget.getBoundingClientRect();openMenu(tile,edge.left+edge.width/2,edge.top+edge.height/2);}}}>
+     onKeyDown={event=>{if(event.target!==event.currentTarget)return;if(event.key==='Enter'&&!talk&&!unsent){if(event.shiftKey)openChat(tile);else press(tile);}else if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10'){event.preventDefault();const edge=event.currentTarget.getBoundingClientRect();openMenu(tile,edge.left+edge.width/2,edge.top+edge.height/2);}}}>
      <div className="room-card-top"><LineTile chatId={tile.id} name={name(tile)} apps={apps} size={38}/><div className="room-card-id"><b>{name(tile)}</b>{!!tile.app&&<span className="room-card-title" title={tile.title}>{tile.title}</span>}</div><div className="room-card-mark">{mark(tile)}</div></div>
      {subject?<p className="room-card-line">{mineHere?mine:speaks?speaks.text[speaks.piece]:headline(tile)}</p>:<>
       {/* The body: its picture, then its sentence (set as ordinary text or as a quote by fitAll), then what belongs
@@ -495,24 +553,31 @@ export function RoomWindow(){
        is: each says one of its words, as wide as the longest, so it never moves (Koan 2026-12-19). */}
    <div className="room-tools"><Button variant="outline" className={'room-button room-hold'+(line.held?' is-on':'')} words={HOLD_WORDS} word={line.held?'Carry on':'Hold the line'} onClick={()=>{turned.current=false;void call('lineHold',{on:!line.held}).catch(fail);}}/>
     <Button variant="outline" className="room-button room-play" words={PLAY_WORDS} word={footWord} disabled={!footSkip&&!canPlay} title={footSkip?'End the reply being read. It counts as heard.':canPlay?footWord+': '+name(picked)+'\'s last reply':!room.engine?'Install the voice in Voices to hear replies':'Nothing to play'} onClick={()=>footSkip?void call(onFloor!.chatId?'lineDone':'lineSkip',{chatId:onFloor!.chatId}).catch(fail):picked&&play(picked)}/></div>
-   {/* The Talk bar: who hears him, by name and title, so a word never goes to the wrong chat. */}
-   {sending?<div className="room-talk is-sending" role="status"><span className="room-talk-to">To <b>{name(tiles.find(tile=>tile.id===sending.to.chatId))}</b>: <q>{sending.text}</q></span><button type="button" onClick={stopSend}>Stop<kbd>Esc</kbd></button><button type="button" onClick={()=>deliver.current()}>Send<kbd>↵</kbd></button><i className="room-count" aria-hidden="true"/></div>
-   :<div className={'room-talk'+(talk?' is-on':'')} role="button" tabIndex={picked?0:-1} aria-disabled={!picked} aria-pressed={!!talk}
-     onPointerDown={event=>{if(event.button!==0||!picked||(event.target as HTMLElement).closest('.room-chip,.room-mode'))return;event.preventDefault();try{event.currentTarget.setPointerCapture(event.pointerId);}catch{/* a pointer that cannot be held still talks */}talkPress(picked.id);}}
-     onPointerUp={event=>{if(event.button===0&&!(event.target as HTMLElement).closest('.room-chip,.room-mode'))talkRelease();}} onPointerCancel={()=>{if(!tap)talkCancel();}}>
+   {/* The Talk bar: who hears him, by name and title, so a word never goes to the wrong chat. A tapped recording has
+       Stop beside it, which keeps his words here unsent: then the bar holds them, with Say more, Discard and Send. */}
+   {unsent&&!talk?<div className="room-talk is-unsent" role="group" aria-label="What you said, not sent yet" onContextMenu={openMicMenu}>
+     <button type="button" className="room-more-words" aria-label="Say more" title="Tap or hold to say more. It is added to these words. Space and Ctrl+D do the same." {...mic(unsent.to.chatId)}><Icon name="microphone"/></button>
+     <span className="room-talk-to" title={unsent.text}>To <b>{name(heardBy)}</b>: <q>{unsent.text}</q></span><button type="button" onClick={discard}>Discard<kbd>Esc</kbd></button><button type="button" onClick={()=>deliver.current(unsent)}>Send<kbd>↵</kbd></button></div>
+   :<div className={'room-talk'+(talk?' is-on':'')} role="button" tabIndex={picked?0:-1} aria-disabled={!picked} aria-pressed={!!talk} onContextMenu={openMicMenu}
+     title={talk?(held?'Let go and your words are sent. Esc throws them away.':'Tap again and your words are sent. Stop keeps them here, unsent. Esc throws them away.'):'Tap to talk and tap again to send, or hold, talk and let go to send. Space and Ctrl+D do the same. Right-click for the microphone.'}
+     onPointerDown={event=>{if(event.button!==0||!picked||(event.target as HTMLElement).closest('.room-chip,.room-stop'))return;event.preventDefault();try{event.currentTarget.setPointerCapture(event.pointerId);}catch{/* a pointer that cannot be held still talks */}talkPress('pointer',picked.id);}}
+     onKeyDown={event=>{if(event.key!=='Enter'||event.target!==event.currentTarget||talk||!picked)return;event.preventDefault();event.stopPropagation();if(event.repeat)return;talkPress('Enter',picked.id);talkRelease('Enter');}}>
      <Icon name="microphone"/>
      {!!attached&&<span className="room-chip" title={picked?name(picked)+' will read this chat':undefined}><LineTile chatId={attached.id} name={name(attached)} apps={apps} size={18}/><span>{attached.title}</span><button type="button" aria-label="Take it off" title="Take it off" onClick={()=>setAttach(null)}><Icon name="close"/></button></span>}
-     <span className="room-talk-to">{talk?(tap?'Listening to ':'Talking to '):picked?(tap?'Tap to ':'Hold to ')+(attached?'tell ':'talk to '):(tap?'Tap to talk':'Hold to talk')}{!!picked&&<b>{name(picked)}</b>}{!!picked?.app&&<span> · {picked.title}</span>}{!!talk&&tap&&<span> · press Space to finish</span>}</span>
-     {!talk&&<span className="room-mode" role="group" aria-label="How Talk works">{[false,true].map(way=><button key={String(way)} type="button" className={tap===way?'is-on':undefined} aria-pressed={tap===way} title={way?'Press once to start and again to finish, so your hands are free':'Talk for as long as you hold Space or this bar'} onClick={()=>{setTap(way);talkWay.set(way);setNote(way?'Tap: press Space once to start, and again to finish.':'Hold: it listens for as long as you hold Space.');}}>{way?'Tap':'Hold'}</button>)}</span>}
-     <kbd>Space</kbd>
+     <span className="room-talk-to">{talk?(ending==='send'?'Sending to ':ending?'Keeping what you said to ':held?'Talking to ':'Listening to '):!picked?'Tap or hold to talk':attached?'Tap or hold to tell ':'Tap or hold to talk to '}{!!heardBy&&<b>{name(heardBy)}</b>}{talk?!ending&&<span> · {held?'let go to send':'tap again to send'}</span>:!!picked?.app&&<span className="room-talk-title"> · {picked.title}</span>}</span>
+     {/* His voice, as the message box draws it, so he sees the microphone hears him. */}
+     {!!talk&&!ending&&dictation.phase==='recording'&&<DictationWaves style="bars" level={dictation.level}/>}
+     {!!talk&&!held&&!ending&&<button type="button" className="room-stop" title="Stop listening and keep your words here, unsent (Shift+Enter)" onClick={()=>talkEnd('keep')}>Stop</button>}
+     <kbd>{talk?'Esc':'Space'}</kbd>
     </div>}
    <div className="room-tools is-end">{room.engine==='kokoro'&&<Button variant="outline" className="room-button" title="Reading speed" words={RATES.map(each=>({label:each+'× speed'}))} word={line.rate+'× speed'} onClick={()=>void call('lineRate',{rate}).catch(fail)}/>}</div>
   </footer>
   {!!drag&&!!dragTile&&<div className="room-ghost" style={{transform:'translate('+(drag.x+12)+'px,'+(drag.y+12)+'px)'}}><LineTile chatId={dragTile.id} name={name(dragTile)} apps={apps} size={28}/>{name(dragTile)}</div>}
-  {(error||dictation.problem||note)&&<p className={'room-note'+(error||dictation.problem?' is-error':'')} role={error||dictation.problem?'alert':'status'}>{error||(dictation.problem?dictation.problem.title+' '+dictation.problem.detail:note)}</p>}
+  {(error||dictation.problem||note)&&<p className={'room-note'+(error||dictation.problem?' is-error':'')} role={error||dictation.problem?'alert':'status'}>{error||(dictation.problem?dictation.problem.title+' '+dictation.problem.detail.replace('in the message box','on the Talk bar').replace('to the message box','to the Talk bar'):note)}</p>}
   {models&&subject&&<Menu x={models.x} y={models.y} label={'The model '+name(subject)+' answers with'} items={modelItems} close={shutModels}/>}
   {menu&&tileMenu&&<Menu x={menu.x} y={menu.y} label={'Actions for '+tileMenu.head.title} head={tileMenu.head} quick={tileMenu.quick} items={tileMenu.items} close={shutMenu}/>}
   {links&&staged?.chatId&&stageLinks.length>1&&<Menu x={links.x} y={links.y} label="Links in this reply" items={stageLinks.map((url,index):MenuItem=>({label:url.replace(/^https?:\/\//,''),icon:'globe',key:index<9?String(index+1):undefined,title:url,action:()=>{setLinks(null);browse(staged.chatId,url);}}))} close={()=>setLinks(null)}/>}
+  {micMenu&&<Menu x={micMenu.x} y={micMenu.y} above label="The microphone Talk listens on" items={micItems} close={()=>setMicMenu(null)}/>}
   {/* The Room's own settings, behind the title bar's ⋯: each row says what it is and shows a tick when it is on. */}
   {settings&&<Menu x={settings.x} y={settings.y} label="Room settings" close={()=>setSettings(null)} items={[
    {label:'Hands speak by themselves',icon:'voice',checked:line.turns,title:'On: chats with their hand up speak one after another by themselves. Off: each waits until you press it.',action:()=>{setSettings(null);void call('lineTurns',{on:!line.turns}).catch(fail);}},

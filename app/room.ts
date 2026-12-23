@@ -112,15 +112,32 @@ export function pickRoomModel(chat:Pick<Chat,'lockedModel'>,model:string|null):P
  return {selectedModels:model?[model]:[],selected:model==='deepseek-flash',...(chat.lockedModel&&chat.lockedModel!==model?{lockedModel:model}:{})};
 }
 /** How the owner has set out the Room from its tile menu (Koan 2026-12-19, his pick: V3 of the mockup). kept: chats
- * that keep their seat however stale; out: chats removed, left out (and not read aloud) until brought back; invited:
- * chats brought in by Swap for; muted: chats whose replies wait until pressed; seats: the seats' order, as Move to
- * seat left it. */
-export interface RoomPlaces {kept:string[];out:string[];invited:string[];muted:string[];seats:string[]}
-export const NO_PLACES:RoomPlaces={kept:[],out:[],invited:[],muted:[],seats:[]};
-/** The places as saved, cleaned: chat ids only, each once. */
+ * that keep their seat however stale; out: chats taken out, left out (and not read aloud) until they are used again;
+ * muted: chats whose replies wait until pressed; seats: the seats' order, as Move to seat left it. */
+export interface RoomPlaces {kept:string[];out:RoomOut[];muted:string[];seats:string[]}
+/** A chat taken out of the Room, and when. for: the chat Swap for put in its place. */
+export interface RoomOut {id:string;at:number;for?:string}
+export const NO_PLACES:RoomPlaces={kept:[],out:[],muted:[],seats:[]};
+/** The places as saved, cleaned: each chat once. A chat taken out before the time was kept (up to 0.1.66, when it
+ * stayed out for good) is no longer out. */
 export function roomPlaces(value:any):RoomPlaces{
- const ids=(list:unknown)=>Array.isArray(list)?[...new Set(list.filter((id):id is string=>typeof id==='string'&&id.length>0&&id.length<=80))].slice(0,60):[];
- return {kept:ids(value?.kept),out:ids(value?.out),invited:ids(value?.invited),muted:ids(value?.muted),seats:ids(value?.seats)};
+ const chatId=(id:unknown):id is string=>typeof id==='string'&&id.length>0&&id.length<=80,ids=(list:unknown)=>Array.isArray(list)?[...new Set(list.filter(chatId))].slice(0,60):[];
+ const out=new Map<string,RoomOut>();
+ for(const row of Array.isArray(value?.out)?value.out:[])if(chatId(row?.id)&&Number.isFinite(row.at)&&!out.has(row.id))out.set(row.id,{id:row.id,at:row.at,...(chatId(row.for)?{for:row.for}:{})});
+ return {kept:ids(value?.kept),out:[...out.values()].slice(0,60),muted:ids(value?.muted),seats:ids(value?.seats)};
+}
+/** The chats still out: one used since it was taken out (a message started in it, from any window) is back by itself,
+ * since the Room always shows the latest chats, and one archived or deleted meanwhile is forgotten. chatOf: a chat by
+ * its id; turns: those chats' turns. A chat is used when the list of chats would move it to the top (chatUpdated). */
+export function stillOut(out:RoomOut[],chatOf:(chatId:string)=>Chat|undefined,turns:Turn[]):RoomOut[]{
+ const byChat=turnsByChat(turns.filter(turn=>!turn.contextSnapshot));
+ return out.filter(row=>{const chat=chatOf(row.id);return !!chat&&!chat.archived&&chatUpdated(chat,byChat)<=row.at;});
+}
+/** Takes a chat out at a moment; other: the chat put in its place, which is then no longer out itself. A chat that
+ * stood in for another hands that place on to the one that replaces it. */
+export function takeOut(out:RoomOut[],chatId:string,at:number,other?:string):RoomOut[]{
+ const rest=out.filter(row=>row.id!==chatId&&row.id!==other).map(({for:stand,...row}):RoomOut=>{const next=stand===chatId?other:stand;return next?{...row,for:next}:row;});
+ return [{id:chatId,at,...(other?{for:other}:{})},...rest];
 }
 /** engine: what reads replies aloud ('' when nothing is set up); listening: whether dictation is set up; onTop: the
  * Room is kept above the other windows. spare: recent chats not in the Room, for Swap for; removed: those taken out;
@@ -128,13 +145,16 @@ export function roomPlaces(value:any):RoomPlaces{
 export interface RoomView {chats:RoomChat[];engine:string;listening:boolean;onTop:boolean;updates?:boolean;places:RoomPlaces;spare:RoomChat[];removed:RoomChat[];voices:{id:string;name:string}[]}
 export const ROOM_TILES=8;
 
-/** The chats the Room is offered: those kept and brought in first, then the most recently used, eight of them. Side
- * chats, archived chats and those removed are left out. voiceOf: the name of the voice a chat is read in. modelsOf:
- * its models and who picks among them. */
+/** The chats the Room is offered: those kept first, then the most recently used, eight of them, in the order the
+ * list of chats has them by last use. The chats that list never shows are left out (archived ones, a parallel
+ * model's own, and a side chat until it is kept as a chat), and so are those out. A chat swapped in stands where the
+ * one it replaced would, so it goes when newer chats come. voiceOf: the name of the voice a chat is read in.
+ * modelsOf: its models and who picks among them. */
 export function roomChats(chats:Chat[],turns:Turn[],apps:Pick<SavedApp,'name'|'chatIds'>[],voiceOf:(chat:Chat)=>string,limit=ROOM_TILES,modelsOf:(chat:Chat)=>Pick<RoomChat,'models'|'picker'>=()=>({models:[],picker:''}),places:RoomPlaces=NO_PLACES):RoomChat[]{
- const byChat=turnsByChat(turns),live=chats.filter(chat=>!chat.archived&&!chat.parentChatId&&!places.out.includes(chat.id)).sort((a,b)=>chatUpdated(b,byChat)-chatUpdated(a,byChat));
- const first=[...places.kept,...places.invited].map(id=>live.find(chat=>chat.id===id)).filter((chat):chat is Chat=>!!chat);
- return [...new Set([...first,...live])].slice(0,limit).map(chat=>{
+ const byChat=turnsByChat(turns),out=new Map(places.out.map(row=>[row.id,row])),live=chats.filter(chat=>!chat.archived&&!chat.parentChatId&&!chat.sideSourceId).sort((a,b)=>chatUpdated(b,byChat)-chatUpdated(a,byChat));
+ const seated=(id?:string)=>live.filter(chat=>chat.id===id&&!out.has(chat.id));
+ const latest=live.flatMap(chat=>seated(out.has(chat.id)?out.get(chat.id)!.for:chat.id));
+ return [...new Set([...places.kept.flatMap(seated),...latest])].slice(0,limit).map(chat=>{
   const state=chatState(chat,byChat);
   return {id:chat.id,title:chat.title,app:apps.find(app=>app.chatIds.includes(chat.id))?.name||'',voice:voiceOf(chat),state:state==='Needs input'?'needs':state==='Working'?'working':'quiet',...modelsOf(chat)};
  });
@@ -145,12 +165,13 @@ export function roomChats(chats:Chat[],turns:Turn[],apps:Pick<SavedApp,'name'|'c
  * aside). again: the reply Play again reads from its start (the one speaking, half heard or heard). at: when the
  * reply that waits joined the line (0 when none waits, or it is not known). */
 export interface RoomTile extends RoomChat {stand:'speaking'|'waiting'|'aside'|'heard'|'working'|'needs'|'quiet';order:number;entry:string;again:string;at:number}
-/** The Room's tiles. A tile keeps its place while the window is open (held: the places so far), so the keys 1 to 6
- * keep meaning the same chats: a chat that joins the line or becomes recent takes the place of the stalest quiet one. */
-export function roomTiles(room:RoomView,line:LineView,held:string[],limit=ROOM_TILES):RoomTile[]{
+/** The Room's tiles: the chats it is offered, always, and after them a tile more for each older chat in the line of
+ * voices, so a reply left half heard never takes a newer chat's seat. A tile keeps its place while the window is open
+ * (held: the places so far), so the number keys keep meaning the same chats. */
+export function roomTiles(room:RoomView,line:LineView,held:string[]):RoomTile[]{
  const known=new Map(room.chats.map(chat=>[chat.id,chat]));
- // A chat removed from the Room stays out even while a reply of its own waits in the line.
- const inLine:LineRow[]=[...(line.speaking?[line.speaking]:[]),...line.waiting,...line.aside].filter(row=>!room.places?.out.includes(row.chatId));
+ // A chat taken out of the Room stays out even while a reply of its own waits in the line.
+ const inLine:LineRow[]=[...(line.speaking?[line.speaking]:[]),...line.waiting,...line.aside].filter(row=>!room.places?.out.some(away=>away.id===row.chatId));
  for(const row of [...inLine,...line.heard])if(row.chatId&&!known.has(row.chatId))known.set(row.chatId,{id:row.chatId,title:row.title,app:row.app,voice:'',state:'quiet',models:[],picker:''});
  const tile=(chat:RoomChat):RoomTile=>{
   const waiting=line.waiting.findIndex(row=>row.chatId===chat.id),aside=line.aside.find(row=>row.chatId===chat.id),heard=line.heard.find(row=>row.chatId===chat.id),again=aside?.id||heard?.id||'';
@@ -160,8 +181,8 @@ export function roomTiles(room:RoomView,line:LineView,held:string[],limit=ROOM_T
   if(chat.state!=='quiet')return {...chat,stand:chat.state,order:0,entry:'',again,at:0};
   return {...chat,stand:heard?'heard':'quiet',order:0,entry:'',again,at:0};
  };
- // Who must be shown: the line first, then the recent chats; then they are seated where they sat before.
- const wanted=[...new Set([...inLine.map(row=>row.chatId).filter(id=>known.has(id)),...room.chats.map(chat=>chat.id)])].slice(0,Math.max(limit,inLine.length));
+ // Who must be shown: the chats offered, then the others in the line; then they are seated where they sat before.
+ const wanted=[...new Set([...room.chats.map(chat=>chat.id),...inLine.map(row=>row.chatId).filter(id=>known.has(id))])];
  const seats=held.filter(id=>wanted.includes(id)),fresh=wanted.filter(id=>!seats.includes(id));
  return [...seats,...fresh].map(id=>tile(known.get(id)!));
 }

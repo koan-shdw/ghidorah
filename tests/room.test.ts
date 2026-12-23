@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {askWords,modelSummary,NO_PLACES,pickRoomModel,roomAsk,roomAsked,roomChats,roomDoing,roomLast,roomModels,roomPlaces,roomSaid,roomSince,roomTiles,type RoomView} from '../app/room';
+import {askWords,modelSummary,NO_PLACES,pickRoomModel,roomAsk,roomAsked,roomChats,roomDoing,roomLast,roomModels,roomPlaces,roomSaid,roomSince,roomTiles,stillOut,takeOut,type RoomPlaces,type RoomView} from '../app/room';
 import {pieceSpans,replyLinks} from '../app/room-words';
 import {spokenPictures,spokenPieces} from '../app/spoken-text';
 import type {Chat,Turn} from '../app/types';
 import type {LineRow,LineSpoken,LineView} from '../app/voice-line';
+import {Store} from '../app/store';
+import ts from 'typescript';
+import {mainSource} from './fixtures/main-source';
 
 // Koan 2026-12-12: the Room, one window for every chat's voice.
 const chat=(id:string,updated:number,extra:Partial<Chat>={})=>({id,title:'Chat '+id,projectId:'p',created:1,updated,...extra}) as Chat;
@@ -14,10 +17,10 @@ const spoken=(id:string,chatId:string):LineSpoken=>({...row(id,chatId),turnId:''
 const line=(patch:Partial<LineView>={}):LineView=>({speaking:null,paused:null,waiting:[],aside:[],heard:[],held:false,quiet:false,turns:true,rate:1,...patch});
 
 test('the Room is offered the eight most recently used chats, each with its state, its app and its voice',()=>{
- const chats=[chat('a',10),chat('b',30),chat('c',99,{archived:true}),chat('d',98,{parentChatId:'a'}),chat('e',20),...['f','g','h','i','j','k','l'].map((id,index)=>chat(id,index+1))];
+ const chats=[chat('a',10),chat('b',30),chat('c',99,{archived:true}),chat('d',98,{parentChatId:'a'}),chat('s',97,{sideSourceId:'a'}),chat('e',20),...['f','g','h','i','j','k','l'].map((id,index)=>chat(id,index+1))];
  const turns=[turn('b','running',40),turn('e','waiting',21),turn('a','completed',11),turn('f','needs-model',1)];
  const offered=roomChats(chats,turns,[{name:'Frame Studio',chatIds:['b']}],own=>own.id==='b'?'Ring machine':'Heart');
- assert.deepEqual(offered.map(own=>own.id),['b','e','a','l','k','j','i','h'],'newest first; archived chats and side chats are left out');
+ assert.deepEqual(offered.map(own=>own.id),['b','e','a','l','k','j','i','h'],'newest first, as the list of chats has them: archived chats, a parallel model\'s own and side chats not yet kept are left out');
  assert.deepEqual(offered[0],{id:'b',title:'Chat b',app:'Frame Studio',voice:'Ring machine',state:'working',models:[],picker:''});
  assert.deepEqual(offered.slice(1,3).map(own=>[own.id,own.app,own.voice,own.state]),[['e','','Heart','needs'],['a','','Heart','quiet']]);
  assert.equal(roomChats(chats,turns,[],()=>'',2).length,2);
@@ -64,9 +67,9 @@ test('a tile says where its chat stands in the line, and keeps its place while t
  // The line empties: the heard ones say so, and nobody moves.
  const after=roomTiles({...room,chats:room.chats.map(own=>({...own,state:'quiet' as const}))},line({heard:[row('s1','b'),row('h1','c')]}),tiles.map(tile=>tile.id));
  assert.deepEqual(after.map(tile=>[tile.id,tile.stand,tile.entry,tile.again]),[['a','quiet','',''],['b','heard','','s1'],['c','heard','','h1']],'a chat that is neither offered nor in the line leaves');
- // More chats in the line than tiles: every one of them is shown.
- const many=line({waiting:['a','b','c','x','y'].map((id,index)=>row('w'+index,id))});
- assert.deepEqual(roomTiles(room,many,[],3).map(tile=>tile.id),['a','b','c','x','y']);
+ // Older chats in the line get tiles of their own after the latest chats, and never take a seat from one of them.
+ const many=line({waiting:['x','y'].map((id,index)=>row('w'+index,id)),aside:[row('s2','z')]});
+ assert.deepEqual(roomTiles(room,many,[]).map(tile=>tile.id),['a','b','c','x','y','z']);
 });
 
 test('a reply\'s pictures are not read aloud; each knows the piece it comes after',()=>{
@@ -81,18 +84,58 @@ test('a reply\'s pictures are not read aloud; each knows the piece it comes afte
  assert.deepEqual(spokenPictures('No pictures here.'),[]);
 });
 
-// Koan 2026-12-19: the tile menu sets out the Room. Kept and brought-in chats are seated first; a removed one stays
-// out, even while a reply of its own waits in the line.
-test('the Room seats kept and brought-in chats first and leaves removed ones out',()=>{
+// Koan 2026-12-19: the tile menu sets out the Room. Kept chats are seated first; a removed one stays out, even while a
+// reply of its own waits in the line, until it is used again (Koan 2026-12-24: the latest eight are always there).
+test('the Room seats kept chats first and leaves removed ones out',()=>{
  const chats=['a','b','c','d','e','f','g','h','i','j'].map((id,index)=>chat(id,100-index)),turns:Turn[]=[];
- const places=roomPlaces({kept:['h'],invited:['g'],out:['a','zz'],muted:['b'],seats:['c',7]});
- assert.deepEqual(places,{kept:['h'],out:['a','zz'],invited:['g'],muted:['b'],seats:['c']},'only chat ids are kept');
- assert.deepEqual(roomChats(chats,turns,[],()=>'',6,undefined,places).map(own=>own.id),['h','g','b','c','d','e']);
+ const places=roomPlaces({kept:['h'],out:[{id:'a',at:200},{id:'zz',at:200,for:7},{id:'b'},{at:200}],muted:['b'],seats:['c',7]});
+ assert.deepEqual(places,{kept:['h'],out:[{id:'a',at:200},{id:'zz',at:200}],muted:['b'],seats:['c']},'only chat ids are kept');
+ assert.deepEqual(roomPlaces({out:['a','b'],invited:['g']}),NO_PLACES,'chats an older version left out for good are back');
+ assert.deepEqual(roomChats(chats,turns,[],()=>'',6,undefined,places).map(own=>own.id),['h','b','c','d','e','f']);
  assert.deepEqual(roomChats(chats,turns,[],()=>'').map(own=>own.id),['a','b','c','d','e','f','g','h'],'with nothing set out, the eight most recent');
  const room:RoomView={chats:roomChats(chats,turns,[],()=>'',6,undefined,places),engine:'kokoro',listening:true,onTop:false,places,spare:[],removed:[],voices:[]};
- const tiles=roomTiles(room,line({waiting:[row('w1','a'),row('w2','f')]}),[]);
+ const tiles=roomTiles(room,line({waiting:[row('w1','a'),row('w2','g')]}),[]);
  assert.ok(!tiles.some(tile=>tile.id==='a'),'a removed chat is not seated for a reply of its own');
- assert.equal(tiles.find(tile=>tile.id==='f')?.stand,'waiting','a chat with a waiting reply is seated');
+ assert.equal(tiles.find(tile=>tile.id==='g')?.stand,'waiting','a chat with a waiting reply is seated');
+});
+
+test('a chat taken out of the Room is back once it is used again, and a swap lasts no longer',()=>{
+ const chats=['a','b','c','d','e','f'].map((id,index)=>chat(id,100-index)),shown=(out:RoomPlaces['out'],turns:Turn[]=[])=>roomChats(chats,turns,[],()=>'',3,undefined,{...NO_PLACES,out}).map(own=>own.id);
+ const chatOf=(id:string)=>[...chats,chat('old',1,{archived:true})].find(own=>own.id===id);
+ assert.deepEqual(stillOut([{id:'a',at:200},{id:'b',at:200}],chatOf,[turn('a','running',201),turn('b','completed',200)]),[{id:'b',at:200}],'a message started in it since: back; none since: still out');
+ assert.deepEqual(stillOut([{id:'a',at:200}],chatOf,[{...turn('a','completed',300),contextSnapshot:{turnId:'x',status:'completed'}} as unknown as Turn]),[{id:'a',at:200}],'a copied turn is no use of the chat');
+ assert.deepEqual(stillOut([{id:'old',at:200},{id:'gone',at:200},{id:'c',at:200,for:'f'}],chatOf,[]),[{id:'c',at:200,for:'f'}],'a chat archived or deleted meanwhile is forgotten');
+ // Removed, then swapped for: the one put in stands where the other would, so newer chats push it out as usual.
+ const removed=takeOut([],'a',200);assert.deepEqual(removed,[{id:'a',at:200}]);assert.deepEqual(shown(removed),['b','c','d']);
+ const swapped=takeOut([],'b',200,'f');assert.deepEqual(swapped,[{id:'b',at:200,for:'f'}]);assert.deepEqual(shown(swapped),['a','f','c']);
+ assert.deepEqual(shown(swapped,[turn('d','completed',300),turn('e','completed',301)]),['e','d','a'],'two newer chats: the one swapped in leaves with the seat it had');
+ assert.deepEqual(shown(stillOut(swapped,chatOf,[turn('b','completed',300)]),[turn('b','completed',300)]),['b','a','c'],'the one swapped out is used: it is back, and the other goes');
+ // Swapped again, the place is handed on; swapped back, nothing is left of it but the one that stood in.
+ const again=takeOut(swapped,'f',210,'e');assert.deepEqual(again,[{id:'f',at:210,for:'e'},{id:'b',at:200,for:'e'}]);assert.deepEqual(shown(again),['a','e','c']);
+ assert.deepEqual(shown(takeOut(swapped,'f',210,'b')),['a','b','c']);
+ assert.deepEqual(takeOut(swapped,'f',210),[{id:'f',at:210},{id:'b',at:200}],'the one that stood in is removed: both are out');
+});
+
+// The same on the saved rows (app/main/voices.ts), with a real store: the check runs before every refresh of the
+// windows, so a chat is back the moment a message starts in it, in whichever window that was.
+test('a message started in a chat taken out brings it back at once: off the saved list, and its replies are read again',()=>{
+ const source=mainSource(),main=(name:string,env:Record<string,unknown>)=>{
+  let node:ts.Node|undefined;const visit=(n:ts.Node)=>{if(ts.isFunctionDeclaration(n)&&n.name?.getText(source)===name)node=n;ts.forEachChild(n,visit);};visit(source);assert.ok(node,name);
+  return new Function(...Object.keys(env),ts.transpile(node!.getText(source),{target:ts.ScriptTarget.ES2022})+';return '+name)(...Object.values(env));
+ };
+ const store=new Store(':memory:'),project=store.project(),[a,b,c]=[1,2,3].map(()=>store.update<Chat>('chat',store.chat(project.id).id,{created:1000,updated:1000}));
+ let looks=0;const told:string[][]=[],heard:string[]=[],line={mute:(ids:string[])=>told.push(ids),done:(id:string)=>heard.push(id)};
+ const voicesRow=main('voicesRow',{store}),roomSettings=main('roomSettings',{voicesRow,roomPlaces}),returns=main('roomReturns',{store,line,voicesRow,roomSettings,stillOut});
+ const roomQuiet=()=>{const places=roomSettings();return [...places.muted,...places.out.map((row:{id:string})=>row.id)];};
+ const tellQuiet=main('tellQuiet',{store,line,roomReturns:()=>{looks++;return returns();},roomQuiet,quietAt:-1,quietTold:''});
+ store.put('settings',{id:'voices',room:{kept:[],out:[{id:a.id,at:2000},{id:b.id,at:2000,for:c.id}],muted:[c.id],seats:[]}});
+ tellQuiet();assert.deepEqual(told,[[c.id,a.id,b.id]],'those out are quiet, with the muted');assert.equal(roomSettings().out.length,2);
+ tellQuiet();tellQuiet();assert.equal(looks,1,'nothing was written since: nothing is read again');
+ store.accept(crypto.randomUUID(),a.id,'Carry on.');tellQuiet();
+ assert.deepEqual(roomSettings().out,[{id:b.id,at:2000,for:c.id}],'the chat that was sent a message is off the saved list');assert.deepEqual(told.at(-1),[c.id,b.id],'and is read aloud again');
+ assert.deepEqual(heard,[a.id],'a reply of its own that waited unread while it was out counts as heard');
+ store.update<Chat>('chat',b.id,{archived:true});tellQuiet();assert.deepEqual(roomSettings().out,[],'an archived chat is forgotten');assert.deepEqual(told.at(-1),[c.id]);
+ assert.equal(returns(),false,'with nobody out there is nothing to bring back');
 });
 
 test('a picture written into a reply\'s words is one of its pictures',()=>{

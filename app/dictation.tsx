@@ -44,6 +44,11 @@ type Problem={title:string;detail:string};
 // Saved in this window like Claude's; a window without storage dictates with the defaults.
 const saved=(key:string)=>{try{return localStorage.getItem(key)||'';}catch{return '';}};
 const settings={get mic(){return saved('dictation-mic');},get language(){return saved('dictation-language');},get hold(){return saved('dictation-hold')!=='off';}};
+/** The microphone and language every window dictates with, for a menu other than the message box's (the Room's Talk
+ * bar): what is saved, and saving a choice ('' for the system's microphone, or Auto). */
+export const dictationChoice={get mic(){return settings.mic;},get language(){return settings.language;},save(key:'dictation-mic'|'dictation-language',value:string){try{if(value)localStorage.setItem(key,value);else localStorage.removeItem(key);}catch{/* no storage: the defaults */}}};
+/** The microphones a window may pick from, without the system's two stand-ins for the default one. */
+export const microphones=()=>navigator.mediaDevices.enumerateDevices().then(all=>all.filter(device=>device.kind==='audioinput'&&device.deviceId!=='default'&&device.deviceId!=='communications'));
 const LOST='Dictation lost its connection.',KEPT='Your words so far are in the message box.';
 export function micProblem(failure:unknown):Problem{
  const name=(failure as any)?.name||'';
@@ -175,7 +180,7 @@ export function DictationProblem({dictation}:{dictation:Dictation}){
 
 function DictationMenu({close}:{close:()=>void}){
  const [mics,setMics]=useState<MediaDeviceInfo[]>([]),[,redraw]=useState(0),ref=useRef<HTMLDivElement>(null);
- useEffect(()=>{void navigator.mediaDevices.enumerateDevices().then(all=>setMics(all.filter(device=>device.kind==='audioinput'&&device.deviceId!=='default'&&device.deviceId!=='communications'))).catch(()=>{});
+ useEffect(()=>{void microphones().then(setMics).catch(()=>{});
   const away=(event:PointerEvent)=>{if(ref.current&&!ref.current.contains(event.target as Node))close();},escape=(event:KeyboardEvent)=>{if(event.key==='Escape')close();};
   document.addEventListener('pointerdown',away);document.addEventListener('keydown',escape);ref.current?.querySelector('select')?.focus();
   return ()=>{document.removeEventListener('pointerdown',away);document.removeEventListener('keydown',escape);};},[]);

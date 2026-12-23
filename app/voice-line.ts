@@ -38,8 +38,9 @@ const HEARD=12;
 export class VoiceLine {
  private floor:LineEntry|null=null;private waiting:LineEntry[]=[];private aside:LineEntry[]=[];private heard:LineEntry[]=[];private held=false;private quiet=false;private turns=true;private muted=new Set<string>();rate=1;
  // sole: the one chat that may speak by itself for now (the Room has it open); the others wait. resting: the pause
- // between one reply read to its end and the next.
- private sole='';private resting=false;private rests=0;
+ // between one reply read to its end and the next. turned: the line is held only because the owner turned to a chat
+ // in the Room to talk to it (away), not by Hold the line.
+ private sole='';private resting=false;private rests=0;private turned=false;
  // alive: whether a window can still play its entries. rest: waits a moment, then calls back (Koan 2026-12-22: a pause
  // between two speakers, so what is said next goes to the chat meant); without it the next one starts at once.
  constructor(private out:Out,private alive:(owner:number)=>boolean,private rest?:(then:()=>void)=>void){}
@@ -133,7 +134,7 @@ export class VoiceLine {
  /** The piece being read now, for windows that show the words. */
  progress(id:string,owner:number,piece:number){if(this.floor?.id===id&&this.floor.owner===owner&&Number.isInteger(piece)&&piece>=0&&piece<this.floor.pieces.length&&piece!==this.floor.piece){this.floor.piece=piece;this.out.changed();}}
  /** Hold the line: nobody speaks until it is let go. Whoever was speaking keeps its place. */
- hold(on:boolean){if(this.held===on)return;this.held=on;if(on)this.back();else this.advance();this.out.changed();}
+ hold(on:boolean){this.turned=false;if(this.held===on)return;this.held=on;if(on)this.back();else this.advance();this.out.changed();}
  /** A window records (dictation): the voice gives way and carries on when the microphone closes. */
  hush(on:boolean){if(this.quiet===on)return;this.quiet=on;if(on)this.back();else this.advance();this.out.changed();}
  /** Skip whoever is speaking: it counts as heard, and the next one starts. */
@@ -155,8 +156,12 @@ export class VoiceLine {
   * owner talks to that chat (Koan 2026-12-22); Carry on, or hearing one, lets it go. */
  away(hold=false){
   if(!this.floor&&!(hold&&!this.held))return;
-  this.park();if(hold)this.held=true;else this.advance();this.out.changed();
+  this.park();if(hold){if(!this.held)this.turned=true;this.held=true;}else this.advance();this.out.changed();
  }
+ /** The Room has gone. A line held only because the owner turned to a chat there is let go (2026-12-24, found beside
+  * the chats missing from the Room): he never pressed Hold the line, and his replies would wait unread in every
+  * window. One he held with Hold the line stays held. */
+ left(){if(!this.turned)return;this.turned=false;this.held=false;this.advance();this.out.changed();}
  /** An entry leaves the line unread, wherever it is: what it asked has been answered. */
  gone(id:string){
   if(this.floor?.id===id){const entry=this.floor;this.floor=null;this.out.yield(entry.owner,entry.id);this.out.drop(entry.owner,entry.id);this.advance();this.out.changed();return true;}
@@ -178,7 +183,7 @@ export class VoiceLine {
   const wasHeard=this.heard.includes(entry);
   this.park();this.waiting=this.waiting.filter(row=>row!==entry);this.aside=this.aside.filter(row=>row!==entry);this.heard=this.heard.filter(row=>row!==entry);
   if(again||wasHeard)entry.from=0;
-  this.held=false;this.give(entry);this.out.changed();return true;
+  this.held=this.turned=false;this.give(entry);this.out.changed();return true;
  }
  /** A window takes one of its own entries out of the line. */
  remove(id:string,owner:number){
