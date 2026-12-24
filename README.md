@@ -25,7 +25,8 @@ models. Chats, keys and settings stay where they are across updates.
 - **Every model in one chat.** Claude Code with your own sign-in, Codex and GPT, DeepSeek, Gemini, Grok, Kimi, GLM,
   OpenRouter and more, side by side or picked per message. Each chat answers with its own model, the one lit in its
   model row, until you press another, and a message never waits for a model to be picked. A picker (Jev and others)
-  can choose for you: it is off until you choose one in Settings › Connections › Decision engine.
+  can choose for you: it is off until you switch it on, with its chip at the start of the model row or in Settings ›
+  Connections › Decision engine.
 - **What it costs.** Settings › Subscriptions lists every connection with what it costs a month, what is left, and
   where the month's tokens went by day, model and app.
 - **Real work.** A Workspace panel beside the chat, opened by the switch at the right of its title bar, shows its
