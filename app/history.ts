@@ -21,7 +21,7 @@ function recordWindow(rows:{id:string;[key:string]:unknown}[],budget:number){
 // Native history is an optimization. The durable app record is authoritative.
 // A fresh/reseeded engine receives context, never a replayed tool invocation.
 // Fixed rules a session needs once (Koan, 2026-10-08: like CLAUDE.md, sent once per session, again only when changed).
-// Koan, 2026-12-24: "it's just like I'm talking to a soldier. They tell me exactly what I need to know." The wording won a
+// Koan, 2026-12-24: a reply says exactly what he needs to know and no more. The wording won a
 // blind test of three (fresh models, seven real situations). It is first in the rules and goes with every message:
 // text sent once sits far back in a long chat. Change a word only with a new test.
 // Koan, 2026-12-24: every rule a model gets says what to do. A thing named as "never" is put in front of the model.

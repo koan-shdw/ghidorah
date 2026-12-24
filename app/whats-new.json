@@ -351,5 +351,11 @@
     "The Room: the Talk bar says only who hears you, Talk to (the chat) · tap or hold.",
     "The Room: the chat that is lit is the one you talk to. Press another chat while words are kept on the bar and they are for that chat.",
     "The Room: with every model in a chat unavailable, Esc in its model list closes the list and not the chat."
+  ]},
+  {"version":"0.1.69","date":"2026-12-24","notes":[
+    "Shorter replies from every model. One rule now tells each model how to report: how it stands, anything that broke or is not done first, then stop. Most replies are one to three plain sentences, and the detail comes when you ask for it.",
+    "That rule goes with every message, so it holds in a long chat as well as a new one.",
+    "A model no longer lists every small choice it made at the end of a job. It mentions one only if you would notice it.",
+    "The other standing instructions each chat gets (planning, search, apps, history, parallel work, connections, memory, screen control) are reworded to say what to do."
   ]}
 ]

@@ -116,7 +116,7 @@ test('one GO covers the whole plan without repeated requests (Koan, 2026-10-18)'
   assert.match(full.prompt,/\n\nPlan first:/);
 });
 
-// Koan, 2026-12-24: "They tell me exactly what I need to know." First in the rules, and with every message.
+// Koan, 2026-12-24: a reply says exactly what he needs to know. First in the rules, and with every message.
 test('the reply rule is first in the rules and goes with every message (Koan, 2026-12-24)',()=>{
   const text=managementText(),count=(s:string)=>s.split(replyRule).length-1;
   assert.ok(text.startsWith(replyRule+'\n\nPlan first:'));assert.match(replyRule,/^Reply like a sharp, trusted colleague reporting aloud to someone busy/);
