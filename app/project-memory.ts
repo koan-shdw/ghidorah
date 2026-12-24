@@ -61,8 +61,11 @@ export class MemoryCache {
   const home=this.home(profile),pointer=path.join(home,'memory-dirs.json'),folders=[path.join(home,'memories')],files=[path.join(home,'config.yaml'),pointer];
   // The shared folders this chat reads (its app's memory, the user's): another chat's write there is a new stamp.
   try{for(const folder of Object.values(JSON.parse(await fs.readFile(pointer,'utf8'))))if(typeof folder==='string')folders.push(folder);}catch{}
-  for(const folder of folders){files.push(folder);try{for(const name of (await fs.readdir(folder)).sort())if(!name.endsWith('.lock'))files.push(path.join(folder,name));}catch{}}
-  return (await Promise.all(files.map(async file=>{try{const s=await fs.lstat(file);return [file,s.size,s.mtimeMs,s.ino,s.isSymbolicLink()].join(':');}catch{return file+':-';}}))).join('|');
+  // A folder counts by the files in it and by being a real folder: reading memory creates a missing folder and
+  // its lock files, and neither is a change to what is saved.
+  const real=await Promise.all(folders.map(async folder=>{try{return folder+':'+(await fs.lstat(folder)).isSymbolicLink();}catch{return folder+':false';}}));
+  for(const folder of folders){try{for(const name of (await fs.readdir(folder)).sort())if(!name.endsWith('.lock'))files.push(path.join(folder,name));}catch{}}
+  return [...real,...await Promise.all(files.map(async file=>{try{const s=await fs.lstat(file);return [file,s.size,s.mtimeMs,s.ino,s.isSymbolicLink()].join(':');}catch{return file+':-';}}))].join('|');
  }
  async get(profile:string,signal?:AbortSignal){
   const stamp=await this.stamp(profile),hit=this.cached.get(profile);

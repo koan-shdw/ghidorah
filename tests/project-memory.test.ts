@@ -48,6 +48,10 @@ test('project memory is read again only when its files change (TURN-REVIEW part 
   await cache.get('p');assert.equal(reads,4,'a new pointer is a new stamp');await cache.get('p');assert.equal(reads,4);
   await fsp.writeFile(path.join(app,'MEMORY.md'),'from another chat');await cache.get('p');assert.equal(reads,5);
   await cache.get('p');assert.equal(reads,5,'and read once');
+  // Reading memory creates a missing folder and its lock files: neither is a change to what is saved.
+  await fsp.writeFile(path.join(app,'MEMORY.md.lock'),'');await cache.get('p');assert.equal(reads,5,'a lock file is no change');
+  const later=path.join(home,'shared','you');await fsp.writeFile(path.join(home,'memory-dirs.json'),JSON.stringify({memory:app,user:later}));
+  await cache.get('p');assert.equal(reads,6);await fsp.mkdir(later);await cache.get('p');assert.equal(reads,6,'an empty folder that appears is no change');
   await fsp.rm(home,{recursive:true,force:true});
 });
 
