@@ -37,6 +37,9 @@ models. Chats, keys and settings stay where they are across updates.
   a tile to open its last chat and see only its chats, double-click it for the app's page (Settings › General ›
   Behavior can make a click open the page), or group the list by app. Right-click menus in the sidebar name what you
   clicked, keep its switches in one row of buttons at the top, and end with Delete, in red.
+- **Memory.** Each app has one memory that all its chats read and write, and a second memory holds what is known
+  about you and goes to every chat. Setup asks three questions about you, and each answer becomes one line of it.
+  Settings › Memory lists every line, yours and each app's, to add, change or remove.
 - **Tools.** MCP servers, Claude Code plugins and skills, repository maps.
 - **Look.** Fourteen themes in Settings › General › Appearance: Dark, Light, Black, High contrast and Warm paper, the
   green Terminal and Amber screens (monospace throughout), the all-red Darkroom, Neuromancer, Outrun, Tannhäuser,
