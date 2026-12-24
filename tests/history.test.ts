@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {Store} from '../app/store';
-import {handover,managementText} from '../app/history';
+import {handover,managementText,replyRule} from '../app/history';
 import {readChatHistory} from '../app/chat-context';
 import type {Turn,ToolCall} from '../app/types';
 
@@ -105,14 +106,32 @@ test('a resumed session gets only the new message, with one "Current user messag
 
 test('one GO covers the whole plan without repeated requests (Koan, 2026-10-18)',()=>{
   const text=managementText();
-  assert.match(text,/^Plan first: when the user asks you to build, change, fix, install or commit something, reply with a short plan/);
+  assert.match(text,/\n\nPlan first: when the user asks you to build, change, fix, install or commit something, reply with a short plan/);
   assert.match(text,/then stop/);assert.match(text,/Never tell the user to say or reply GO/);
   assert.match(text,/One GO covers the whole plan, including every step, check and workaround inside it, until the job is done/);
-  assert.match(text,/Don't stop to ask inside a GO'd job/);assert.match(text,/first put them in your task list tool \(TodoWrite, todo_list or TaskCreate\)/);assert.match(text,/Small calls are yours; list what you picked in the final report/);
+  assert.match(text,/Don't stop to ask inside a GO'd job/);assert.match(text,/first put them in your task list tool \(TodoWrite, todo_list or TaskCreate\)/);assert.match(text,/Small calls are yours: make them and move on\. Mention one in the report only if the user would notice it and might have wanted it otherwise\./);
   assert.match(text,/A new or changed request still gets a new plan/);assert.match(text,/Search with rg .*never grep -r/);
   assert.doesNotMatch(text,/wait for the user to say GO|A GO covers only the plan it answers/);
   const full=handover([{id:'t',chatId:'c',prompt:'build it',model:'deepseek-flash',status:'queued',created:1} as any],[],{id:'t',chatId:'c',prompt:'build it'} as any);
-  assert.match(full.prompt,/^Plan first:/);
+  assert.match(full.prompt,/\n\nPlan first:/);
+});
+
+// Koan, 2026-12-24: "They tell me exactly what I need to know." First in the rules, and with every message.
+test('the reply rule is first in the rules and goes with every message (Koan, 2026-12-24)',()=>{
+  const text=managementText(),count=(s:string)=>s.split(replyRule).length-1;
+  assert.ok(text.startsWith(replyRule+'\n\nPlan first:'));assert.match(replyRule,/^Reply like a sharp, trusted colleague reporting aloud to someone busy/);
+  assert.match(replyRule,/Before you send, reread your reply as the user and cut every line they wouldn't miss\.$/);
+  assert.doesNotMatch(text,/list what you picked in the final report/);
+  assert.ok(managementText('',false).startsWith('Plan first:'));assert.equal(count(managementText('',false)),0);
+  const store=new Store(':memory:'),chat=store.chat(store.project().id),first=store.accept('first',chat.id,'First','deepseek-flash');
+  store.finishEngine(first.id,'hermes','sess',{status:'completed',text:'Done'});
+  const current=store.accept('current',chat.id,'Second','deepseek-flash');
+  const lean=handover(store.all('turn'),[],current,store.enginePosition(chat.id,'hermes'),undefined,'','',false);
+  assert.equal(lean.sessionId,'sess');assert.equal(lean.prompt,replyRule+'\n\nCurrent user message:\nSecond','a resumed session: the rule, then the message');
+  const full=handover(store.all('turn'),[],current);assert.ok(full.prompt.startsWith(replyRule));assert.equal(count(full.prompt),1);
+  // Native Claude's every message starts with the rule (handover), so its once-per-session block leaves it out.
+  assert.match(readFileSync('app/main/dispatch.ts','utf8'),/projectMemory:managementText\([^;]*mcpContext\(mcpRows,true\),false\)\+/);
+  store.db.close();
 });
 
 test('tool errors use routes inside the plan; a true blocker is stated once',()=>{
