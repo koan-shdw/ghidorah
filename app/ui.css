@@ -434,6 +434,7 @@ progress.usage-meter.exhausted::-webkit-progress-value{background:var(--danger)}
 .job-dock-pane .side-job{height:auto;flex:1;min-height:0}
 .job-dock-pane .job-titlebar{-webkit-app-region:no-drag}
 .job-dock-pane .messages{padding:12px 14px}
+.jev.model-pill[aria-pressed=true]{color:var(--accent)}
 .jev.model-pill.on-duty{color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);display:inline-flex;align-items:center;gap:5px}
 .jev.model-pill.on-duty .sidebar-icon{width:14px;height:14px;flex-basis:14px}
 .jev.model-pill.drop-target{outline:2px dashed var(--accent);outline-offset:2px}

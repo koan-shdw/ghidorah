@@ -42,7 +42,11 @@ try{
  // A picker is off until it is chosen (Koan 2026-12-24): connected or not, the chat's own model answers and no picker is asked.
  let s=await call('state');assert.equal(s.decisionEngine.selected,'jev');assert.equal(s.decisionEngine.on,false);
  let plain=await send(chat,'No picker yet.');assert.equal(plain.routingUsage,undefined);assert.equal(plain.model,'deepseek-flash','the first model in the chat that can answer');assert.equal(asked.length,0);
- assert.equal(await page.locator('.model-row > .jev').count(),0,'no picker chip in the model row while it is off');
+ // Its chip stays first in the model row, unlit, and a press switches picking on or off (Koan 2026-12-24).
+ const chip=page.locator('.model-row > .jev').first();await chip.waitFor({state:'attached'});
+ assert.equal(await chip.textContent(),'Jev');assert.equal(await chip.getAttribute('aria-pressed'),'false','unlit while picking is off');
+ await chip.dispatchEvent('click');s=await wait(s=>s.decisionEngine.on===true);await page.locator('.model-row > .jev[aria-pressed=true]').first().waitFor({state:'attached'});
+ await chip.dispatchEvent('click');s=await wait(s=>s.decisionEngine.on===false);assert.equal(s.decisionEngine.selected,'jev');await page.locator('.model-row > .jev[aria-pressed=false]').first().waitFor({state:'attached'});
  await call('decisionEngine',{engine:'jev'});s=await call('state');assert.equal(s.decisionEngine.on,true);
  assert.deepEqual(s.decisionEngine.pickers.map((row:any)=>row.id),['jev','kev','glide','gliner','notdiamond']);
  assert.deepEqual(s.decisionEngine.pickers.map((row:any)=>row.connected),[true,false,false,true,false]);
