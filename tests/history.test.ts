@@ -20,7 +20,7 @@ test('Claude → Hermes → Claude transfers only missing chat context and saved
   const third=store.accept('third',chat.id,'Review the result');
   const back=handover(store.all('turn'),store.toolsOf(store.all<{id:string}>('turn')),third,store.beginEngine(chat.id,'claude'));
   assert.equal(back.sessionId,'native-claude');
-  assert.match(back.prompt,/saved.txt/);assert.match(back.prompt,/Do not repeat completed actions/);
+  assert.match(back.prompt,/saved.txt/);assert.match(back.prompt,/completed actions are done and stand/);
   assert.doesNotMatch(back.prompt,/copperfinch/);
   store.db.close();
 });
@@ -107,10 +107,10 @@ test('a resumed session gets only the new message, with one "Current user messag
 test('one GO covers the whole plan without repeated requests (Koan, 2026-10-18)',()=>{
   const text=managementText();
   assert.match(text,/\n\nPlan first: when the user asks you to build, change, fix, install or commit something, reply with a short plan/);
-  assert.match(text,/then stop/);assert.match(text,/Never tell the user to say or reply GO/);
+  assert.match(text,/then stop/);assert.match(text,/then stop; the user answers in their own words\. Their yes is the GO\./);
   assert.match(text,/One GO covers the whole plan, including every step, check and workaround inside it, until the job is done/);
-  assert.match(text,/Don't stop to ask inside a GO'd job/);assert.match(text,/first put them in your task list tool \(TodoWrite, todo_list or TaskCreate\)/);assert.match(text,/Small calls are yours: make them and move on\. Mention one in the report only if the user would notice it and might have wanted it otherwise\./);
-  assert.match(text,/A new or changed request still gets a new plan/);assert.match(text,/Search with rg .*never grep -r/);
+  assert.match(text,/Inside a GO'd job, keep working/);assert.match(text,/first put them in your task list tool \(TodoWrite, todo_list or TaskCreate\)/);assert.match(text,/Small calls are yours: make them and move on\. Mention one in the report only if the user would notice it and might have wanted it otherwise\./);
+  assert.match(text,/A new or changed request gets a new plan/);assert.match(text,/Search repositories with rg/);
   assert.doesNotMatch(text,/wait for the user to say GO|A GO covers only the plan it answers/);
   const full=handover([{id:'t',chatId:'c',prompt:'build it',model:'deepseek-flash',status:'queued',created:1} as any],[],{id:'t',chatId:'c',prompt:'build it'} as any);
   assert.match(full.prompt,/\n\nPlan first:/);
@@ -129,6 +129,8 @@ test('the reply rule is first in the rules and goes with every message (Koan, 20
   const lean=handover(store.all('turn'),[],current,store.enginePosition(chat.id,'hermes'),undefined,'','',false);
   assert.equal(lean.sessionId,'sess');assert.equal(lean.prompt,replyRule+'\n\nCurrent user message:\nSecond','a resumed session: the rule, then the message');
   const full=handover(store.all('turn'),[],current);assert.ok(full.prompt.startsWith(replyRule));assert.equal(count(full.prompt),1);
+  // Koan, 2026-12-24: a rule says what to do. Naming a thing as "never" puts that thing in front of the model.
+  assert.doesNotMatch(text,/\b(never|don't|do not|must not|avoid)\b/i);assert.doesNotMatch(full.prompt,/\b(never|don't|do not|must not|avoid)\b/i);
   // Native Claude's every message starts with the rule (handover), so its once-per-session block leaves it out.
   assert.match(readFileSync('app/main/dispatch.ts','utf8'),/projectMemory:managementText\([^;]*mcpContext\(mcpRows,true\),false\)\+/);
   store.db.close();
@@ -136,8 +138,8 @@ test('the reply rule is first in the rules and goes with every message (Koan, 20
 
 test('tool errors use routes inside the plan; a true blocker is stated once',()=>{
  const text=managementText();
- assert.match(text,/if another route is inside the plan, take it/);
- assert.match(text,/Only when truly blocked/);assert.match(text,/say once in plain words what is blocked and what you need, then stop/);
+ assert.match(text,/when one route is closed and another is inside the plan, take it/);
+ assert.match(text,/When truly blocked/);assert.match(text,/say once in plain words what is blocked and what you need, then stop/);
  assert.match(text,/Respect explicit denials and the existing permission checks/);
  assert.doesNotMatch(text,/ask the user for the specific permission|ask whether they want to request approval again/);
 });

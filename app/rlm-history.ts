@@ -10,7 +10,7 @@ type Finding={answer:string;evidence:{id:string;quote:string}[]};
 
 export function rlmContext(store:Store,chat:Chat){
  while(chat.parentChatId)chat=store.get<Chat>('chat',chat.parentChatId);
- return chat.rlm===false?'RLM history assistance is off. Use read_chat_history for saved records; do not call query_chat_history.':'RLM history assistance is on. When needed, query_chat_history can answer focused questions about saved records using bounded helper calls. Use existing context first and read_chat_history for exact records; avoid lookups that repeat known information.';
+ return chat.rlm===false?'RLM history assistance is off. Use read_chat_history for saved records.':'RLM history assistance is on. When needed, query_chat_history can answer focused questions about saved records using bounded helper calls. Use existing context first, read_chat_history for exact records, and a lookup for what is still unknown.';
 }
 
 function finding(text:string,sources:Source[]):Finding{
