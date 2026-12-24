@@ -357,5 +357,14 @@
     "That rule goes with every message, so it holds in a long chat as well as a new one.",
     "A model no longer lists every small choice it made at the end of a job. It mentions one only if you would notice it.",
     "The other standing instructions each chat gets (planning, search, apps, history, parallel work, connections, memory, screen control) are reworded to say what to do."
+  ]},
+  {"version":"0.1.70","date":"2026-12-24","notes":[
+    "Models start the job you ask for. The step where a model planned and then waited for GO is gone. A model waits for your word only before it deletes or overwrites something of yours, sends or posts a message, publishes, or spends money.",
+    "Memory belongs to the app. Every chat of an app reads and writes one memory for that app, so a new chat knows what the others saved. What an app's chats saved before this version moves into the app's memory when this version first starts, and each chat's own file is kept beside it.",
+    "A second memory holds what is known about you and goes to every chat. It starts empty. The notes single chats saved about you before this version stay on disk and are no longer read.",
+    "Chats of one app know about each other. Each is told which other chats its app has and can read or search them without asking you. A chat of another app still asks first.",
+    "GPT, DeepSeek and the other models that run through Hermes get the same instructions as Claude and are told they work in Ghidorah. Hermes's own extra instructions are off.",
+    "Ghidorah's own instructions are marked off from your words in what a model reads, and they are sent again after a long chat is compacted.",
+    "After a long chat is summarised, the model is told that files attached earlier are still in Chat files and how to bring one back."
   ]}
 ]
