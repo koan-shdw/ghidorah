@@ -366,5 +366,14 @@
     "GPT, DeepSeek and the other models that run through Hermes get the same instructions as Claude and are told they work in Ghidorah. Hermes's own extra instructions are off.",
     "Ghidorah's own instructions are marked off from your words in what a model reads, and they are sent again after a long chat is compacted.",
     "After a long chat is summarised, the model is told that files attached earlier are still in Chat files and how to bring one back."
+  ]},
+  {"version":"0.1.71","date":"2026-12-24","notes":[
+    "Setup has a new step, About you. It asks three things: your name, your work, and how you like to work. Each answer becomes one line that every chat reads, and skipping it saves nothing.",
+    "Settings › Memory is a new page. It lists the lines about you and each app's lines. You can add a line, change one or remove one, and a removed line can be put back. A meter shows how full each memory is, and a line that looks like a key or a password is refused.",
+    "The three questions are also in Settings › Memory, so you can answer them at any time. Answering again replaces only the lines your earlier answers wrote.",
+    "A command a model runs can find programs installed in Program Files, Chrome among them.",
+    "GPT, DeepSeek and the other models that run through Hermes read less before each job: skills are listed by name, and a skill's text is read when it is used.",
+    "Those models are told about the app's memory and yours in the same words as Claude.",
+    "The summary that replaces the start of a long chat has fixed headings: the goal, your rulings, what is done, what failed or is uncertain, what is open, and where things are."
   ]}
 ]
