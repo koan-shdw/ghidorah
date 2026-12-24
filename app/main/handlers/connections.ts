@@ -4,6 +4,7 @@ import {imageSettings} from '../../images';
 import {apiChanging,apiProviders,backend,background,checkAccount,checkClaude,checkCodex,codex,connected,emit,gliner,handlers,health,jevControllers,native,pickerKeyNames,pickerKeyStatus,pickerKeys,signOutCodex,startBackend,store,win} from '../../main';
 import {providerFor} from '../../models';
 import {PickerId,isPicker,picker} from '../../pickers';
+import {decisionEngine as chosenPicker} from '../pickers';
 import type {Chat,Turn} from '../../types';
 import {projectSettingsReview,trustRecord} from '../accounts';
 import {defaultFolder,defaultModels,favouriteModels} from '../apps';
@@ -94,7 +95,12 @@ export const connectionsHandlers:Record<string,(args:any)=>any>={
   defaultPermissionMode({mode}){if(mode===undefined)throw Error('Choose a permission mode.');store.defaultMode(mode);emit();},
   defaultModel({model,enabled}){providerFor(model);if(typeof enabled!=='boolean'||enabled&&!connectedModels().includes(model))throw Error('Connect this model first.');const models=enabled?[...new Set([...defaultModels(),model])]:defaultModels().filter(m=>m!==model);store.put('settings',{id:'default-models',models});emit();},
   async checkAccount(){const credential=await backend.host('read_key');if(credential.key)await checkAccount(credential.key);},
-  decisionEngine({engine}){if(!isPicker(engine))throw Error('Choose a listed picker.');if(jevControllers.size)throw Error('Wait for model selection to finish.');store.put('settings',{id:'decision-engine',engine});if(engine!=='gliner')gliner.unload();emit();},
+  // Choosing a picker switches picking on; {on:false} switches it off and keeps the picker that was chosen (pickerOn).
+  decisionEngine({engine,on}){
+    if(on===false)engine=chosenPicker();else if(!isPicker(engine))throw Error('Choose a listed picker.');
+    if(jevControllers.size)throw Error('Wait for model selection to finish.');
+    store.put('settings',{id:'decision-engine',engine,on:on!==false});if(engine!=='gliner'||on===false)gliner.unload();emit();
+  },
   async pickerKeySave({id,key}){const provider=pickerKeyNames[id as PickerId];if(!provider)throw Error('Unknown picker.');if(jevControllers.size)throw Error('Wait for model selection to finish.');if(typeof key!=='string'||!key.trim())throw Error('Enter a key.');await backend.host('save_key',{provider,key});pickerKeys[id as PickerId]=key.trim();backend.scrubber.register(key.trim());delete pickerKeyStatus[id as PickerId];emit();},
   async pickerKeyDelete({id}){const provider=pickerKeyNames[id as PickerId];if(!provider)throw Error('Unknown picker.');if(jevControllers.size)throw Error('Wait for model selection to finish.');await backend.host('delete_key',{provider});pickerKeys[id as PickerId]=null;delete pickerKeyStatus[id as PickerId];emit();},
   pickerSave({id,summaryModel,confidence,timeoutMs}){if(!isPicker(id)||id==='jev')throw Error('Unknown picker.');if(jevControllers.size)throw Error('Wait for model selection to finish.');if(!availableModels().includes(summaryModel)||typeof confidence!=='number'||!Number.isFinite(confidence)||confidence<0||confidence>1||!Number.isInteger(timeoutMs)||timeoutMs<100||timeoutMs>(id==='glide'?300000:60000))throw Error('Check the '+picker(id)!.short+' settings.');store.put('settings',{...store.all<any>('settings').find(row=>row.id===id),id,summaryModel,confidence,timeoutMs});emit();},

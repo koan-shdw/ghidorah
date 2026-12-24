@@ -12,11 +12,14 @@ const summaryModels=(state:Snapshot)=>Object.fromEntries((state.availableModels|
 export function DecisionSettings({state,call,open}:{state:Snapshot;call:Call;open?:PickerId}){
  const section=useRef<HTMLElement>(null);
  useEffect(()=>{if(open)section.current?.scrollIntoView({block:'start'});},[open]);
- const selected=state.decisionEngine?.selected||'jev',rows=state.decisionEngine?.pickers||[],[requested,setRequested]=useState(open),shown=requested||selected;
+ // Off is the start (Koan 2026-12-24): each chat answers with its own model, the chip lit in its model row, and he
+ // presses another chip to change it. Choosing a picker here switches picking on; its settings show either way.
+ const selected=state.decisionEngine?.selected||'jev',on=!!state.decisionEngine?.on,rows=state.decisionEngine?.pickers||[],[requested,setRequested]=useState(open),shown=requested||(on?selected:undefined);
  return <section ref={section} className="decision-settings"><h3>Decision engine</h3>
-  <div className="connection-field"><span>Choose models with</span><ChoiceMenu label="Decision engine" value={selected} options={Object.fromEntries(pickers.map(row=>[row.id,row.label]))} onChange={engine=>{setRequested(undefined);void call('decisionEngine',{engine}).catch(()=>{});}}/></div>
+  <div className="connection-field"><span>Choose models with</span><ChoiceMenu label="Decision engine" value={on?selected:'off'} options={{off:'Off · you pick the model',...Object.fromEntries(pickers.map(row=>[row.id,row.label]))}} onChange={engine=>{setRequested(undefined);void call('decisionEngine',engine==='off'?{on:false}:{engine}).catch(()=>{});}}/></div>
+  {!on&&<p className="hint">Off: each chat answers with the model lit in its model row, and a new chat starts on the last model you used. Press another model to change it. Choose a picker above and it picks for every message you send with no model picked.</p>}
   <ul className="picker-list" aria-label="Pickers">{rows.map(row=><li key={row.id}><span className={'health-dot '+(row.connected?healthOf(row.status):'unknown')} aria-hidden="true"/><strong>{row.label}</strong><span>{row.status}</span></li>)}</ul>
-  {shown==='jev'?<p className="hint">Connect Jev under TypeSafe. Without a connected engine, the app uses your selection or the previous available model.</p>:<PickerSettings key={shown} id={shown} state={state} call={call}/>}
+  {!shown?null:shown==='jev'?<p className="hint">Connect Jev under TypeSafe. Without a connected engine, the chat's own model answers.</p>:<PickerSettings key={shown} id={shown as PickerId} state={state} call={call}/>}
  </section>;
 }
 
@@ -32,7 +35,7 @@ function PickerSettings({id,state,call}:{id:PickerId;state:Snapshot;call:Call}){
    <label>Ask below confidence<input aria-label={info.short+' confidence threshold'} type="number" min="0" max="1" step="0.05" value={confidence} onChange={event=>setConfidence(Number(event.target.value))}/></label>
    <label>Decision timeout (ms)<input aria-label={info.short+' timeout'} type="number" min="100" max={id==='glide'?300000:60000} step="100" value={timeoutMs} onChange={event=>setTimeoutMs(Number(event.target.value))}/></label>
    <div className="actions"><button onClick={()=>void call('pickerSave',{id,summaryModel,confidence,timeoutMs}).catch(()=>{})}>Save {info.short} settings</button></div>
-   <p className="hint">Low confidence asks you to choose. If {info.short} is unavailable, your selection or the previous available model answers.</p>
+   <p className="hint">Below this confidence, or when {info.short} is unavailable, the chat's own model answers and the reply says so. A model you pick yourself always answers.</p>
   </div></details>;
 }
 

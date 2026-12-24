@@ -77,7 +77,9 @@ try{
  await call('jevSave',{key:'synthetic-typesafe-api-regression-key',summaryModel:gemini,confidence:0.7,timeoutMs:3000});
  const callsBefore=routingCalls,straight=await done(await send(chat,gemini,'Picked model goes straight.'));
  assert.equal(straight.model,gemini);assert.ok(!straight.routingUsage,'A picked model must not be routed');assert.equal(routingCalls,callsBefore,'A picked model must not call the router');console.log('picked model skips routing passed');
- // With no model picked the message is routed, and each supplier model can write the routing summary.
+ // With no model picked and the picker switched on (it is off until chosen, Koan 2026-12-24) the message is routed,
+ // and each supplier model can write the routing summary.
+ await call('decisionEngine',{engine:'jev'});
  for(const row of connected.apiProviders){await call('jevSave',{key:'synthetic-typesafe-api-regression-key',summaryModel:row.models[0].id,confidence:0.7,timeoutMs:3000});const id=crypto.randomUUID();await call('submit',{id,chatId:chat,text:'Exercise supplier routing summary.',models:[]});const summarized=await done(id);assert.equal(summarized.routingUsage?.summaryModel,row.models[0].id);assert.equal(summarized.routingUsage?.summaryTokens,120);assert.equal(summarized.model,gemini);console.log(row.provider+' routing summary passed');}
  await call('jevDisconnect');
  const imageChat=await call('addProject');await call('addModel',{chatId:imageChat,model:gemini});

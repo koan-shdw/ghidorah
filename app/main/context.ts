@@ -13,13 +13,13 @@ import {handoffCommand,handoverRequest} from '../handover';
 import {redactPastedKeys} from '../redaction';
 import {queryChatHistory} from '../rlm-history';
 import type {Routine} from '../routines';
-import {route} from '../routing';
+import {chatModel,route} from '../routing';
 import {preferredSideModel,saysMain,sideQuestion,sideRoute,sideState,sideSystem} from '../side-answers';
 import type {Approval,Chat,Project,SideAnswer,ToolCall,Turn} from '../types';
 import {fixtureClaudeArgs} from './accounts';
 import {providerUrls,wake} from './dispatch';
 import {availableModels,connectedModels,recordRoute,unavailableMessage} from './models';
-import {chatSelector,classifierActive,decisionEngine,jevSettings} from './pickers';
+import {chatSelector,classifierActive,decisionEngine,jevSettings,standingFor} from './pickers';
 import {projectFor,requireStableFolder,workingDirectory} from './projects';
 import {remoteFallback} from './remote';
 import {askApproval} from './snapshot';
@@ -186,7 +186,7 @@ export async function submitTurn({id,chatId,text,selected,models,goalRun}:any,so
       store.transaction(()=>{accept(model);store.update<Turn>('turn',id,{requestedModels:picks});recordRoute(id,{model,reason});});wake(chatId);emit();return id;
     };
     // The message typed behind a waiting one follows it: the chat's latest message names the model, before the chat's own.
-    const latest=store.where<Turn>('turn','chatId',chatId).filter(t=>!t.command&&!t.contextCommand&&!t.automatic).sort((a,b)=>a.created-b.created).at(-1)?.model||null;
+    const own=store.where<Turn>('turn','chatId',chatId),latest=chatModel(own);
     if(!picks.length&&!availableModels().some(model=>pool.includes(model))){const waiting=waitingModel([latest,previous,chat.model,...pool]);if(waiting)return waitWith(waiting,'previous');}
     if(!picks.length&&(classifierActive()||chatSelector(chat))){
       store.transaction(()=>{accept(chat.model);store.update<Turn>('turn',id,{routePending:true,routeBy:chatSelector(chat)||decisionEngine(),requestedModels:picks,models:picks.length>1?picks:undefined});recordRoute(id,{reason:'routing-requested',selected:picks});});wake(chatId);emit();return id;
@@ -194,8 +194,17 @@ export async function submitTurn({id,chatId,text,selected,models,goalRun}:any,so
     const unavailable=picks.find(model=>!availableModels().includes(model));
     if(unavailable){const waiting=picks.length===1?waitingModel(picks):undefined;if(!waiting)throw Error(unavailableMessage(unavailable));return waitWith(waiting,'selected');}
     const appPrevious=store.all<{id:string;model?:string}>('settings').find(row=>row.id==='last-model')?.model||history.at(-1)?.model||null;
-    const input={selected:picks,eligible:availableModels().filter(model=>(chat.pool||['deepseek-flash']).includes(model)),previous,appPrevious};
-    const decision=await route(input).catch(error=>{const model=source&&remoteFallback(source,input);if(model)return {model,reason:'remote-fallback',models:undefined};
+    const input={selected:picks,eligible:availableModels().filter(model=>(chat.pool||['deepseek-flash']).includes(model)),latest,previous,appPrevious};
+    // He picked no model and no one picks for the chat (Koan 2026-12-24): its own model answers, the chip lit in its
+    // model row (pickers.ts, standingFor), and the message never waits for a choice. A message from Telegram keeps its
+    // rule: it does not wait for a limit or take the first model without its reply saying so (remoteFallback).
+    const stood=():{model:string;reason:string;models?:string[]}=>{
+      const stand=standingFor(chat,own,appPrevious),remote=source&&(!stand||stand.waits||stand.reason==='first-available')?remoteFallback(source,input):null;
+      if(remote)return {model:remote,reason:'remote-fallback'};
+      if(!stand)throw Error('Select a connected model in the model row for the first reply.');
+      return {model:stand.model,reason:stand.reason};
+    };
+    const decision=!picks.length?stood():await route(input).catch(error=>{const model=source&&remoteFallback(source,input);if(model)return {model,reason:'remote-fallback',models:undefined};
       const waiting=waitingModel([latest,previous,chat.model,appPrevious,...pool]);if(!waiting)throw error;return {model:waiting,reason:waiting===appPrevious&&waiting!==latest&&waiting!==previous&&waiting!==chat.model?'app-previous':'previous',models:undefined};});
     const dispatchError=backendSendError(backend.status,decision.models||[decision.model]);if(dispatchError)throw Error(dispatchError);
     store.transaction(()=>{accept(decision.model);store.update<Turn>('turn',id,{models:decision.models,requestedModels:picks});recordRoute(id,decision);});wake(chatId);emit();return id;

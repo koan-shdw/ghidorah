@@ -37,6 +37,11 @@ test('the model box: a chat\'s models as its message box shows them, and what pi
  assert.deepEqual(models({pool:['a','b'],selectedModels:['b'],lockedModel:'a'}).map(model=>model.on),[true,true],'the one always used answers as well as those picked');
  assert.deepEqual(models({pool:['deepseek-flash','a'],selected:true}).map(model=>model.on),[true,false],'a chat from before model chips, with DeepSeek ticked');
  assert.deepEqual(models({}),[]);
+ // Koan 2026-12-24: with nothing picked, the chat's own model is the one that answers, so it is the one marked.
+ assert.deepEqual(models({pool:['a','b'],selectedModels:[],standing:'b'}).map(model=>model.on),[false,true]);
+ assert.deepEqual(models({pool:['a','b'],selectedModels:['a'],standing:'b'}).map(model=>model.on),[true,false],'a pick of his comes first');
+ assert.deepEqual(models({pool:['a','b'],lockedModel:'a',standing:'b'}).map(model=>model.on),[true,false],'and so does the one always used');
+ assert.deepEqual([modelSummary({models:models({pool:['a','b'],standing:'b'}),picker:''}),modelSummary({models:models({pool:['a','b']}),picker:''})],['B','No model'],'no picker: the box names the chat\'s model, or says none can answer');
  // What the box says.
  const said=(own:Partial<Chat>)=>modelSummary({models:models(own),picker:'Jev'});
  assert.deepEqual([said({pool:['a','b'],selectedModels:['b']}),said({pool:['a','b'],selectedModels:['a','b']}),said({pool:['a','b'],selectedModels:[]}),said({pool:['a'],selectedModels:['left-the-chat']})],['B','2 models','Jev picks','Jev picks']);

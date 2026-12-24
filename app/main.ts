@@ -87,7 +87,7 @@ import {projectMemory,memoryContext,MemoryCache} from './project-memory';
 import {PluginChanges} from './plugin-changes';
 import {pluginWorker,type PluginHandler,type PluginProcessOwner} from './plugin-commands';
 import type {McpConnection} from './types';
-import {route} from './routing';
+import {chatModel,route,standing} from './routing';
 import {reviewCommands,reviewRequest,reviewMessages,reviewTarget,reviewFocus} from './review';
 import {decideJev,decideKev,decideGlide,glideEndpoint,jevEndpoint,jevHttp,localEndpoint,type JevSettings,type JevState,type JevDecision} from './jev';
 import {pickers,picker,isPicker,type PickerId} from './pickers';
@@ -976,7 +976,13 @@ export async function routeTurn(chat:Chat,turn:Turn){
   // This chat's own rows; Jev's learning below still reads every chat (SPEED-PLAN 3).
   const own=store.where<Turn>('turn','chatId',chat.id),selected=turn.requestedModels||[],completed=own.filter(t=>t.status==='completed'&&!t.command&&t.created<turn.created);
   const previous=completed.at(-1)?.model||null;
-  const input={selected,eligible:availableModels().filter(id=>(chat.pool||['deepseek-flash']).includes(id)&&!inputMismatch({...turn,model:id})),previous,appPrevious:store.all<any>('settings').find(row=>row.id==='last-model')?.model||null};
+  const input={selected,eligible:availableModels().filter(id=>(chat.pool||['deepseek-flash']).includes(id)&&!inputMismatch({...turn,model:id})),latest:chatModel(own.filter(t=>t.created<turn.created)),previous,appPrevious:store.all<any>('settings').find(row=>row.id==='last-model')?.model||null};
+  // The picker gave no model (Koan 2026-12-24): the message does not wait for him. The chat's own model answers
+  // (routing.ts, standing) and the note on the reply says so. A Telegram message keeps its own rule (remoteFallback).
+  const unpicked=(message:string)=>{
+    const answers=remoteFallback(turn,input)||standing(input)?.model||null;
+    return answers?{model:answers,note:message.replace(/ Choose [^.]*\.$/,'')+' '+modelLabel(answers,claude.models)+' answers.'}:null;
+  };
   // A model put on select duty in this chat picks who answers, ahead of the configured decision engine.
   const selector=chatSelector(chat);
   // The label names whoever picks now: the selector, or the decision engine when the selector is not available.
@@ -999,8 +1005,9 @@ export async function routeTurn(chat:Chat,turn:Turn){
       recordRoute(turn.id,{reason:'selector',...backend.scrubber.value(pick),selector,selected});
       const usage=answer.usage as any,tokens=typeof usage?.total_tokens==='number'?usage.total_tokens:claudeTurnUsage({usage}).turn_total;
       turn.routingUsage={engine:'selector',summaryModel:selector,summaryTokens:tokens};store.update<Turn>('turn',turn.id,{routingUsage:turn.routingUsage});
-      if(!pick.model&&!(pick.model=remoteFallback(turn,input))){store.update<Turn>('turn',turn.id,{routePending:false,status:'needs-model',error:pick.message});return false;}
-      decision={model:pick.model,models:pick.models,collaboration:pick.collaboration,reason:'selector',order:pick.order};notice=pick.message+' '+Math.round(pick.confidence*100)+'% confidence.';
+      const stand=pick.model?null:unpicked(pick.message);
+      if(!pick.model&&!stand){store.update<Turn>('turn',turn.id,{routePending:false,status:'needs-model',error:pick.message});return false;}
+      decision=stand?{model:stand.model,reason:'unpicked'}:{model:pick.model,models:pick.models,collaboration:pick.collaboration,reason:'selector',order:pick.order};notice=stand?stand.note:pick.message+' '+Math.round(pick.confidence*100)+'% confidence.';
     }else if(classifierActive()){
       if(engine==='jev'&&(jevSettings() as any).blocked)throw Error(jevStatus);
       if(!input.eligible.length)throw Error('No model in this chat is available.');
@@ -1024,8 +1031,9 @@ export async function routeTurn(chat:Chat,turn:Turn){
       controller.signal.throwIfAborted();
       recordRoute(turn.id,{reason:engine,...backend.scrubber.value(pick),summaryModel:result.model,selected});
       const counts=pick.usage as any;turn.routingUsage.pickerTokens=typeof counts?.input_tokens==='number'&&typeof counts?.output_tokens==='number'?counts.input_tokens+counts.output_tokens:null;store.update<Turn>('turn',turn.id,{routingUsage:turn.routingUsage});
-      if(!pick.model&&!(pick.model=remoteFallback(turn,input))){store.update<Turn>('turn',turn.id,{routePending:false,status:'needs-model',error:pick.message});return false;}
-      decision={model:pick.model,models:pick.models,collaboration:pick.collaboration,reason:engine,order:pick.order};notice=pick.message+(Number.isFinite(pick.confidence)?' '+Math.round(pick.confidence*100)+'% confidence.':'');
+      const stand=pick.model?null:unpicked(pick.message);
+      if(!pick.model&&!stand){store.update<Turn>('turn',turn.id,{routePending:false,status:'needs-model',error:pick.message});return false;}
+      decision=stand?{model:stand.model,reason:'unpicked'}:{model:pick.model,models:pick.models,collaboration:pick.collaboration,reason:engine,order:pick.order};notice=stand?stand.note:pick.message+(Number.isFinite(pick.confidence)?' '+Math.round(pick.confidence*100)+'% confidence.':'');
     }else decision=await route(input);
   }catch(error){
     if(controller.signal.aborted){store.update<Turn>('turn',turn.id,{routePending:false,status:'stopped',error:null});return false;}
@@ -1035,7 +1043,7 @@ export async function routeTurn(chat:Chat,turn:Turn){
     if(engine==='jev'&&[401,402].includes((error as any).status)){jevStatus=notice;store.put('settings',{...jevSettings(),id:'jev',blocked:(error as any).status===402?'credit':'auth',observedAt:Date.now(),status:notice});}
     recordRoute(turn.id,{reason:engine+'-unavailable',message:notice,detail,selected});
     // The model row only sets later messages: a message no one could pick for names the box on it (10-26).
-    try{decision=await route(input);}catch(fallback){const model=remoteFallback(turn,input);if(!model){store.update<Turn>('turn',turn.id,{routePending:false,status:'needs-model',error:selected.length?backend.scrubber.text(String(fallback).replace(/^Error: /,'')):NO_PICK});return false;}decision={model,reason:'remote-fallback'};}
+    try{decision=await route(input);if(!selected.length)notice+=' '+modelLabel(decision.model,claude.models)+' answers.';}catch(fallback){const model=remoteFallback(turn,input);if(!model){store.update<Turn>('turn',turn.id,{routePending:false,status:'needs-model',error:selected.length?backend.scrubber.text(String(fallback).replace(/^Error: /,'')):NO_PICK});return false;}decision={model,reason:'remote-fallback'};}
   }finally{jevControllers.delete(chat.id);}
   if(!decision)return false;
   Object.assign(turn,{model:decision.model,models:decision.models,collaboration:decision.collaboration,effort:turn.efforts?.[decision.model]||'high',routePending:false,routeNotice:notice,fallbacks:decision.order?.slice(1)||[]});

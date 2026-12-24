@@ -42,12 +42,19 @@ try{
  await page.getByLabel('Settings sections').getByRole('button',{name:'Connections',exact:true}).click();
  await page.locator('details.supplier-pill').filter({has:page.locator('summary strong',{hasText:'TypeSafe'})}).locator(':scope > summary').click();
  await page.getByLabel('Jev API key').fill('synthetic-jev-regression-credential');await page.getByRole('button',{name:'Save Jev connection',exact:true}).click();await wait(s=>s.jev.status==='Connected');
- await page.getByLabel('Jev API key').fill('');await page.screenshot({path:path.join(data,'jev-settings.png')});await page.getByLabel('Close settings').click();assert.equal(checks,1);assert.equal(requests.length,0);assert.equal((await call('state')).jev.status,'Connected');
+ await page.getByLabel('Jev API key').fill('');await page.screenshot({path:path.join(data,'jev-settings.png')});
+ // Koan 2026-12-24: connecting Jev does not switch it on. Until it is, a chat answers with its own model, its chip is
+ // lit, and Jev is asked nothing.
+ let quiet=await call('state');assert.equal(quiet.decisionEngine.on,false);assert.equal(quiet.chats.find((c:any)=>c.id===a).standing,'deepseek-flash','a new chat stands on the first model in it that can answer');
+ const off=await call('addProject'),own=await done(await send(off,'The picker is off: this chat answers.'));assert.equal(own.model,'deepseek-flash');assert.equal(own.routeBy,undefined);assert.equal(requests.length,0);
+ await page.getByRole('button',{name:'Let Jev pick',exact:true}).click();quiet=await wait(s=>s.decisionEngine.on===true);assert.equal(quiet.decisionEngine.selected,'jev');assert.equal(quiet.chats.find((c:any)=>c.id===a).standing,null,'a picker picks for the chat: no chip of its own is lit');
+ await page.getByLabel('Close settings').click();assert.equal(checks,1);assert.equal(requests.length,0);assert.equal((await call('state')).jev.status,'Connected');
  const first=await done(await send(a,'JEV_CASE_GPT\n```python\nPRIVATE_RAW_BODY = 42\n```'));assert.equal(first.model,'gpt-6-astra');assert.match(first.routeNotice,/Jev selected/);assert.equal(first.routingUsage.summaryTokens,120);assert.equal(first.routingUsage.pickerTokens,90);assert.doesNotMatch(JSON.stringify(requests),/PRIVATE_RAW_BODY|synthetic-jev/);
  mode='deepseek';assert.equal((await done(await send(b,'Private task in B','deepseek-flash'))).model,'deepseek-flash');
  mode='claude';assert.equal((await done(await send(a,'Use native Claude for the next step.'))).model,'claude-code:haiku');
  assert.doesNotMatch(JSON.stringify(requests.at(-1)),/Private task in B/);
- mode='unsure';const unsure=await send(a,'Choose carefully.');await done(unsure,'needs-model');await call('chooseTurnModel',{id:unsure,model:'gpt-6-astra'});await done(unsure);
+ // Jev is unsure (Koan 2026-12-24): the message does not wait for a model to be chosen. The chat's own model answers.
+ mode='unsure';const unsure=await done(await send(a,'Choose carefully.'));assert.equal(unsure.model,'claude-code:haiku','the model of the chat\'s latest message');assert.match(unsure.routeNotice,/ answers\.$/);assert.doesNotMatch(unsure.routeNotice,/Choose/);
  mode='timeout';assert.equal((await done(await send(a,'Use my explicit choice on timeout.','deepseek-flash'))).model,'deepseek-flash');
  mode='hold';const beforeHold=requests.length,held=await send(a,'Stop during routing.');await wait(()=>requests.length>beforeHold);await call('stop',{chatId:a});await done(held,'stopped');
  console.log('PASS encrypted connection/free check, real summary calls, first-chat Jev picks, native handover, isolated summary-only state, uncertainty, timeout and Stop');

@@ -314,7 +314,7 @@ export const chatsHandlers:Record<string,(args:any)=>any>={
     if(model!==null&&models.length>1&&(!models.includes(replace)||models.some(item=>item!==replace&&item===model)))throw Error('Choose the selection to replace with a distinct model.');
     const next=models.map(item=>item===(replace||turn.model)?model:item);
     store.transaction(()=>{
-      store.update<Turn>('turn',id,model===null?{status:'stopped',error:'Message skipped before dispatch.'}:{model:next[0],models:next.length>1?next:undefined,routePending:false,effort:turn.efforts?.[next[0]]||owner.efforts?.[next[0]]||'high',status:'queued',error:null});
+      store.update<Turn>('turn',id,model===null?{status:'stopped',error:'Message skipped before dispatch.'}:{model:next[0],models:next.length>1?next:undefined,requestedModels:next,routePending:false,effort:turn.efforts?.[next[0]]||owner.efforts?.[next[0]]||'high',status:'queued',error:null});
       if(chat.parentChatId&&model!==null)store.update<Chat>('chat',chat.id,{pool:[model],model});
       recordRoute(id,{model,previous:replace||turn.model,reason:model===null?'skipped':'replacement'});
     });

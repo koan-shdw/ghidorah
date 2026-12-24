@@ -1,7 +1,7 @@
 // dispatch: moved out of app/main.ts unchanged (SPLIT-PLAN); module state stays in main.ts.
 import {attachmentContent,attachmentMismatch,conversationAttachments} from '../attachments';
 import {blockedFor} from '../availability';
-import {limitPause,pauseText,resumeDue} from '../limit-pause';
+import {limitPause,limitReset,pauseText,resumeDue} from '../limit-pause';
 import {backgroundProcess} from '../background-work';
 import {clearHistoryReads,readRuntimeHistory,shouldAutoCompact} from '../chat-context';
 import {chatToolCall} from '../chat-coordination';
@@ -28,8 +28,9 @@ import {researchTool} from '../web-research';
 import {fixtureClaudeArgs,projectSettingsReview,trustRecord} from './accounts';
 import {session} from './backend';
 import {applyReadyDraft,compactForTurn,compactInBackground,dispatchPluginCommand,queryHistory,submitTurn} from './context';
-import {availableModels,checkDispatch,inputMismatch,loadInputCapabilities,unavailableMessage} from './models';
-import {classifierActive,decisionEngine,pickerSettings} from './pickers';
+import {availableModels,checkDispatch,inputMismatch,loadInputCapabilities,recordRoute,unavailableMessage} from './models';
+import {appLastModel,classifierActive,decisionEngine,pickerSettings} from './pickers';
+import {chatModel,standing} from '../routing';
 import {addAppTask,createApp,linkCurrentApp,listAppTasks,projectFor,updateApp,updateAppTask,workingDirectory} from './projects';
 import {claudeScreenEnv,screenContext,screenSettings,screenStep} from './screen';
 import {mcpContext} from '../mcp-exchange';
@@ -95,6 +96,22 @@ export async function joinWaiting(turn:Turn,choice:string,signal:AbortSignal){
   Object.assign(turn,store.get<Turn>('turn',turn.id));emit();
 }
 // One step: the first waiting message goes out (true: look again), or names what it waits for (false).
+/** A message he picked no model for never waits for a model choice (Koan 2026-12-24). When the model it was given
+ * cannot take it (taken out of the chat, blocked by its account with no reset ahead, or, with attachments, it cannot
+ * read what is attached), the next model the chat would stand on takes it and the reply says so. Left as they are:
+ * a model he picked himself, a limit with a reset ahead (a wait, checkDispatch), and a model that is only not
+ * connected yet, which holdReason waits for. attachments: false before the models' input kinds are loaded. */
+export function restand(chat:Chat,turn:Turn,attachments:boolean){
+  if(turn.requestedModels?.length||turn.models?.length||turn.command||turn.contextCommand||turn.routePending||turn.parentTurnId||chat.parentChatId)return;
+  const pool=chat.pool||['deepseek-flash'],rows=health.rows(),unread=(model:string)=>attachments&&!!inputMismatch({...turn,model});
+  if(pool.includes(turn.model)&&!unread(turn.model)&&(!blockedFor(rows,turn.model)||limitReset(rows,turn.model)!==null))return;
+  const earlier=store.where<Turn>('turn','chatId',chat.id).filter(row=>row.created<turn.created);
+  const next=standing({eligible:availableModels().filter(model=>pool.includes(model)&&model!==turn.model&&!unread(model)),latest:chatModel(earlier),previous:earlier.filter(row=>row.status==='completed'&&!row.command).at(-1)?.model||null,appPrevious:appLastModel()});
+  if(!next)return;
+  const was=turn.model;
+  Object.assign(turn,{model:next.model,effort:turn.efforts?.[next.model]||chat.efforts?.[next.model]||'high',routeNotice:modelLabel(was,claude.models)+' cannot take this message. '+modelLabel(next.model,claude.models)+' answers.'});
+  store.transaction(()=>{store.update<Turn>('turn',turn.id,{model:turn.model,effort:turn.effort,routeNotice:turn.routeNotice});recordRoute(turn.id,{model:next.model,previous:was,reason:'replacement'});});
+}
 export async function runStep(chatId:string){
   let chat:Chat;try{chat=store.get<Chat>('chat',chatId);}catch{return false;}
   const rows=store.where<Turn>('turn','chatId',chatId),turn=waitingRow(chatId,rows);
@@ -106,6 +123,7 @@ export async function runStep(chatId:string){
   if(turn.status==='needs-model'){hold(chatId,turn,'Choose a model');return false;}
   // A model blocked by its account is not about to connect: a limit with a reset ahead pauses the message until then,
   // anything else asks for a model (Koan 2026-11-09). "Waiting for ... to connect" is for models not listed yet.
+  restand(chat,turn,false);
   if(!turn.command&&!turn.routePending&&!turn.contextCommand&&(turn.models||[turn.model]).some(model=>blockedFor(health.rows(),model))&&!(turn.models||[turn.model]).every(model=>checkDispatch(chat,{...turn,model})))return true;
   const reason=holdReason(chat,turn);hold(chatId,turn,reason);if(reason)return false;
   await dispatch(chat,turn);return true;
@@ -206,7 +224,7 @@ export async function dispatch(chat:Chat,turn:Turn){
       signal.throwIfAborted();
       preparingStep('Checking attachments');await loadInputCapabilities(turn,signal);
       if(store.get<Turn>('turn',turn.id).status==='stopping'){store.update<Turn>('turn',turn.id,{status:'stopped'});return;}
-      preparingStep('Selecting model');const choice=modelChoice(turn);if(turn.routePending&&!(await routeTurn(chat,turn)))return;
+      preparingStep('Selecting model');restand(chat,turn,true);const choice=modelChoice(turn);if(turn.routePending&&!(await routeTurn(chat,turn)))return;
       await joinWaiting(turn,choice,signal);
       // The pick may be another engine or model than the one answering: that switch waits for its idle.
       {const reason=switchReason(chat,turn);if(reason){store.update<Turn>('turn',turn.id,{status:'queued',preparation:undefined});hold(chatId,turn,reason);return;}}

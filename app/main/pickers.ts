@@ -2,16 +2,49 @@
 import {glinerLabels,ownPicks,parseGliner} from '../gliner';
 import {JevDecision,JevSettings,JevState,decideGlide,decideJev,decideKev,glideEndpoint,jevEndpoint} from '../jev';
 import {withLearning} from '../learning';
-import {gliner,jevKey,jevStatus,kevStatus,namespace,pickerKeyNames,pickerKeyStatus,pickerKeys,store} from '../main';
+import {limitReset} from '../limit-pause';
+import {claudeFirstCheck,gliner,health,jevKey,jevStatus,kevStatus,namespace,pickerKeyNames,pickerKeyStatus,pickerKeys,store} from '../main';
+import {providerFor} from '../models';
 import {decideNotDiamond,notDiamondEndpoint} from '../notdiamond';
 import {PickerId,isPicker,picker} from '../pickers';
-import type {Chat} from '../types';
-import {availableModels} from './models';
+import {chatModel,standing,type Route} from '../routing';
+import type {Chat,Turn} from '../types';
+import {availableModels,connectedModels} from './models';
 
 export function jevSettings():JevSettings{return store.all<any>('settings').find(row=>row.id==='jev')||{summaryModel:'deepseek-flash',confidence:0.7,timeoutMs:500};}
 export function decisionEngine():PickerId{const engine=store.all<any>('settings').find(row=>row.id==='decision-engine')?.engine;return isPicker(engine)?engine:'jev';}
 export function chatSelector(chat:Chat){const model=chat.selector;return model&&(chat.pool||[]).includes(model)&&availableModels().includes(model)?model:null;}
-export function classifierActive(){return pickerConnected(decisionEngine());}
+// A picker picks only when it is switched on (Koan 2026-12-24): it is off until he chooses one in Settings, and a row
+// saved before the switch has none, so it is off there too. Off, the chat's own model answers (routing.ts, standing).
+export function pickerOn(){return store.all<any>('settings').find(row=>row.id==='decision-engine')?.on===true;}
+export function classifierActive(){return pickerOn()&&pickerConnected(decisionEngine());}
+/** The last model that answered anywhere in the app. */
+export function appLastModel():string|null{return store.all<{id:string;model?:string}>('settings').find(row=>row.id==='last-model')?.model||null;}
+/** Who answers a chat's next message when he picks no model and no one picks for it: the one rule for sending
+ * (context.ts, submitTurn), for the chip lit in the model row (snapshot.ts) and for the Room's model box (voices.ts).
+ * It is routing.ts standing, with the two waits that come before another model is taken:
+ * - Claude Code's first check of this run is still going: a chat on a Claude model stays on it and its message waits
+ *   for the check, not sent to another model that would then be the chat's own.
+ * - A limit with a reset ahead on the chat's or the app's model is a wait, not a model choice (Koan 2026-11-09), so it
+ *   comes before the first model in the chat that can answer.
+ * waits: the message is taken now and goes when its model can. Null: no model in the chat can answer. */
+export function standingFor(chat:Chat,turns:Turn[],appPrevious:string|null=appLastModel(),ready=availableModels()):(Route&{waits?:boolean})|null{
+  const pool=chat.pool||['deepseek-flash'],eligible=ready.filter(model=>pool.includes(model));
+  const latest=chatModel(turns),previous=turns.findLast(turn=>turn.status==='completed'&&!turn.command&&!turn.contextSnapshot)?.model||null;
+  const limited=(candidates:(string|null|undefined)[])=>candidates.find((model):model is string=>!!model&&pool.includes(model)&&limitReset(health.rows(),model)!==null);
+  const own=[latest,previous].find((model):model is string=>!!model&&pool.includes(model));
+  if(own&&claudeFirstCheck&&providerFor(own)==='claude-code'&&!ready.includes(own)&&connectedModels().includes(own))return {model:own,reason:'previous',waits:true};
+  if(!eligible.length){const waits=limited([latest,previous,chat.model,...pool]);return waits?{model:waits,reason:'previous',waits:true}:null;}
+  const answers=standing({eligible,latest,previous,appPrevious},false);if(answers)return answers;
+  const waits=limited([latest,previous,chat.model,appPrevious,...pool]);
+  if(waits)return {model:waits,reason:waits===appPrevious&&waits!==latest&&waits!==previous&&waits!==chat.model?'app-previous':'previous',waits:true};
+  return standing({eligible,previous:null});
+}
+/** The model lit in a chat's model row and named in the Room: standingFor, when no picker and no model on select duty
+ * picks for the chat. Null when one does, or when nothing can answer. world: what is the same for every chat, read
+ * once when the lit model of every chat is wanted (snapshot.ts). */
+export function standingWorld(){return {picks:classifierActive(),ready:availableModels(),appPrevious:appLastModel()};}
+export function standingShown(chat:Chat,turns:Turn[],world=standingWorld()){return world.picks||chatSelector(chat)?null:standingFor(chat,turns,world.appPrevious,world.ready)?.model||null;}
 // One reader per picker: its settings, whether it can answer, its status line, and its decide call.
 export function pickerSettings(id:PickerId):JevSettings{return id==='jev'?jevSettings():store.all<any>('settings').find(row=>row.id===id)||{summaryModel:'deepseek-flash',confidence:0.7,timeoutMs:picker(id)!.timeoutMs};}
 export function kevAddress():string|undefined{return store.all<any>('settings').find(row=>row.id==='kev')?.address;}

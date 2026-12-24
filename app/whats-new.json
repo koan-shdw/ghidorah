@@ -343,5 +343,13 @@
     "The Room: Stop keeps your words on the Talk bar, unsent. Talk again to add to them, then Send or Discard.",
     "The Room: the Talk bar draws your voice while it listens, and a right-click on it picks the microphone and the language.",
     "The Room: closing it no longer leaves your replies waiting unread. Turning to a chat there holds the voices so you can talk to it, and that hold now ends with the Room."
+  ]},
+  {"version":"0.1.68","date":"2026-12-24","notes":[
+    "A message never waits for a model to be picked. With none picked, the chat's own model answers: the one lit in its model row, until you press another. A new chat starts on the model that answered last, when the chat has it. If a picker is unsure or fails, the chat's model answers and the reply says so.",
+    "Model picking by Jev and the other pickers is off until you switch it on in Settings › Connections › Decision engine. It is off after this update even if you used it before: choose it there again to have it pick. Your picker settings are kept.",
+    "A waiting message whose model cannot take it (blocked, removed from the chat, or unable to read an attached file) goes to the chat's next model, and the reply says so. A usage limit with a reset time still waits for the reset.",
+    "The Room: the Talk bar says only who hears you, Talk to (the chat) · tap or hold.",
+    "The Room: the chat that is lit is the one you talk to. Press another chat while words are kept on the bar and they are for that chat.",
+    "The Room: with every model in a chat unavailable, Esc in its model list closes the list and not the chat."
   ]}
 ]

@@ -22,6 +22,8 @@ try{
  const wait=async(check:(s:any)=>boolean,limit=900)=>{for(let n=0;n<limit;n++){const s=await call('state');if(check(s))return s;await page.waitForTimeout(100);}throw Error('Timed out');};
  await wait(s=>s.backend==='ready');if(await page.getByLabel('Close settings',{exact:true}).count())await page.getByLabel('Close settings',{exact:true}).click();
  await call('workingFolder',{folder:workspace});
+ // The picker's tab is in the model row only while a picker is switched on (off until chosen, Koan 2026-12-24).
+ await call('decisionEngine',{engine:'jev'});
  const chatId=await call('newChat');await page.locator('[data-chat-id="'+chatId+'"] .chat-link').click();
  const main=page.getByRole('region',{name:'Main chat',exact:true}),message=main.getByLabel('Message',{exact:true});
  const send=async(text:string)=>{await message.fill(text);await message.press('Enter');};

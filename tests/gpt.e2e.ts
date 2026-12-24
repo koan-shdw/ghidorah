@@ -89,7 +89,10 @@ try{
   await removeModel(page,'GPT-6 Astra');
   await wait(s=>!s.chats.find((c:any)=>c.id===chatId).pool.includes('gpt-6-astra'));
   assert.ok((await call('state')).turns.some((t:any)=>t.id===second&&t.status==='completed'));
-  await assert.rejects(call('submit',{id:crypto.randomUUID(),chatId,text:'Removed model must not be routed automatically.'}),/Select a connected model/);
+  // The chat's last model has left it and none is picked (Koan 2026-12-24): the message does not wait. A model still
+  // in the chat answers, never the removed one.
+  const kept=crypto.randomUUID();await call('submit',{id:kept,chatId,text:'Removed model must not be routed automatically.'});
+  assert.equal((await wait(s=>s.turns.find((t:any)=>t.id===kept)?.status==='completed')).turns.find((t:any)=>t.id===kept).model,'deepseek-flash');
   await addMenu(page,'Add a model');
   await favourites.getByRole('button',{name:'Add GPT-6 Astra to this chat',exact:true}).click();
   await wait(s=>s.chats.find((c:any)=>c.id===chatId).pool.includes('gpt-6-astra'));await page.keyboard.press('Escape');

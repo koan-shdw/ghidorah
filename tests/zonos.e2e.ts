@@ -271,16 +271,19 @@ try{
  await capture('#room','room-kept');
  await call('savedAppLink',{id:made.id,chatId:chat.id,linked:false});await card.locator('.chat-app-icon img').waitFor({state:'detached'});assert.equal(await card.locator('b').innerText(),named);
  // The model box under the chat's name (Koan 2026-12-15, his pick of the mockup's version 7) shows the model the
- // chat answers with and follows the chat; its list is the chat's models, and its first row hands the choice back to
- // the picker. No model is connected here, so the models cannot be picked: picking one is checked in app-management.
+ // chat answers with and follows the chat; its list is the chat's models. No picker is switched on (Koan 2026-12-24:
+ // off until he chooses one), so the list has no row for one and the box names the chat's own model. No model is
+ // connected here, so the box says none can answer and the models cannot be picked: picking one is checked in
+ // app-management.
  const modelBox=room.locator('.room-model'),boxSays=async()=>(await modelBox.innerText()).replace(/\s+/g,' ').trim();
- await modelBox.waitFor();assert.equal(await boxSays(),'Model Jev picks');
+ await modelBox.waitFor();assert.equal(await boxSays(),'Model No model');
  await call('modelLock',{chatId:chat.id,model:'deepseek-flash'});await room.locator('.room-model',{hasText:'DeepSeek'}).waitFor();assert.equal(await boxSays(),'Model DeepSeek');
  await tap('.room-model');const modelList=room.locator('.kit-menu[role=menu]');await modelList.waitFor();assert.equal(await modelBox.getAttribute('aria-expanded'),'true');
- assert.deepEqual(await modelList.locator('button').evaluateAll(rows=>rows.map(row=>[row.getAttribute('aria-label'),(row as HTMLButtonElement).disabled,row.querySelector('.menu-tick')!==null])),[['Jev picks',false,false],['DeepSeek',true,true],['DeepSeek Pro',true,false]],'each model of the chat, the one in use ticked');
+ assert.deepEqual(await modelList.locator('button').evaluateAll(rows=>rows.map(row=>[row.getAttribute('aria-label'),(row as HTMLButtonElement).disabled,row.querySelector('.menu-tick')!==null])),[['DeepSeek',true,true],['DeepSeek Pro',true,false]],'each model of the chat, the one in use ticked');
  await capture('#room','room-model');
- await tap('.kit-menu[role=menu] button');await room.locator('.room-model',{hasText:'Jev picks'}).waitFor();assert.equal(await modelList.count(),0);
- await room.locator('.room-note',{hasText:'Jev picks for '+named+' from now on.'}).waitFor();
+ await room.keyboard.press('Escape');await modelList.waitFor({state:'detached'});
+ // Nothing picked and nothing always used: the box goes back to the chat's own model.
+ await room.evaluate(chatId=>window.desktop.invoke('roomModel',{chatId,model:null}),chat.id);await room.locator('.room-model',{hasText:'No model'}).waitFor();
  const chatNow=(await pollState(page,()=>true)).chats.find(row=>row.id===chat.id)!;assert.deepEqual([chatNow.lockedModel,chatNow.selectedModels],[null,[]]);
  await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomModel',{chatId,model:'deepseek-flash'}),chat.id),/Not connected or available/);
  await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomModel',{chatId,model:'gpt-elsewhere'}),chat.id),/Add this model to the chat first/);
@@ -441,22 +444,25 @@ try{
  const listens=async(start:()=>Promise<unknown>)=>{const lines=ears.sockets.length;await start();await room.locator('.room-talk.is-on').waitFor();while(ears.sockets.length===lines)await page.waitForTimeout(50);};
  const refused=async(words:string)=>{await room.locator('.room-note.is-error',{hasText:REFUSED}).waitFor({timeout:20000});await room.locator('.room-talk.is-unsent q',{hasText:words}).waitFor();};
  const discard=async()=>{await room.keyboard.press('Escape');await room.locator('.room-talk.is-unsent').waitFor({state:'detached'});};
- assert.ok((await barSays()).startsWith('Tap or hold to talk to '+named),await barSays());
+ assert.equal(await barSays(),'Talk to '+named+' · tap or hold','the bar says who hears him and nothing more (Koan 2026-12-24)');
  // Held: it listens while it is down, and letting go sends at once.
  await listens(()=>point('pointerdown'));await room.locator('.room-talk',{hasText:'let go to send'}).waitFor();
- assert.equal(await stands(mine),'Listening to you');assert.match(await barSays(),/^Talking to /);assert.equal(await room.locator('.room-stop').count(),0,'a hold has no Stop');
+ assert.equal(await stands(mine),'Listening to you');assert.equal(await barSays(),'Talking · let go to send');assert.equal(await room.locator('.room-stop').count(),0,'a hold has no Stop');
  await until(now=>now.quiet,'the line giving way while the Room listens');await hear('Carry on with that.');await capture('#room','room-talking');
  await point('pointerup');await refused('Carry on with that.');
  assert.ok((await barSays()).startsWith('To '+named+':'),await barSays());assert.equal(await stands(mine),'Not sent yet','words that were refused are kept');await capture('#room','room-unsent');
- // While words are kept another chat is not turned to, and Esc discards them.
- await tap(theirs);await room.locator('.room-talk.is-unsent').waitFor();assert.equal(await room.locator(theirs+'.is-picked').count(),0);
+ // The chat that is lit is the one he talks to (Koan 2026-12-24): pressing another while words are kept lights it and
+ // the words are now for it. Pressing back takes them back, and Esc discards them.
+ await tap(theirs);await room.locator(theirs+'.is-picked').waitFor();await room.locator('.room-talk.is-unsent',{hasText:'To '+otherNamed+':'}).waitFor();
+ assert.equal((await room.locator('.room-talk.is-unsent q').innerText()).trim(),'Carry on with that.','the words are kept as they were');
+ await tap(mine);await room.locator(mine+'.is-picked').waitFor();await room.locator('.room-talk.is-unsent',{hasText:'To '+named+':'}).waitFor();
  await discard();assert.equal(await room.locator('.room-card.is-talk').count(),0);await until(now=>!now.quiet,'the line carrying on after the Room has listened');
  // Tapped: letting go does not end it, and the next tap sends. With the chat open, his words show where its reply's
  // were, marked as his.
  const tapTalk=async()=>{await point('pointerdown');await point('pointerup');};
  await openChat(mine);await listens(tapTalk);await room.locator('.room-stage.is-talk').waitFor();
  assert.equal((await room.locator('.room-who small').innerText()).trim().toLowerCase(),'you, to');assert.equal(await room.locator('.room-who h2').innerText(),named,'the chat stays where it was');
- await page.waitForTimeout(600);assert.match(await barSays(),/^Listening to .*tap again to send/,'letting go does not end it');
+ await page.waitForTimeout(600);assert.match(await barSays(),/^Listening · tap to send/,'letting go does not end it');
  await hear('And one more thing.');assert.equal((await room.locator('.room-mine b').innerText()).trim().toLowerCase(),'you');await capture('#room','room-talking-open');
  await tapTalk();await refused('And one more thing.');await discard();
  assert.deepEqual([await room.locator('.room-stage.is-talk').count(),await room.locator('.room-stage').count()],[0,1],'Esc discarded the words, not the open chat');
@@ -471,7 +477,7 @@ try{
  // is heard by the window.
  const lift=()=>room.evaluate(()=>{window.dispatchEvent(new PointerEvent('pointerup',{button:0,pointerId:1}));});
  await listens(async()=>{await room.evaluate(()=>{document.querySelector('.room-more-words')!.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,pointerId:1}));});await lift();});
- await page.waitForTimeout(600);assert.match(await barSays(),/tap again to send/,'a tap on Say more listens until the next tap');
+ await page.waitForTimeout(600);assert.match(await barSays(),/tap to send/,'a tap on Say more listens until the next tap');
  await hear('And that.');await tap('.room-stop');await room.locator('.room-talk.is-unsent q',{hasText:'Keep this one. And that.'}).waitFor({timeout:20000});
  await tap('.room-talk.is-unsent button:last-of-type');await refused('Keep this one. And that.');await discard();
  // A hold let go anywhere sends: the pointer may have left the bar. While it listens the bar draws his voice.
@@ -481,8 +487,8 @@ try{
  // A hold the window lost sight of (it lost the focus, so the letting go may never be seen) becomes a tap: it listens
  // on, with Stop, and sends nothing by itself.
  await listens(()=>point('pointerdown'));await room.locator('.room-talk',{hasText:'let go to send'}).waitFor();
- await room.evaluate(()=>{window.dispatchEvent(new Event('blur'));});await room.locator('.room-talk',{hasText:'tap again to send'}).waitFor();await room.locator('.room-stop').waitFor();
- await lift();await page.waitForTimeout(500);assert.match(await barSays(),/tap again to send/,'letting go then ends nothing');
+ await room.evaluate(()=>{window.dispatchEvent(new Event('blur'));});await room.locator('.room-talk',{hasText:'tap to send'}).waitFor();await room.locator('.room-stop').waitFor();
+ await lift();await page.waitForTimeout(500);assert.match(await barSays(),/tap to send/,'letting go then ends nothing');
  await room.keyboard.press('Escape');await room.locator('.room-note',{hasText:'Cancelled. Nothing was sent.'}).waitFor();await room.locator('.room-talk.is-on').waitFor({state:'detached'});
  // A right-click on the Talk bar: the microphone and the language it listens in, the app's own, so the message box
  // listens the same way.
@@ -495,7 +501,7 @@ try{
  for(const keys of [[' '],['Control','d']]){
   const down=async()=>{for(const key of keys)await room.keyboard.down(key);},up=async()=>{for(const key of [...keys].reverse())await room.keyboard.up(key);};
   await listens(down);await room.locator('.room-talk',{hasText:'let go to send'}).waitFor();await hear('Held on '+keys.join('+')+'.');await up();await refused('Held on');await discard();
-  await listens(async()=>{await down();await up();});await page.waitForTimeout(600);assert.match(await barSays(),/tap again to send/);
+  await listens(async()=>{await down();await up();});await page.waitForTimeout(600);assert.match(await barSays(),/tap to send/);
   await room.keyboard.press('Escape');await room.locator('.room-note',{hasText:'Cancelled. Nothing was sent.'}).waitFor();await room.locator('.room-talk.is-on').waitFor({state:'detached'});
  }
  assert.equal(await room.locator('.room-stage').count(),1);await until(now=>!now.quiet,'the line carrying on after the words were thrown away');await toTable();
@@ -517,9 +523,9 @@ try{
  // he says goes with a line that names the other chat. It can be taken off again.
  const onto=await drag(mine,theirs,.5);assert.ok(/is-drop-on/.test(onto.over)&&onto.words.startsWith('Let '+otherNamed+' read '+named),JSON.stringify(onto));
  const chip=room.locator('.room-talk .room-chip');await chip.waitFor();assert.ok((await chip.innerText()).includes(named));await room.locator(theirs+'.is-picked').waitFor();
- assert.ok((await barSays()).includes('Tap or hold to tell '+otherNamed),await barSays());assert.deepEqual(await order(),[secondSeat,firstSeat],'dropping one on another moves no seat');
+ assert.ok((await barSays()).includes('Tell '+otherNamed+' · tap or hold'),await barSays());assert.deepEqual(await order(),[secondSeat,firstSeat],'dropping one on another moves no seat');
  await capture('#room','room-attached');
- await tap('.room-talk .room-chip button');await chip.waitFor({state:'detached'});assert.ok((await barSays()).startsWith('Tap or hold to talk to '+otherNamed),await barSays());
+ await tap('.room-talk .room-chip button');await chip.waitFor({state:'detached'});assert.ok((await barSays()).startsWith('Talk to '+otherNamed),await barSays());
  await assert.rejects(room.evaluate(([chatId,read])=>window.desktop.invoke('roomSend',{id:crypto.randomUUID(),chatId,text:'Use what it found.',read}),[chat.id,other.id]),/Connect an available model in Settings to send a message/,'with a chat to read it goes the same way');
  await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomSend',{id:crypto.randomUUID(),chatId,text:'Use what it found.',read:chatId}),chat.id),/Choose another chat to read/);
  await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomSend',{id:crypto.randomUUID(),chatId,text:'Use what it found.',read:'nobody'}),chat.id),/Choose a chat in the Room/);

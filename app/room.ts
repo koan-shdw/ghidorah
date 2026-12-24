@@ -14,7 +14,8 @@ import type {LineRow,LineView} from './voice-line';
  * not held by a limit. */
 export interface RoomModel {id:string;label:string;on:boolean;usable:boolean}
 /** A chat as the Room shows it. state: working (a reply is being written), needs (it waits for the owner), or quiet.
- * models: the chips of its message box. picker: who chooses the model when none of them is on. */
+ * models: the chips of its message box. picker: who chooses the model when none of them is on; empty when no one
+ * picks for the chat, and then the model it stands on is on. */
 // doing: what a working chat is on now, for the Room's Thinking pill. said: its newest update line, and turnId the
 // message it belongs to.
 // What a card shows (Koan 2026-12-22, his pick: version 2 of the Room mockup, the wall of cards). asked: what the
@@ -98,13 +99,16 @@ export function roomDoing(turns:Turn[],stepsOf:(turnId:string)=>ToolCall[],appro
  const steps=[turn.id,...(turn.jobs||[])].flatMap(stepsOf).map(tool=>({tool,...activityInfo(tool)})).filter(step=>!step.internal).sort((a,b)=>(b.tool.started||0)-(a.tool.started||0));
  return (steps.find(step=>step.tool.status==='running')||steps[0])?.words||turn.activity||'Waiting for model';
 }
-/** A chat's models as its message box shows them: on for the one always used and for those picked. */
-export function roomModels(chat:Pick<Chat,'pool'|'selectedModels'|'selected'|'lockedModel'>,label:(model:string)=>string,usable:(model:string)=>boolean):RoomModel[]{
- const picks=chat.selectedModels||(chat.selected?['deepseek-flash']:[]);
- return (chat.pool||[]).map(id=>({id,label:label(id),on:id===chat.lockedModel||picks.includes(id),usable:usable(id)}));
+/** A chat's models as its message box shows them: on for the one always used and for those picked. With none of
+ * those, on for the model the chat stands on, which answers when no one picks (Chat.standing; a chat a picker picks
+ * for has none). */
+export function roomModels(chat:Pick<Chat,'pool'|'selectedModels'|'selected'|'lockedModel'|'standing'>,label:(model:string)=>string,usable:(model:string)=>boolean):RoomModel[]{
+ const picks=chat.selectedModels||(chat.selected?['deepseek-flash']:[]),pool=chat.pool||[],chosen=(id:string)=>id===chat.lockedModel||picks.includes(id),own=pool.some(chosen)?null:chat.standing;
+ return pool.map(id=>({id,label:label(id),on:chosen(id)||id===own,usable:usable(id)}));
 }
-/** What the model box says: the model that answers, how many when several do, or who picks when none is on. */
-export function modelSummary(chat:Pick<RoomChat,'models'|'picker'>){const on=chat.models.filter(model=>model.on);return on.length===1?on[0].label:on.length?on.length+' models':chat.picker+' picks';}
+/** What the model box says: the model that answers, how many when several do, who picks when none is on and a picker
+ * picks for the chat, or that no model in it can answer. */
+export function modelSummary(chat:Pick<RoomChat,'models'|'picker'>){const on=chat.models.filter(model=>model.on);return on.length===1?on[0].label:on.length?on.length+' models':chat.picker?chat.picker+' picks':'No model';}
 /** Picking one model in the Room's box: it alone answers the chat from now on, as if its chip alone were picked in the
  * chat's message box; null hands the choice back to the picker. A chat that always used a model (Always use) always
  * uses the picked one instead, or none. */

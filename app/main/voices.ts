@@ -12,7 +12,7 @@ import type {Approval,Chat,Snapshot,ToolCall,Turn} from '../types';
 import {chatVoices,readVoices,voiceForChat,type VoicesRow,type VoicesView} from '../voices';
 import {ZYPHRA_URL} from '../zonos-speaker';
 import {availableModels} from './models';
-import {chatSelector,decisionEngine} from './pickers';
+import {chatSelector,classifierActive,decisionEngine} from './pickers';
 import {featureInstalled} from './remote';
 import {listeningView,voiceTestEndpoint} from './voice';
 
@@ -54,7 +54,9 @@ function roomHead(chatId:string,turns:Turn[]){
 }
 export function roomView(state:Pick<Snapshot,'chats'|'turns'|'jobChats'|'approvals'|'background'>):RoomView{
  const voices=voicesView(),usable=new Set(availableModels()),label=(model:string)=>modelLabel(model,claude.models),engine=picker(decisionEngine())?.short||'Jev';
- const modelsOf=(chat:Chat)=>{const selector=chatSelector(chat);return {models:roomModels(chat,label,model=>usable.has(model)),picker:selector?label(selector):engine};};
+ // picker: who picks for the chat, a model on select duty or the picker that is switched on. With neither the chat's
+ // own model answers and is the one that is on (snapshot.ts puts it on the chat as standing).
+ const picks=classifierActive(),modelsOf=(chat:Chat)=>{const selector=chatSelector(chat);return {models:roomModels(chat,label,model=>usable.has(model)),picker:selector?label(selector):picks?engine:''};};
  const places=roomSettings(),apps=store.all<SavedApp>('saved-app'),voiceOf=(chat:Chat)=>voiceForChat(voices,chat).name;
  const chats=roomChats(state.chats,state.turns,apps,voiceOf,ROOM_TILES,modelsOf,places),shown=new Set(chats.map(chat=>chat.id));
  // Swap for lists the next recent chats; those taken out are listed apart, so one can be brought back.

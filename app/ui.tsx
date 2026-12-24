@@ -283,6 +283,8 @@ function Connections({state,call,open,setup,only}:{state:Snapshot;call:(method:s
     {shown.includes('anthropic')&&<details className="supplier-pill" ref={element=>{panels.current.anthropic=element;}}><summary><SupplierDot connected={state.claude?.connected} status={state.claude?.status}/><VendorIcon id="anthropic"/><strong>Anthropic</strong><span>{state.claude?.status||'Not checked'}</span><span className="supplier-chevron">⌄</span></summary><div className="supplier-settings"><ClaudeConnection state={state} call={call}/></div></details>}
     {shown.includes('typesafe')&&<details className="supplier-pill" ref={element=>{panels.current.typesafe=element;}}><summary><SupplierDot connected={state.jev?.connected} status={state.jev?.status}/><VendorIcon id="typesafe"/><strong>TypeSafe · Jev</strong><span>{state.jev?.status||'Not connected'}</span><span className="supplier-chevron">⌄</span></summary><div className="supplier-settings">
       <p>Jev chooses the answering model. Your summary model prepares a short description of the task; Jev receives that summary, model choices and account availability.</p>
+      {/* Connecting Jev does not switch picking on (Koan 2026-12-24: off unless he chooses it), so the panel says which it is. */}
+      {state.jev?.connected&&!(state.decisionEngine?.on&&state.decisionEngine.selected==='jev')&&<p className="hint">Jev is connected but is not picking: each chat answers with its own model. <button onClick={()=>void call('decisionEngine',{engine:'jev'}).catch(()=>{})}>Let Jev pick</button></p>}
       <label>API key<input aria-label="Jev API key" type="password" autoComplete="off" value={jevKey} onChange={event=>setJevKey(event.target.value)}/></label>
       <div className="connection-field"><span>Summary model</span><ChoiceMenu label="Routing summary model" value={summaryModel} options={Object.fromEntries((state.availableModels||[]).map(model=>[model,modelLabel(model,state.claude?.models)]))} onChange={setSummaryModel}/></div>
       <label>Ask below confidence<input aria-label="Jev confidence threshold" type="number" min="0" max="1" step="0.05" value={confidence} onChange={event=>setConfidence(Number(event.target.value))}/></label>
@@ -323,7 +325,9 @@ function App(){
   const connectionStatus=state.availableModels?.length?'Connected':connected?'Check connections':'Not connected';
   // A plugin command runs in the plugin, so it needs no model: it sends with no model connected.
   const pluginCommand=!!state.commands?.some(command=>command.kind==='Plugin command'&&command.name===draft.trimStart().split(/\s/,1)[0]);
-  const needsModel=connected&&!(state.decisionEngine?.connected??state.jev?.connected)&&!picks.length&&!state.turns.some(t=>t.status==='completed'&&!t.command)&&!pluginCommand;
+  // No model in this chat can answer: none picked or always used, no picker or model on select duty, and no model the
+  // chat stands on (Chat.standing). A chat that has one never asks: its lit chip answers (Koan 2026-12-24).
+  const needsModel=connected&&!!chat&&!state.decisionEngine?.connected&&!chat.selector&&!picks.length&&!chat.lockedModel&&!chat.standing&&!pluginCommand;
   const turns=useMemo(()=>state.turns.filter(t=>t.chatId===chatId),[state.turns,chatId]);
   const chatTurns=useMemo(()=>{const jobs=new Set(turns.flatMap(parent=>parent.jobs||[]));return state.turns.filter(t=>t.chatId===chatId||jobs.has(t.id));},[state.turns,turns,chatId]);
   const working=turns.some(t=>['running','waiting','dispatching','stopping'].includes(t.status));
@@ -449,7 +453,7 @@ function App(){
         {error&&<div className="error" role="alert">{error}<button aria-label="Dismiss error" onClick={()=>setError('')}>×</button></div>}
         <BackendNotice state={state} call={call}/>
         {chat?.engineNotice&&<div className="backend-notice" role="status"><span>{chat.engineNotice}</span></div>}
-        {needsModel&&draft.trim()&&<div className="model-prompt"><span>Choose a model for this message.</span>{state.connected&&<button className="primary" disabled={busy} onClick={()=>void submit(true)}>Send with DeepSeek</button>}</div>}
+        {needsModel&&draft.trim()&&<div className="model-prompt"><span>No model in this chat can answer now. Add one to the chat, or check Connections.</span><button className="primary" onClick={()=>setSettings('connections')}>Open Connections</button></div>}
         {inSplit&&<div className="hint">This chat is open in another pane. <button onClick={()=>void (extraChats.includes(chatId)?closePane(chatId):closeSplit())}>Continue here</button></div>}
         {popped&&<div className="hint">This chat is open in another window. <button onClick={()=>void call('openMainChat',{chatId})}>Continue here</button></div>}
         {chatId&&<SideAnswerCard state={state} call={call} chatId={chatId}/>}{chatId&&<ShareCard state={state} call={call} chatId={chatId}/>}

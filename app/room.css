@@ -233,7 +233,7 @@
 .room-button .sidebar-icon{width:var(--icon-sm);height:var(--icon-sm);flex:0 0 var(--icon-sm)}
 .room-button.kit-primary{color:var(--bg)}
 .room-hold.is-on{border-color:var(--warning);color:var(--warning)}
-/* The Talk bar, in the Send arrow's colour: who hears him, and the key. Listening is the red of the message box's
+/* The Talk bar, in the Send arrow's colour: who hears him, and "tap or hold". Listening is the red of the message box's
    microphone while it records, with Stop after a tap; words kept unsent sit on it with Discard and Send. */
 .room-talk{position:relative;display:flex;align-items:center;gap:var(--space-4);width:min(580px,50vw);height:38px;padding:0 var(--space-6) 0 var(--space-5);border:1px solid transparent;border-radius:var(--r);background:var(--text);color:var(--bg);font-size:var(--fs-list);white-space:nowrap;overflow:hidden;touch-action:none;cursor:pointer}
 .room-talk:not(.is-on):not(.is-unsent):hover{background:color-mix(in srgb,var(--text) 88%,var(--bg))}
@@ -242,7 +242,6 @@
 .room-talk-to{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .room-talk-to b{font-weight:650}
 .room-talk-to span{opacity:.65}
-.room-talk kbd{border-color:currentColor;color:inherit;opacity:.6}
 .room-chip{flex:none;display:inline-flex;align-items:center;gap:var(--space-3);max-width:42%;height:var(--h-sm);padding:0 var(--space-1) 0 var(--space-2);border-radius:var(--r-sm);background:color-mix(in srgb,var(--bg) 16%,transparent);font-size:var(--fs-ui)}
 .room-chip>span:not(.line-tile){min-width:0;overflow:hidden;text-overflow:ellipsis}
 .room-chip button{flex:none;display:grid;place-items:center;width:18px;height:18px;padding:0;border-radius:var(--r-sm);color:inherit}
@@ -253,7 +252,9 @@
 .room-talk.is-unsent q{color:var(--muted)}
 .room-talk.is-unsent button,.room-stop{flex:none;display:inline-flex;align-items:center;gap:var(--space-3);height:var(--h-sm);padding:0 var(--space-3);border:1px solid var(--line);border-radius:var(--r-sm);color:inherit;font-size:var(--fs-ui)}
 .room-talk.is-unsent button:hover{background:var(--surface)}
-.room-talk.is-unsent kbd{opacity:1;color:var(--muted);border-color:var(--line)}
+/* The chat the selected one is to read stays beside his kept words: its chip keeps its own small close button. */
+.room-talk.is-unsent .room-chip{background:var(--surface)}
+.room-talk.is-unsent .room-chip button{display:grid;width:18px;height:18px;padding:0;border:0}
 .room-more-words .sidebar-icon{width:var(--icon-sm);height:var(--icon-sm)}
 /* His voice while the bar listens (dictation-waves.tsx), in the bar's own red. */
 .room-talk>.dictation-waves{flex:0 1 72px;min-width:0;height:var(--h-sm);color:inherit}
@@ -271,7 +272,6 @@
  .room-foot{height:auto;grid-template-columns:auto 1fr auto;row-gap:var(--space-4);padding:var(--space-4) var(--space-7)}
  .room-foot>.room-talk{grid-column:1/-1;grid-row:1;width:auto}
  .room-foot>.room-tools.is-end{grid-column:3}
- .room-talk-title,.room-talk>kbd{display:none}
  .room-note{bottom:calc(96px + var(--space-6))}
 }
 @media(prefers-reduced-motion:reduce){.room-q.is-live::after,.room-said.is-live::after,.room-large img,.room-large iframe,.room-doing>i{animation:none}.room-pic,.room-card{transition:none}}

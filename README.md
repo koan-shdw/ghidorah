@@ -23,7 +23,9 @@ models. Chats, keys and settings stay where they are across updates.
 ## What it does
 
 - **Every model in one chat.** Claude Code with your own sign-in, Codex and GPT, DeepSeek, Gemini, Grok, Kimi, GLM,
-  OpenRouter and more, side by side or picked per message.
+  OpenRouter and more, side by side or picked per message. Each chat answers with its own model, the one lit in its
+  model row, until you press another, and a message never waits for a model to be picked. A picker (Jev and others)
+  can choose for you: it is off until you choose one in Settings › Connections › Decision engine.
 - **What it costs.** Settings › Subscriptions lists every connection with what it costs a month, what is left, and
   where the month's tokens went by day, model and app.
 - **Real work.** A Workspace panel beside the chat, opened by the switch at the right of its title bar, shows its
@@ -74,9 +76,10 @@ models. Chats, keys and settings stay where they are across updates.
   Open in browser, and a link opens with Preview in browser. A long reply scrolls and follows the part being read,
   and a box under the chat's name shows the model it answers with and lets you pick another. Table or Esc goes back
   to the wall. Pressing another chat stops whoever is speaking; a reply left half heard picks up where you left it.
-  The Talk bar names the chat that hears you. Tap it to talk and tap again to send, or hold it, talk and let go to
-  send; Space and Ctrl+D do the same, and Esc throws your words away. Stop keeps them on the bar unsent: talk again to
-  add to them, then Send or Discard. The bar draws your voice while it listens, and a right-click on it picks the
+  The chat that is lit is the one you talk to, and the Talk bar says only that: Talk to it, tap or hold. Tap to talk
+  and tap again to send, or hold, talk and let go to send; Space and Ctrl+D do the same, and Esc throws your words
+  away. Stop keeps them on the bar unsent: talk again to add to them, press another chat and they are for that one,
+  then Send or Discard. The bar draws your voice while it listens, and a right-click on it picks the
   microphone and the language. Drag a card between two
   others to move its seat, or onto another card so that chat reads the dragged one with what you say next. Right-click
   a card to keep it in its seat, mute it, move it, swap it for another chat or remove it from the Room; a chat swapped

@@ -23,10 +23,12 @@ try{
  const first=(await wait(s=>s.chats.length===1)).chats[0];
  assert.equal((await call('state')).projects[0].folder,null);
  await page.getByLabel('Message',{exact:true}).fill('Discuss the project first');
- await page.getByRole('button',{name:'Send with DeepSeek',exact:true}).click();
- await wait(s=>s.turns.some((t:any)=>t.status==='completed'));
+ // Koan 2026-12-24: a new chat needs no model confirmed. Its own model is lit in the model row and answers.
+ assert.equal(await page.getByRole('button',{name:'DeepSeek',exact:true}).getAttribute('aria-pressed'),'true');assert.equal(await page.locator('.model-prompt').count(),0);
+ await page.getByRole('button',{name:'Send',exact:true}).click();
+ const sent=(await wait(s=>s.turns.some((t:any)=>t.status==='completed'))).turns.find((t:any)=>t.status==='completed');assert.equal(sent.model,'deepseek-flash');
  assert.deepEqual(await fs.readdir(folder),[]);
- console.log('PASS a new chat, model confirmation sends, and discussion creates no workspace files');
+ console.log('PASS a new chat sends with its own lit model, and discussion creates no workspace files');
  await page.getByRole('button',{name:'DeepSeek',exact:true}).click();
  await wait(s=>s.chats[0].selected===true);
  await page.getByLabel('Message',{exact:true}).fill('Keep this draft and selection');

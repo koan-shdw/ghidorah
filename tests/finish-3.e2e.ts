@@ -39,7 +39,11 @@ try{
  const chat=await call('addProject');await call('addModel',{chatId:chat,model:'gpt-6-astra'});
  await call('jevSave',{key:'synthetic-jev-regression-credential',summaryModel:'deepseek-flash',confidence:0.7,timeoutMs:3000});await wait(s=>s.jev.status==='Connected');
 
- let s=await call('state');assert.equal(s.decisionEngine.selected,'jev');
+ // A picker is off until it is chosen (Koan 2026-12-24): connected or not, the chat's own model answers and no picker is asked.
+ let s=await call('state');assert.equal(s.decisionEngine.selected,'jev');assert.equal(s.decisionEngine.on,false);
+ let plain=await send(chat,'No picker yet.');assert.equal(plain.routingUsage,undefined);assert.equal(plain.model,'deepseek-flash','the first model in the chat that can answer');assert.equal(asked.length,0);
+ assert.equal(await page.locator('.model-row > .jev').count(),0,'no picker chip in the model row while it is off');
+ await call('decisionEngine',{engine:'jev'});s=await call('state');assert.equal(s.decisionEngine.on,true);
  assert.deepEqual(s.decisionEngine.pickers.map((row:any)=>row.id),['jev','kev','glide','gliner','notdiamond']);
  assert.deepEqual(s.decisionEngine.pickers.map((row:any)=>row.connected),[true,false,false,true,false]);
  let turn=await send(chat,'Pick a model for this.');assert.equal(turn.model,'gpt-6-astra');assert.equal(turn.routingUsage.engine,'jev');assert.equal(turn.routingUsage.pickerTokens,75);
@@ -57,6 +61,10 @@ try{
  await fs.writeFile(path.join(data,'pickers.png'),Buffer.from(await instance.evaluate(async({BrowserWindow})=>Array.from((await BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('index.html'))!.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG()))));
  await page.locator('summary[aria-label="Decision engine"]').click();await page.getByRole('radio',{name:'Jev · TypeSafe',exact:true}).click();await wait(s=>s.decisionEngine.selected==='jev');
  turn=await send(chat,'Back to Jev.');assert.equal(turn.routingUsage.engine,'jev');assert.equal(asked.length,2);
+ // Off again, from the same menu: the picker he chose stays chosen, and the chat's latest model answers.
+ await page.locator('summary[aria-label="Decision engine"]').click();await page.getByRole('radio',{name:'Off · you pick the model',exact:true}).click();s=await wait(s=>s.decisionEngine.on===false);assert.equal(s.decisionEngine.selected,'jev');
+ plain=await send(chat,'Off again.');assert.equal(plain.routingUsage,undefined);assert.equal(plain.model,'gpt-6-astra');assert.equal(asked.length,2);
+ await call('decisionEngine',{engine:'jev'});
  console.log('PASS 3a-1 switching pickers routes through the chosen one; an unset picker uses the last model');
 
  const kevUrl=await systemOne('kev',req=>!req.headers.authorization);
