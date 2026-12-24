@@ -13,6 +13,8 @@ export const memoryTools=[
 // The same two layers, for the memory tool a Hermes model is given: its own text calls "memory" the model's personal
 // notes and points lessons at skills, which is another design.
 export const engineMemoryTool='Save a lasting fact or decision so later chats have it, one compact entry each: every entry is read at the start of every chat it belongs to. Target "user" holds what is known about the user (who they are, how they work) and is read by every chat. Target "memory" holds what is decided and true for this chat’s app (where things live, decisions, conventions) and is read by every chat of that app; a chat with no app has notes of its own there. To change several entries, send one "operations" list: it is applied together and the size limit is checked on the result, so one call can remove or shorten old entries and add new ones, which is also how to make room when an add is refused as full. Progress on a task, finished work and what the files already say stay in the chat and the files.';
+/** How many characters each layer holds. Hermes is configured with the same two numbers. */
+export const memoryLimits={user:4000,memory:8000};
 export const engineMemoryTarget='"user" for what is known about the user (every chat reads it); "memory" for this chat’s app (every chat of the app reads it).';
 
 /** Where a chat's two saved layers live under the Hermes root. An app id that is not a plain id gets no folder. */

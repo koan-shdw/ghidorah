@@ -575,7 +575,7 @@ try{
  const at=(step:string)=>wizard.locator('.wizard-steps [aria-current]').filter({hasText:step}).waitFor(),press=(name:string)=>wizard.getByRole('button',{name,exact:true}).click();
  for(const step of ['Suppliers','Claude Code','Jev','Listening']){await at(step);await press('Skip');}
  await at('Voice');await wizard.locator('[data-reply-engine="zonos"] summary [role=status]').filter({hasText:'In use'}).waitFor();await capture('index.html','wizard-voice-zonos');
- for(const step of ['Voice','Start with Windows','Remote','Share with clients']){await at(step);await press('Skip');}
+ for(const step of ['Voice','About you','Start with Windows','Remote','Share with clients']){await at(step);await press('Skip');}
  await at('Summary');
  const summary=await wizard.locator('.wizard-summary li').evaluateAll(items=>items.map(item=>[item.querySelector('strong')!.textContent,item.getAttribute('data-outcome'),item.querySelector('.hint')!.textContent]));
  assert.deepEqual(summary.find(row=>row[0]==='Voice'),['Voice','connected','Zonos 3 Mini, online · Rupert']);

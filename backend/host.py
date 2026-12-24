@@ -151,6 +151,12 @@ def main():
     elif operation == 'project_memory_adopt':
         from project_memory import adopt_all
         print(json.dumps(adopt_all(os.environ['HERMES_HOME'], request['profiles'])))
+    elif operation == 'memory_layers':
+        from project_memory import memory_layers
+        print(json.dumps(memory_layers(os.environ['HERMES_HOME'], request.get('apps', []))))
+    elif operation == 'memory_layer_edit':
+        from project_memory import memory_layer_edit
+        print(json.dumps(memory_layer_edit(os.environ['HERMES_HOME'], request['target'], request.get('app'), request['operations'], request['limit'])))
     elif operation == 'initialize':
         if vault.get(target + '/encryption') is None:
             vault.put(target + '/encryption', os.urandom(32))

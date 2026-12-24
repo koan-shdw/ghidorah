@@ -9,14 +9,17 @@ import {healthOf} from './availability';
 import {ShareSetup} from './share-ui';
 import {ENGINES} from './listening';
 import {ListeningSettings,ReplyVoiceSettings} from './listening-ui';
+import {aboutYouLines,type AboutYou} from './about-you';
+import {AboutYouStep} from './memory-settings';
 
 type Call=(method:string,args?:any)=>Promise<any>;
 // Listening and Voice (Koan 2026-11-15) are the Voice page's first two cards: the engine that hears dictation, and
-// the download of the voice that reads replies aloud.
-export type WizardStep='suppliers'|'claude'|'jev'|'listening'|'voice'|'always-on'|'remote'|'sharing';
+// the download of the voice that reads replies aloud. About you (Koan 2026-12-24) comes after them, so its three
+// questions can be answered by voice; its lines open again in Settings › Memory.
+export type WizardStep='suppliers'|'claude'|'jev'|'listening'|'voice'|'about-you'|'always-on'|'remote'|'sharing';
 export const STEPS:{id:WizardStep;label:string;page:string}[]=[
  {id:'suppliers',label:'Suppliers',page:'connections'},{id:'claude',label:'Claude Code',page:'connections:anthropic'},{id:'jev',label:'Jev',page:'connections'},
- {id:'listening',label:'Listening',page:'voice'},{id:'voice',label:'Voice',page:'voice'},
+ {id:'listening',label:'Listening',page:'voice'},{id:'voice',label:'Voice',page:'voice'},{id:'about-you',label:'About you',page:'memory'},
  {id:'always-on',label:'Start with Windows',page:'always-on'},{id:'remote',label:'Remote',page:'remote'},{id:'sharing',label:'Share with clients',page:'sharing'},
 ];
 export type Outcome='connected'|'unverified'|'failed'|'skipped';
@@ -34,6 +37,8 @@ export function wizardSummary(state:Snapshot):SummaryRow[]{
  const engine=state.voice?.listening?.engine,voices=state.voices;
  rows.push({name:'Listening',outcome:engine?'connected':'skipped',detail:engine?ENGINES[engine].name+(ENGINES[engine].model?' '+ENGINES[engine].model:'')+(engine==='whisper'?', on this PC':', online'):'No listening engine set up. Dictation needs one.',page:'voice',action:'Open Voice'});
  rows.push({name:'Voice',outcome:voices?.ready?'connected':'skipped',detail:voices?.engine==='zonos'?'Zonos 3 Mini, online · '+voices.zonos.voice:voices?.ready?'Kokoro installed · '+(voices.list.find(voice=>voice.id===voices.defaultId)?.name||''):'Not installed. Listen and Speak replies need it.',page:'voice',action:'Open Voice'});
+ const about=aboutYouLines(state.aboutYou).length;
+ rows.push({name:'About you',outcome:about?'connected':'skipped',detail:about?about+(about===1?' line saved. Every chat reads it.':' lines saved. Every chat reads them.'):'Nothing saved. A model saves a line when you tell it something that should last.',page:'memory',action:'Open Memory'});
  rows.push({name:'Start with Windows',outcome:state.alwaysOn?.startWithWindows?'connected':'skipped',detail:state.alwaysOn?.startWithWindows?'On':'Off',page:'always-on',action:'Open Always on'});
  const remote=state.remote;
  rows.push({name:'Remote',outcome:!remote?.enabled?'skipped':remote.status==='running'?'connected':remote.status==='failed'?'failed':'unverified',detail:!remote?.enabled?'Off':remote.status==='running'?'Connected to Telegram':remote.message||'Connecting',page:'remote',action:'Open Remote'});
@@ -51,7 +56,10 @@ export function Wizard({state,call,suppliers,jev,openSettings,appError}:{state:S
  useEffect(()=>{const view=dialog.current!;view.showModal();return ()=>view.close();},[]);
  useEffect(()=>{dialog.current?.querySelector('h2')?.focus();},[index]);
  const fail=(failure:unknown)=>setError(String(failure).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,''));
- const mark=(status:'done'|'skipped')=>{if(busy)return;setBusy(true);void call('wizardStep',{step:step.id,status}).then(()=>{setError('');setIndex(index+1);},fail).finally(()=>setBusy(false));};
+ const [about,setAbout]=useState<AboutYou>(()=>state.aboutYou||{name:'',work:'',styles:[]});
+ // Next on About you saves its lines first; a refused line keeps the step open with the reason.
+ const save=(status:'done'|'skipped')=>step.id==='about-you'&&status==='done'?call('aboutYouSave',about).then(result=>{if(!result.success)throw Error(result.error);}):Promise.resolve();
+ const mark=(status:'done'|'skipped')=>{if(busy)return;setBusy(true);void save(status).then(()=>call('wizardStep',{step:step.id,status})).then(()=>{setError('');setIndex(index+1);},fail).finally(()=>setBusy(false));};
  return <dialog ref={dialog} className="wizard" aria-modal="true" aria-label="Setup" onCancel={event=>{event.preventDefault();void call('wizardClose').catch(fail);}}>
   <header className="wizard-header"><h2 tabIndex={-1}>Set up Ghidorah</h2><ol className="wizard-steps">{[...STEPS.map(item=>item.label),'Summary'].map((label,position)=><li key={label} aria-current={position===index?'step':undefined} className={position<index?'past':''}>{label}</li>)}</ol></header>
   <div className="wizard-body">
@@ -60,6 +68,7 @@ export function Wizard({state,call,suppliers,jev,openSettings,appError}:{state:S
    {step?.id==='jev'&&jev}
    {step?.id==='listening'&&<><ListeningSettings state={state} call={call}/><p className="hint">Skip this and dictation stays off until you set it up in Settings › Voice.</p></>}
    {step?.id==='voice'&&<><ReplyVoiceSettings state={state} call={call}/><p className="hint">Skip this and replies are not read aloud until you set up a reply voice in Settings › Voice.</p></>}
+   {step?.id==='about-you'&&<AboutYouStep value={about} change={setAbout}/>}
    {step?.id==='always-on'&&<AlwaysOnSettings state={state} call={call}/>}
    {step?.id==='remote'&&<RemoteSettings state={state} call={call}/>}
    {step?.id==='sharing'&&<ShareSetup state={state} call={call}/>}

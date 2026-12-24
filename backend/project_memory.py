@@ -112,6 +112,76 @@ def project_memory(root, profile, name, arguments, review=None):
         reset_hermes_home_override(token)
 
 
+def _layer_file(root, target, app=None):
+    """The file of one shared layer: what is known about the user, or one app's memory. Links are refused."""
+    shared = Path(root).resolve(strict=True) / 'shared-memory'
+    if target == 'user':
+        folder, name = shared / 'you', 'USER.md'
+    elif target == 'app' and isinstance(app, str) and re.fullmatch(r'[A-Za-z0-9-]{1,80}', app):
+        folder, name = shared / ('app-' + app), 'MEMORY.md'
+    else:
+        raise ValueError('Unknown memory layer')
+    for item in (shared, folder, folder / name):
+        if item.exists() and (item.resolve() != item or item.is_symlink() or item.is_junction()):
+            raise ValueError('Linked memory is unavailable')
+    return folder / name
+
+
+def _layer_entries(path):
+    from tools.memory_tool_store import MemoryStore
+    raw, readable = MemoryStore._read_raw_checked(path)
+    if not readable:
+        raise ValueError('Saved memory is unreadable')
+    return MemoryStore._parse_entries(raw)
+
+
+def memory_layers(root, apps):
+    """The Memory page: every line saved about the user, and every line saved for each app named by main."""
+    return {'user': _layer_entries(_layer_file(root, 'user')),
+            'apps': {app: _layer_entries(_layer_file(root, 'app', app)) for app in apps}}
+
+
+def memory_layer_edit(root, target, app, operations, limit):
+    """The user's own changes on the Memory page and in setup, applied together under the lock the memory tool
+    holds. A line to change or remove is named by its whole text, so a line a model changed meanwhile is left
+    as it is and the page reads the list again."""
+    from tools.memory_tool_store import ENTRY_DELIMITER, MemoryStore, _scan_memory_content
+    path = _layer_file(root, target, app)
+    if not isinstance(operations, list) or not operations or not isinstance(limit, int):
+        raise ValueError('Invalid memory change')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with MemoryStore._file_lock(path):
+        entries = _layer_entries(path)
+        working = list(entries)
+        for op in operations:
+            action, old = op.get('action'), op.get('old')
+            content = ' '.join(str(op.get('content') or '').split())
+            if action in ('add', 'replace'):
+                if not content:
+                    return {'success': False, 'error': 'A line needs some words.', 'entries': entries}
+                if blocked := _scan_memory_content(content):
+                    return {'success': False, 'error': blocked, 'entries': entries}
+            if action == 'add':
+                if content not in working:
+                    working.append(content)
+            elif action in ('replace', 'remove') and old in working:
+                index = working.index(old)
+                if action == 'remove' or content in working[:index] + working[index + 1:]:
+                    del working[index]
+                else:
+                    working[index] = content
+            elif action in ('replace', 'remove'):
+                return {'success': False, 'error': 'That line changed since the page read it. The list is up to date now.', 'entries': entries}
+            else:
+                raise ValueError('Invalid memory change')
+        total = len(ENTRY_DELIMITER.join(working))
+        if total > limit and total > len(ENTRY_DELIMITER.join(entries)):
+            return {'success': False, 'error': f'That makes {total:,} characters and {limit:,} fit. Shorten or remove a line first.', 'entries': entries}
+        if working != entries:
+            MemoryStore._write_file(path, working)
+        return {'success': True, 'entries': working}
+
+
 def adopt_all(root, profiles):
     """At start-up: every chat's own notes move to its app's memory, oldest chat first. One profile that
     fails leaves the others unaffected, and is tried again when its chat next sends a message."""

@@ -6,8 +6,8 @@ const fresh:any={connected:false,providerStatus:'Not connected',codex:{connected
 
 test('a fresh profile reads as skipped everywhere, each row with its next action',()=>{
  const rows=wizardSummary(fresh);
- assert.deepEqual(rows.map(row=>[row.name,row.outcome]),[['Suppliers','skipped'],['Claude Code','skipped'],['Jev','skipped'],['Listening','skipped'],['Voice','skipped'],['Start with Windows','skipped'],['Remote','skipped'],['Share with clients','skipped']]);
- assert.deepEqual(rows.map(row=>row.page),['connections','connections:anthropic','connections','voice','voice','always-on','remote','sharing']);
+ assert.deepEqual(rows.map(row=>[row.name,row.outcome]),[['Suppliers','skipped'],['Claude Code','skipped'],['Jev','skipped'],['Listening','skipped'],['Voice','skipped'],['About you','skipped'],['Start with Windows','skipped'],['Remote','skipped'],['Share with clients','skipped']]);
+ assert.deepEqual(rows.map(row=>row.page),['connections','connections:anthropic','connections','voice','voice','memory','always-on','remote','sharing']);
  assert.equal(rows.find(row=>row.name==='Listening')!.detail,'No listening engine set up. Dictation needs one.');
 });
 
@@ -25,7 +25,7 @@ test('listening and the reply voice say what is set up',()=>{
 
 test('connected, not verified yet and failed come from the live statuses, one row per supplier',()=>{
  const rows=wizardSummary({...fresh,connected:true,providerStatus:'Connected',apiProviders:[{provider:'gemini',connected:true,status:'Checking'},{provider:'mistral',connected:true,status:'No credit remaining'}],claude:{connected:true,status:'Signed in'},alwaysOn:{startWithWindows:true},remote:{enabled:true,status:'failed',message:'Token rejected'}});
- assert.deepEqual(rows.map(row=>[row.name,row.outcome]),[['DeepSeek','connected'],['Google · Gemini','unverified'],['Mistral · API','failed'],['Claude Code','connected'],['Jev','skipped'],['Listening','skipped'],['Voice','skipped'],['Start with Windows','connected'],['Remote','failed'],['Share with clients','skipped']]);
+ assert.deepEqual(rows.map(row=>[row.name,row.outcome]),[['DeepSeek','connected'],['Google · Gemini','unverified'],['Mistral · API','failed'],['Claude Code','connected'],['Jev','skipped'],['Listening','skipped'],['Voice','skipped'],['About you','skipped'],['Start with Windows','connected'],['Remote','failed'],['Share with clients','skipped']]);
  assert.equal(rows.find(row=>row.name==='Remote')!.detail,'Token rejected');
 });
 

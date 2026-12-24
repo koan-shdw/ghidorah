@@ -1532,7 +1532,7 @@ export const handlers:Record<string,(args:any)=>any>={
       store.put('settings',{id:'plugin-runtime',runtime});
     }finally{telegramInstall=null;installing=false;emit();}
   },
-  wizardStep({step,status}){if(!['suppliers','claude','jev','listening','voice','always-on','remote','sharing'].includes(step)||!['done','skipped'].includes(status))throw Error('Invalid step.');const row=wizardRow();store.put('settings',{...row,steps:{...row.steps,[step]:status}});wizardStart=null;emit();},
+  wizardStep({step,status}){if(!['suppliers','claude','jev','listening','voice','about-you','always-on','remote','sharing'].includes(step)||!['done','skipped'].includes(status))throw Error('Invalid step.');const row=wizardRow();store.put('settings',{...row,steps:{...row.steps,[step]:status}});wizardStart=null;emit();},
   wizardFinish(){store.put('settings',{...wizardRow(),completed:true});wizardOpen=false;wizardStart=null;emit();},
   wizardClose(){store.put('settings',{...wizardRow(),started:false});wizardOpen=false;wizardStart=null;emit();},
   wizardOpen({step}={}){wizardDecided=true;wizardOpen=true;wizardStart=step==='suppliers'?'suppliers':null;store.put('settings',{...wizardRow(),started:true,completed:false});emit();},

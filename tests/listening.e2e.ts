@@ -112,12 +112,12 @@ try{
 
  // The setup wizard: the same two cards as its Listening and Voice steps, and their rows in the Summary.
  await page.getByRole('button',{name:'Close settings',exact:true}).click();await call('wizardOpen');const wizard=page.getByRole('dialog',{name:'Setup',exact:true});await wizard.waitFor();
- assert.deepEqual(await wizard.locator('.wizard-steps li').allTextContents(),['Suppliers','Claude Code','Jev','Listening','Voice','Start with Windows','Remote','Share with clients','Summary']);
+ assert.deepEqual(await wizard.locator('.wizard-steps li').allTextContents(),['Suppliers','Claude Code','Jev','Listening','Voice','About you','Start with Windows','Remote','Share with clients','Summary']);
  const at=(step:string)=>wizard.locator('.wizard-steps [aria-current]').filter({hasText:step}).waitFor(),press=(name:string)=>wizard.getByRole('button',{name,exact:true}).click();
  for(const step of ['Suppliers','Claude Code','Jev']){await at(step);await press('Skip');}
  await at('Listening');await wizard.getByRole('radiogroup',{name:'Listening engine',exact:true}).waitFor();await wizard.locator('[data-engine="elevenlabs"] summary [role=status]').filter({hasText:'In use'}).waitFor();await capture('wizard-listening');
  await press('Next');await at('Voice');await wizard.getByRole('button',{name:'Install · 337 MB',exact:true}).waitFor();await capture('wizard-voice');
- for(const step of ['Voice','Start with Windows','Remote','Share with clients']){await at(step);await press('Skip');}
+ for(const step of ['Voice','About you','Start with Windows','Remote','Share with clients']){await at(step);await press('Skip');}
  await at('Summary');
  const summary=await wizard.locator('.wizard-summary li').evaluateAll(items=>items.map(item=>[item.querySelector('strong')!.textContent,item.getAttribute('data-outcome'),item.querySelector('.hint')!.textContent]));
  assert.deepEqual(summary.filter(row=>['Listening','Voice'].includes(row[0]!)),[['Listening','connected','ElevenLabs Scribe v3 Live, online'],['Voice','skipped','Not installed. Listen and Speak replies need it.']]);

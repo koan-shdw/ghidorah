@@ -4,7 +4,7 @@ import {backend,data,hermesModels,root,store,taskScratchHint,usageBaseline} from
 import {providerFor,wireModel} from '../models';
 import {NativePluginInstall,hermesPluginCopies,hermesPluginKey,verifyPlugins} from '../native-plugins';
 import {engineIdentity,engineSurface} from '../history';
-import {engineMemoryTarget,engineMemoryTool} from '../project-memory';
+import {engineMemoryTarget,engineMemoryTool,memoryLimits} from '../project-memory';
 import {directAppTools} from '../saved-apps';
 import type {Chat,Project,ToolCall,Turn} from '../types';
 import {projectFor,workingDirectory,writePolicy} from './projects';
@@ -36,7 +36,7 @@ export async function configure(project?:Project) {
     // Memory (Koan, 2026-12-24): Ghidorah sends it with its own messages, the same for every engine, so Hermes's
     // copy in the system prompt is off. The limits fit an app's shared memory and what is known about the user,
     // and the memory tool is described by its two layers.
-    memory:{nudge_interval:0,prompt_block:false,memory_char_limit:8000,user_char_limit:4000,tool_description:engineMemoryTool,target_description:engineMemoryTarget},
+    memory:{nudge_interval:0,prompt_block:false,memory_char_limit:memoryLimits.memory,user_char_limit:memoryLimits.user,tool_description:engineMemoryTool,target_description:engineMemoryTarget},
     browser:{backend:'off',agent_browser_path:toolPaths().browser||'',cloud_provider:'local',engine:'chrome',headed:false,use_real_profile:false},
     plugins:{enabled:['trismegistus-permissions',...pluginKeys],entries:Object.fromEntries(plugins.filter(row=>row.enabled&&row.configuration).map(row=>[hermesPluginKey(row),{settings:row.configuration!.settings}]))},
     secrets:{sources:['trismegistus_plugins'],profile_alias:false,trismegistus_plugins:{enabled:true}},updates:{check:false},desktop:{auto_continue:{enabled:false}},

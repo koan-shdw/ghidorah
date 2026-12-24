@@ -16,6 +16,7 @@ import {connectedModels} from '../models';
 import type {Chat,Turn} from '../../types';
 import {alwaysOn} from '../accounts';
 import {dockableJobChats} from '../apps';
+import {aboutYouSave,memoryEdit,memoryLayers} from '../memory';
 import {remoteRebuildTopics,remoteSave,remoteSettings} from '../remote';
 import {cronNext} from '../routines';
 import {screenApps,screenSettings} from '../screen';
@@ -47,6 +48,10 @@ async function elevenLabs(fresh:boolean){
 }
 
 export const settingsHandlers:Record<string,(args:any)=>any>={
+  // Settings › Memory and the "About you" step of setup: the saved lines, read and changed by the user.
+  memoryView(){return memoryLayers();},
+  memoryEdit(args){return memoryEdit(args||{});},
+  aboutYouSave(args){return aboutYouSave(args);},
   // What the Subscriptions page cannot build from the window's own state: the typed prices, the ElevenLabs account
   // (a read-only call with the listening key) and a month's token sums. The sums run here, over the store, because
   // a window's state lacks most job chats; they read turns only (monthUsage).
