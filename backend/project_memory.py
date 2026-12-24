@@ -37,13 +37,14 @@ def _entries(store, target):
 
 
 def _adopt():
-    """Move what a chat saved on its own into the shared files its profile now names: an app's memory is read
-    by every chat of the app, and the user's by every chat. Entries are added after the ones already there,
-    once each. The chat's own file is kept beside it under a new name, so nothing is lost and nothing moves twice."""
+    """Move what a chat saved on its own into its app's memory, which every chat of the app reads. Entries are
+    added after the ones already there, once each. The chat's own file is kept beside it under a new name, so
+    nothing is lost and nothing moves twice. What chats saved about the user stays where it is: those notes were
+    written for one chat each, and the layer every chat reads is filled by the user's own word."""
     from tools.memory_tool import get_memory_dir, shared_memory_dir
     from tools.memory_tool_store import MemoryStore
     moved = {}
-    for target, name in (('memory', 'MEMORY.md'), ('user', 'USER.md')):
+    for target, name in (('memory', 'MEMORY.md'),):
         shared, own = shared_memory_dir(target), get_memory_dir() / name
         if shared is None or not own.is_file():
             continue
@@ -112,7 +113,7 @@ def project_memory(root, profile, name, arguments, review=None):
 
 
 def adopt_all(root, profiles):
-    """At start-up: every chat's own notes move to the shared files, oldest chat first. One profile that
+    """At start-up: every chat's own notes move to its app's memory, oldest chat first. One profile that
     fails leaves the others unaffected, and is tried again when its chat next sends a message."""
     done = {}
     for profile in profiles:

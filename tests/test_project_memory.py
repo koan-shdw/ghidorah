@@ -27,10 +27,15 @@ def test_app_memory_is_shared_and_a_chats_own_notes_move_into_it(tmp_path, monke
     for home in homes[:2]:
         (home / 'memory-dirs.json').write_text(json.dumps({'memory': str(app), 'user': str(you)}))
     (homes[2] / 'memory-dirs.json').write_text(json.dumps({'user': str(you)}))
-    assert adopt_all(tmp_path, profiles) == {profiles[0]: {'memory': 1, 'user': 1}, profiles[1]: {'memory': 1, 'user': 1}, profiles[2]: {'user': 1}}
+    assert adopt_all(tmp_path, profiles) == {profiles[0]: {'memory': 1}, profiles[1]: {'memory': 1}, profiles[2]: {}}
     assert call(profiles[0])['memory'] == call(profiles[1])['memory'] == 'first fact\n§\nsecond fact'
     assert call(profiles[2])['memory'] == 'first fact'
-    assert [call(profile)['user'] for profile in profiles] == ['Talks by voice'] * 3
+    # What each chat saved about the user stays in its own file; the layer every chat reads starts empty
+    # and is one file from then on.
+    assert [call(profile)['user'] for profile in profiles] == [''] * 3
+    assert (homes[0] / 'memories' / 'USER.md').read_text(encoding='utf-8') == 'Talks by voice'
+    assert call(profiles[2], 'update_project_memory', target='user', action='add', content='Works on Windows')['success']
+    assert [call(profile)['user'] for profile in profiles] == ['Works on Windows'] * 3
     assert call(profiles[1], 'update_project_memory', action='add', content='third fact')['success']
     assert 'third fact' in call(profiles[0])['memory'] and 'third fact' not in call(profiles[2])['memory']
     assert (homes[0] / 'memories' / 'MEMORY.md.adopted').read_text(encoding='utf-8') == 'first fact'
