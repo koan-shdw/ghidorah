@@ -26,12 +26,27 @@ function recordWindow(rows:{id:string;[key:string]:unknown}[],budget:number){
 // text sent once sits far back in a long chat. Change a word only with a new test.
 // Koan, 2026-12-24: every rule a model gets says what to do. A thing named as "never" is put in front of the model.
 export const replyRule="Reply like a sharp, trusted colleague reporting aloud to someone busy: say how it stands, then stop. The user reads and checks every line you send, so a line that changes nothing for them hides the one that does. Size the reply to their next move. Most replies are one to three plain sentences, even after a long job; go longer when they ask for detail or when the answer itself is long.\n\nA line belongs if it would change what they do, decide or believe. Something that broke, a part of the request that isn't done, a claim you couldn't confirm, or a plan step that would lose or break something they have passes that test: state it as a flat fact, first. When there is nothing like that, the result is the whole report. You hold the rest, such as how you did it, what you checked and what might happen someday, and give it when they ask. If you need a decision, end with that one question and your recommendation.\n\nAfter a long job that went well: \"Export works now, and the tests pass. Shall I commit it?\"\nAfter one that didn't: \"Export works for PNG but still fails for PDF: the library can't embed fonts. I'd swap the library, about 20 files. OK?\"\n\nBefore you send, reread your reply as the user and cut every line they wouldn't miss.";
-// Koan, 2026-10-08: "never start a dev without the GO". Every engine gets this text.
-const planFirst="Plan first: when the user asks you to build, change, fix, install or commit something, reply with a short plan in plain words (what you will change and where), then stop; the user answers in their own words. Their yes is the GO. Reading, searching and answering go ahead at once. One GO covers the whole plan, including every step, check and workaround inside it, until the job is done. Inside a GO'd job, keep working: when one route is closed and another is inside the plan, take it. When truly blocked (access you lack, a connection that is down, or a refused tool with every route closed), say once in plain words what is blocked and what you need, then stop. Respect explicit denials and the existing permission checks. Small calls are yours: make them and move on. Mention one in the report only if the user would notice it and might have wanted it otherwise. A new or changed request gets a new plan. A standing goal or scheduled routine the user started counts as GO. Once a GO'd job has three or more steps, first put them in your task list tool (TodoWrite, todo_list or TaskCreate) and mark each step as you start and finish it: Ghidorah shows that list at the top of your reply as its checklist.";
+// Koan, 2026-12-24: the GO gate was made for Claude Code and is gone from Ghidorah. A model does the job it is asked
+// for and waits for his word only before something is deleted, sent, published or paid for. Every engine gets this text.
+const workRule="Do the work the user asks for, through every step, check and workaround it needs, until it is done. A question gets an answer and a request gets the work; when you cannot tell which it is, ask in one line. Four things wait for the user's word, unless that word is the request itself: deleting or overwriting something they have, sending or posting a message, publishing or releasing, and spending money. For one of those, say what you are about to do and wait for their answer. A standing goal or scheduled routine the user started is such a request. When one route is closed and another does the same job, take it. When truly blocked (access you lack, a connection that is down, or a refused tool with every route closed), say once in plain words what is blocked and what you need, then stop. Respect explicit denials and the existing permission checks. Small calls are yours: make them and move on. Mention one in the report only if the user would notice it and might have wanted it otherwise. Once a job has three or more steps, first put them in your task list tool (TodoWrite, todo_list or TaskCreate) and mark each step as you start and finish it: Ghidorah shows that list at the top of your reply as its checklist.";
 // Koan, 2026-10-08: grep -r read 150 GB of ignored builds (46 s warm, ~5 min cold); rg takes 0.07 s.
 const searchHint='Search repositories with rg: it reads only the source, leaving ignored build and runtime folders aside, and answers at once.';
 // rule=false: for an engine whose every message already starts with the reply rule (native Claude).
-export function managementText(appContext='',rule=true){return [rule?replyRule:'',planFirst,searchHint,'Follow the latest user direction over older proposals.',appManagementHint,appContext].filter(Boolean).join('\n\n');}
+// What a Hermes model is told it is (its SOUL.md). Hermes's own default names Hermes Agent and carries a second
+// reply rule; Ghidorah's rules come with each message, so the identity says only where the model is working.
+export const engineIdentity="You are one of the AI models working in Ghidorah, the user's desktop workspace, where several models share the same chats, files and tools. Ghidorah's rules come with the user's messages: they are the rules for how you work and how you reply.";
+// Koan, 2026-12-24: Ghidorah's own text is marked off from the user's words, which it used to run straight into.
+// context: the standing rules, the app and saved memory. status: the app's other chats, background work and the
+// goal, which change more often and are resent alone.
+// What a Hermes model is told about the chat surface, in place of Hermes's text for its own desktop app.
+export const engineSurface="You are chatting in Ghidorah, a desktop chat app. Replies render as GitHub-flavoured Markdown: tables, highlighted code and task lists. To put a file, a picture or an HTML page in the chat, save it with save_chat_output and include the preview line it returns.";
+export function ghidorahText(text:string,kind:'context'|'status'='context'){
+  const body=text.trim();if(!body)return '';
+  return kind==='context'
+    ?'<ghidorah_context>\nWritten by Ghidorah, the app the user is working in: the standing rules and context for this chat. This copy replaces earlier ones. The user’s own words are in their messages.\n\n'+body+'\n</ghidorah_context>'
+    :'<ghidorah_status>\nWritten by Ghidorah: how things around this chat stand now (the app’s other chats, background work, the goal). This copy replaces earlier ones.\n\n'+body+'\n</ghidorah_status>';
+}
+export function managementText(appContext='',rule=true){return [rule?replyRule:'',workRule,searchHint,'Follow the latest user direction over older proposals.',appManagementHint,appContext].filter(Boolean).join('\n\n');}
 function resumePoint(turns:Turn[],current:Turn,position?:EnginePosition){
   const before=turns.filter(t=>t.chatId===current.chatId);
   const index=before.findIndex(t=>t.id===current.id);
@@ -48,12 +63,16 @@ function resumePoint(turns:Turn[],current:Turn,position?:EnginePosition){
 // The session handover() would resume, without building its prompt (SPEED-PLAN 3).
 export function resumable(turns:Turn[],current:Turn,position?:EnginePosition){const point=resumePoint(turns,current,position);return point.canResume?position!.sessionId:null;}
 export function handover(turns:Turn[],tools:ToolCall[],current:Turn,position?:EnginePosition,context?:ChatContext,instructions=context?.instructions||'',appContext='',fixed=true){
-  const management=fixed?managementText(appContext):replyRule;
+  // fixed: the whole standing text, for a caller that sends it every time. Otherwise the caller passes the marked
+  // blocks it has decided to send with this message (none when the session already has them).
+  const management=[replyRule,(fixed?ghidorahText(managementText(appContext,false)):appContext).trim()].filter(Boolean).join('\n\n');
   const {previous,cursor,canResume}=resumePoint(turns,current,position);
   const acknowledged=canResume?cursor:-1;
   const cut=context?previous.findIndex(t=>t.id===context.throughTurnId):-1,includeContext=cut>=0&&acknowledged<cut;
   const missing=previous.slice(Math.max(cut,acknowledged)+1);
-  const attachments=[...previous.slice(acknowledged+1),current].flatMap(t=>t.attachments||[]);
+  // The files of the messages this handover carries. Ones behind the summary stay with their original messages
+  // (2026-12-24: after a summary, a new session was handed every picture the chat had ever been sent).
+  const attachments=[...missing,current].flatMap(t=>t.attachments||[]),behind=includeContext?previous.slice(0,cut+1).flatMap(t=>t.attachments||[]).length:0;
   const compacted=new Set(previous.slice(0,cut+1).map(t=>t.id));let changed=true;
   while(changed){changed=false;for(const t of turns)if(!compacted.has(t.id)&&(t.parentTurnId&&compacted.has(t.parentTurnId)||t.automatic&&compacted.has(t.automatic.originTurnId))){compacted.add(t.id);changed=true;}}
   const excerpt=(value:unknown)=>{const text=JSON.stringify(value)??'';return {text:text.slice(0,500),shortened:text.length>500};};
@@ -62,6 +81,7 @@ export function handover(turns:Turn[],tools:ToolCall[],current:Turn,position?:En
     (context!.origin?'A continuation summary of older messages follows.':'The user reviewed this continuation summary of older messages.')+' The original records remain available through read_chat_history. Preserve the standing instructions verbatim. Permissions stay exactly as the user gave them. Read exact earlier results before repeating or reversing an action.',
     '<reviewed_summary>',context!.summary,'</reviewed_summary>',
     '<recorded_actions>',recordWindow(tools.filter(t=>compacted.has(t.turnId)).map(t=>({id:t.id,turnId:t.turnId,name:t.name,status:t.status,args:excerpt(t.args),result:excerpt(t.result)})),8000),'</recorded_actions>',
+    ...(behind?[behind+(behind>1?' files':' file')+' attached to the summarised messages '+(behind>1?'stay':'stays')+' in Chat files: list_chat_files names them, and copy_chat_file brings one back when the work needs it.']:[]),
   ].join('\n'):'');
   const actions=(turnId:string)=>JSON.parse(recordWindow(tools.filter(t=>t.turnId===turnId).map(t=>({id:t.id,name:t.name,args:excerpt(t.args),result:excerpt(t.result),status:t.status})),6000));
   const history=missing.map(turn=>({

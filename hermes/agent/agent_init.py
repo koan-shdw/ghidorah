@@ -1286,6 +1286,7 @@ def _init_memory(agent, _agent_cfg, skip_memory, platform, memory_manager=None):
                 _agent_cfg
             )
             agent._memory_nudge_interval = int(mem_config.get("nudge_interval", 10))
+            agent._memory_prompt_block = mem_config.get("prompt_block", True)
             if agent._memory_enabled or agent._user_profile_enabled:
                 agent._memory_store = MemoryStore(
                     memory_char_limit=mem_config.get("memory_char_limit", 2200),
@@ -1351,6 +1352,8 @@ def _apply_agent_section(agent, _agent_cfg):
     # of each other (gates in agent/system_prompt.py).
     agent._tool_use_enforcement = _agent_section.get("tool_use_enforcement", "auto")
     agent._execution_guidance = _agent_section.get("execution_guidance", "auto")
+    # false leaves the "You run on Hermes Agent" help text out of the system prompt (a host app with its own identity).
+    agent._help_guidance = _agent_section.get("help_guidance", True)
 
     # Wall-clock run budget from config — only when the constructor arg was not given.
     if agent.run_budget_seconds is None:

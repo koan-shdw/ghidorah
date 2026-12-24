@@ -3,6 +3,7 @@ import wakeModel from '../../backend/wake-model.json';
 import {backend,data,hermesModels,root,store,taskScratchHint,usageBaseline} from '../main';
 import {providerFor,wireModel} from '../models';
 import {NativePluginInstall,hermesPluginCopies,hermesPluginKey,verifyPlugins} from '../native-plugins';
+import {engineIdentity,engineSurface} from '../history';
 import {directAppTools} from '../saved-apps';
 import type {Chat,Project,ToolCall,Turn} from '../types';
 import {projectFor,workingDirectory,writePolicy} from './projects';
@@ -21,11 +22,18 @@ export async function configure(project?:Project) {
   await verifyPlugins(plugins,path.join(data,'native-plugins'));
   const pluginKeys=await hermesPluginCopies(plugins,home,true);
   const mock=process.env.TRISMEGISTUS_TEST_PROVIDER_URL;
-  const config={model:{default:'deepseek-flash',provider:'deepseek',base_url:mock||'https://api.deepseek.com/v1'},agent:{scratch_hint:taskScratchHint},
+  // One rulebook (Koan, 2026-12-24): the model is told it works in Ghidorah, and Hermes's own help text is left out.
+  await fs.writeFile(path.join(home,'SOUL.md'),engineIdentity);
+  const config={model:{default:'deepseek-flash',provider:'deepseek',base_url:mock||'https://api.deepseek.com/v1'},agent:{scratch_hint:taskScratchHint,help_guidance:false},
+    // Hermes's own text for its desktop app names Hermes and a file syntax Ghidorah's chat does not render.
+    platform_hints:{desktop:{replace:engineSurface}},
     compression:{threshold:0.85,codex_gpt55_autoraise:false,proactive_prune_tokens:48000,proactive_prune_min_result_chars:8000,proactive_prune_min_reclaim_tokens:4096},
     auth:{adopt_external_logins:false},approvals:{mode:'manual',unattended_mode:'deny',timeout:24*60*60},security:{redact_secrets:true,allow_lazy_installs:false},
     // Hermes's background skill and memory review is off: 33 runs on 10-13..20, 1.76M tokens, nothing saved (audit 5).
-    skills:{external_dirs:project?[path.join(data,'hermes','skills')]:[],creation_nudge_interval:0},memory:{nudge_interval:0},
+    skills:{external_dirs:project?[path.join(data,'hermes','skills')]:[],creation_nudge_interval:0},
+    // Memory (Koan, 2026-12-24): Ghidorah sends it with its own messages, the same for every engine, so Hermes's
+    // copy in the system prompt is off. The limits fit an app's shared memory and what is known about the user.
+    memory:{nudge_interval:0,prompt_block:false,memory_char_limit:8000,user_char_limit:4000},
     browser:{backend:'off',agent_browser_path:toolPaths().browser||'',cloud_provider:'local',engine:'chrome',headed:false,use_real_profile:false},
     plugins:{enabled:['trismegistus-permissions',...pluginKeys],entries:Object.fromEntries(plugins.filter(row=>row.enabled&&row.configuration).map(row=>[hermesPluginKey(row),{settings:row.configuration!.settings}]))},
     secrets:{sources:['trismegistus_plugins'],profile_alias:false,trismegistus_plugins:{enabled:true}},updates:{check:false},desktop:{auto_continue:{enabled:false}},

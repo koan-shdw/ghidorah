@@ -33,12 +33,15 @@ test('replaying an in-flight desktop request keeps its owner; finished requests 
 });
 test('real event handler exposes compression, parallel tools, failures and ignores another session',()=>{
  const store=new Store(':memory:'),chat=store.chat(store.project().id),turn=store.accept('current',chat.id,'Work');store.update<any>('chat',chat.id,{runtimeId:'session'});store.update<Turn>('turn',turn.id,{status:'running'});
- const hermesTurns=new Map([[chat.id,turn.id]]),receive=main('receive',{nextWatermark:main('nextWatermark',{}),hermesErrors:new Map(),wake:()=>{},replyRow:(id:string)=>hermesTurns.get(id),store,hermesTurns,backend:{generation:'one',scrubber:{value:(v:any)=>v}},hermesEvents:new Map(),emit:()=>{},emitStream:()=>{},toolResultFailed,clearHistoryReads,lateToolOwner,requests:new Map(),mcpToolRequests:new Map(),coordination:{denied:()=>{}}});
+ const hermesTurns=new Map([[chat.id,turn.id]]),hermesFixed=new Map([['session',{standing:'RULES',status:'JOBS'}]]),receive=main('receive',{nextWatermark:main('nextWatermark',{}),hermesErrors:new Map(),wake:()=>{},replyRow:(id:string)=>hermesTurns.get(id),store,hermesTurns,hermesFixed,backend:{generation:'one',scrubber:{value:(v:any)=>v}},hermesEvents:new Map(),emit:()=>{},emitStream:()=>{},toolResultFailed,clearHistoryReads,lateToolOwner,requests:new Map(),mcpToolRequests:new Map(),coordination:{denied:()=>{}}});
  let seq=0;const send=(type:string,payload:any={},session_id='session')=>receive({type,payload,session_id,seq:++seq});
  const activity=()=>turnActivity(store.get('turn',turn.id),store.toolsOf(store.all<{id:string}>('turn')),[]);
  send('status.update',{kind:'compacting'});assert.equal(activity(),'Compressing context');const since=store.get<Turn>('turn',turn.id).stageSince;
  send('status.update',{kind:'compacting'});assert.equal(store.get<Turn>('turn',turn.id).stageSince,since,'Progress does not reset elapsed stage time');
+ assert.ok(hermesFixed.has('session'));
  send('status.update',{kind:'compacted'});assert.equal(activity(),'Waiting for model');
+ // 2026-12-24: the session was summarised, so its rules and memory go again with the next message.
+ assert.equal(hermesFixed.has('session'),false);
  send('tool.start',{tool_id:'a',name:'patch'});send('tool.start',{tool_id:'b',name:'read_file'});assert.equal(activity(),'Running 2 tools');
  send('tool.complete',{tool_id:'a',result:{success:false,error:'Patch validation failed'}});assert.equal(store.get<ToolCall>('tool','current:a').status,'failed');assert.equal(activity(),'Running 1 tool');
  send('tool.complete',{tool_id:'b',result:'contents'});assert.equal(activity(),'Waiting for model');

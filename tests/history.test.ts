@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {Store} from '../app/store';
-import {handover,managementText,replyRule} from '../app/history';
+import {engineIdentity,engineSurface,ghidorahText,handover,managementText,replyRule} from '../app/history';
 import {readChatHistory} from '../app/chat-context';
 import type {Turn,ToolCall} from '../app/types';
 
@@ -98,31 +98,43 @@ test('a resumed session gets only the new message, with one "Current user messag
   const store=new Store(':memory:'),chat=store.chat(store.project().id),first=store.accept('first',chat.id,'First','deepseek-flash');
   store.finishEngine(first.id,'hermes','sess',{status:'completed',text:'Done'});
   const current=store.accept('current',chat.id,'Second','deepseek-flash');
-  const lean=handover(store.all('turn'),[],current,store.enginePosition(chat.id,'hermes'),undefined,'','APP LIST',false);
-  assert.equal(lean.sessionId,'sess');assert.doesNotMatch(lean.prompt,/Follow the latest user direction|APP LIST/);assert.equal(lean.prompt.split('Current user message:').length,2);assert.ok(lean.prompt.endsWith('Second'));
+  const lean=handover(store.all('turn'),[],current,store.enginePosition(chat.id,'hermes'),undefined,'','',false);
+  assert.equal(lean.sessionId,'sess');assert.doesNotMatch(lean.prompt,/Follow the latest user direction|ghidorah_/);assert.equal(lean.prompt.split('Current user message:').length,2);assert.ok(lean.prompt.endsWith('Second'));
   const full=handover(store.all('turn'),[],current,undefined,undefined,'','APP LIST');assert.match(full.prompt,/Follow the latest user direction/);
+  // 2026-12-24: Ghidorah's text is marked off from the user's words, in the part that changed: the standing rules
+  // and context, or the status of jobs and the goal. The caller passes the parts this message carries.
+  assert.ok(full.prompt.startsWith(replyRule+'\n\n<ghidorah_context>\nWritten by Ghidorah, the app the user is working in'));assert.match(full.prompt,/APP LIST\n<\/ghidorah_context>\n/);
+  const status=ghidorahText('JOBS','status'),changed=handover(store.all('turn'),[],current,store.enginePosition(chat.id,'hermes'),undefined,'',status,false);
+  assert.equal(changed.prompt,replyRule+'\n\n<ghidorah_status>\nWritten by Ghidorah: how things around this chat stand now (the app’s other chats, background work, the goal). This copy replaces earlier ones.\n\nJOBS\n</ghidorah_status>\n\nCurrent user message:\nSecond');
+  assert.equal(ghidorahText(' \n'),'','nothing to say sends no empty block');
   store.db.close();
 });
 
-test('one GO covers the whole plan without repeated requests (Koan, 2026-10-18)',()=>{
+// Koan, 2026-12-24: the GO gate was made for Claude Code and is gone from Ghidorah.
+test('a model does the job and waits only before deleting, sending, publishing or paying (Koan, 2026-12-24)',()=>{
   const text=managementText();
-  assert.match(text,/\n\nPlan first: when the user asks you to build, change, fix, install or commit something, reply with a short plan/);
-  assert.match(text,/then stop/);assert.match(text,/then stop; the user answers in their own words\. Their yes is the GO\./);
-  assert.match(text,/One GO covers the whole plan, including every step, check and workaround inside it, until the job is done/);
-  assert.match(text,/Inside a GO'd job, keep working/);assert.match(text,/first put them in your task list tool \(TodoWrite, todo_list or TaskCreate\)/);assert.match(text,/Small calls are yours: make them and move on\. Mention one in the report only if the user would notice it and might have wanted it otherwise\./);
-  assert.match(text,/A new or changed request gets a new plan/);assert.match(text,/Search repositories with rg/);
-  assert.doesNotMatch(text,/wait for the user to say GO|A GO covers only the plan it answers/);
+  assert.match(text,/\n\nDo the work the user asks for, through every step, check and workaround it needs, until it is done\./);
+  assert.match(text,/A question gets an answer and a request gets the work/);
+  assert.match(text,/Four things wait for the user's word, unless that word is the request itself: deleting or overwriting something they have, sending or posting a message, publishing or releasing, and spending money\./);
+  assert.match(text,/first put them in your task list tool \(TodoWrite, todo_list or TaskCreate\)/);assert.match(text,/Small calls are yours: make them and move on\. Mention one in the report only if the user would notice it and might have wanted it otherwise\./);
+  assert.match(text,/Respect explicit denials and the existing permission checks/);assert.match(text,/Search repositories with rg/);
+  assert.doesNotMatch(text,/Plan first|\bGO\b|then stop; the user answers/);
   const full=handover([{id:'t',chatId:'c',prompt:'build it',model:'deepseek-flash',status:'queued',created:1} as any],[],{id:'t',chatId:'c',prompt:'build it'} as any);
-  assert.match(full.prompt,/\n\nPlan first:/);
+  assert.match(full.prompt,/\n\nDo the work the user asks for/);
+  // A Hermes model is told where it works; the rules themselves come with each message.
+  assert.match(engineIdentity,/^You are one of the AI models working in Ghidorah/);assert.doesNotMatch(engineIdentity,/Hermes|Nous/);
+  // The chat surface is described as Ghidorah's, with the one way a file reaches the chat here.
+  assert.match(engineSurface,/^You are chatting in Ghidorah/);assert.match(engineSurface,/save_chat_output/);assert.doesNotMatch(engineSurface,/Hermes|MEDIA:/);
+  assert.match(readFileSync('app/main/backend.ts','utf8'),/platform_hints:\{desktop:\{replace:engineSurface\}\}/);
 });
 
 // Koan, 2026-12-24: a reply says exactly what he needs to know. First in the rules, and with every message.
 test('the reply rule is first in the rules and goes with every message (Koan, 2026-12-24)',()=>{
   const text=managementText(),count=(s:string)=>s.split(replyRule).length-1;
-  assert.ok(text.startsWith(replyRule+'\n\nPlan first:'));assert.match(replyRule,/^Reply like a sharp, trusted colleague reporting aloud to someone busy/);
+  assert.ok(text.startsWith(replyRule+'\n\nDo the work the user asks for'));assert.match(replyRule,/^Reply like a sharp, trusted colleague reporting aloud to someone busy/);
   assert.match(replyRule,/Before you send, reread your reply as the user and cut every line they wouldn't miss\.$/);
   assert.doesNotMatch(text,/list what you picked in the final report/);
-  assert.ok(managementText('',false).startsWith('Plan first:'));assert.equal(count(managementText('',false)),0);
+  assert.ok(managementText('',false).startsWith('Do the work the user asks for'));assert.equal(count(managementText('',false)),0);
   const store=new Store(':memory:'),chat=store.chat(store.project().id),first=store.accept('first',chat.id,'First','deepseek-flash');
   store.finishEngine(first.id,'hermes','sess',{status:'completed',text:'Done'});
   const current=store.accept('current',chat.id,'Second','deepseek-flash');
@@ -132,13 +144,13 @@ test('the reply rule is first in the rules and goes with every message (Koan, 20
   // Koan, 2026-12-24: a rule says what to do. Naming a thing as "never" puts that thing in front of the model.
   assert.doesNotMatch(text,/\b(never|don't|do not|must not|avoid)\b/i);assert.doesNotMatch(full.prompt,/\b(never|don't|do not|must not|avoid)\b/i);
   // Native Claude's every message starts with the rule (handover), so its once-per-session block leaves it out.
-  assert.match(readFileSync('app/main/dispatch.ts','utf8'),/projectMemory:managementText\([^;]*mcpContext\(mcpRows,true\),false\)\+/);
+  assert.match(readFileSync('app/main/dispatch.ts','utf8'),/projectMemory:ghidorahText\(managementText\([^;]*mcpContext\(mcpRows,true\),false\)\+/);
   store.db.close();
 });
 
-test('tool errors use routes inside the plan; a true blocker is stated once',()=>{
+test('tool errors use another route that does the same job; a true blocker is stated once',()=>{
  const text=managementText();
- assert.match(text,/when one route is closed and another is inside the plan, take it/);
+ assert.match(text,/When one route is closed and another does the same job, take it/);
  assert.match(text,/When truly blocked/);assert.match(text,/say once in plain words what is blocked and what you need, then stop/);
  assert.match(text,/Respect explicit denials and the existing permission checks/);
  assert.doesNotMatch(text,/ask the user for the specific permission|ask whether they want to request approval again/);

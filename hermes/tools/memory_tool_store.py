@@ -209,7 +209,9 @@ class MemoryStore:
     @staticmethod
     def _path_for(target: str) -> Path:
         from tools import memory_tool  # get_memory_dir is monkeypatched there
-        return memory_tool.get_memory_dir() / ("USER.md" if target == "user" else "MEMORY.md")
+        # Ghidorah: a target may live in a folder shared by an app's chats (memory_tool.shared_memory_dir).
+        return (memory_tool.shared_memory_dir(target) or memory_tool.get_memory_dir()) / (
+            "USER.md" if target == "user" else "MEMORY.md")
 
     def _entries_for(self, target: str) -> List[str]:
         return self.user_entries if target == "user" else self.memory_entries

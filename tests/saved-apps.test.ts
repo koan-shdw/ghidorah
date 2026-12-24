@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Store} from '../app/store';
-import {saveApp,removeApp,appTurnOwners,appFolderName,appTodo,updateAppTodo,linkAppChat,appChatContext,changeAppGroup,copyAppLinks,separateAppChats} from '../app/saved-apps';
+import {saveApp,removeApp,appTurnOwners,appFolderName,appTodo,updateAppTodo,linkAppChat,appChatContext,appChatsContext,appManagementHint,changeAppGroup,copyAppLinks,separateAppChats} from '../app/saved-apps';
 import {handover} from '../app/history';
 test('app folders preserve app data, reject invalid moves and ungroup apps when removed',()=>{
  const store=new Store(':memory:'),chat=store.chat(store.project().id),first=saveApp(store,{name:'Core',chatIds:[chat.id],ideas:'Keep this',repositories:['I:/DEV/Core']}),second=saveApp(store,{name:'Experiment'});
@@ -72,9 +72,24 @@ test('app links preserve metadata, deduplicate and resolve child chats to the pa
 test('initial app context supports relevance decisions and respects manual unlinking',()=>{
  const store=new Store(':memory:'),chat=store.chat(store.project().id),app=saveApp(store,{name:'Video Dancer',current:'Video editing'});
  const context=appChatContext(store,chat);assert.match(context,/At the start/);assert.match(context,/Video Dancer/);assert.match(context,/Video editing/);
- linkAppChat(store,app.id,chat.id,true,'model');assert.match(appChatContext(store,chat),/"linked":true/);
+ linkAppChat(store,app.id,chat.id,true,'model');assert.match(appChatContext(store,chat),/belongs to the saved app "Video Dancer"/);
  linkAppChat(store,app.id,chat.id,false);linkAppChat(store,app.id,chat.id,true,'model');assert.match(appChatContext(store,chat),/"userUnlinked":true/);assert.deepEqual(store.get<any>('saved-app',app.id).chatIds,[]);
- linkAppChat(store,app.id,chat.id,true);assert.match(appChatContext(store,chat),/"linked":true,"userUnlinked":false/);store.db.close();
+ linkAppChat(store,app.id,chat.id,true);assert.match(appChatContext(store,chat),/belongs to the saved app "Video Dancer"/);assert.doesNotMatch(appChatContext(store,chat),/At the start|userUnlinked/);store.db.close();
+});
+
+// 2026-12-24: a chat with an app is given that app and the others by name; a chat of the app sees the app's other
+// chats, which it reads without asking.
+test('a chat with an app gets its own app, the other apps by name, and the app’s other chats',()=>{
+ const store=new Store(':memory:'),p=store.project(),chat=store.chat(p.id),sibling=store.chat(p.id),archived=store.chat(p.id),outside=store.chat(p.id);
+ store.update<any>('chat',sibling.id,{title:'Export fix'});store.update<any>('chat',archived.id,{title:'Old spike',archived:true});store.update<any>('chat',outside.id,{title:'Elsewhere'});
+ const home=saveApp(store,{name:'Atlas',current:'Maps',repositories:['I:/DEV/atlas'],chatIds:[chat.id,sibling.id,archived.id]});saveApp(store,{name:'Other One',current:'PRIVATE DETAIL',repositories:['I:/DEV/other'],chatIds:[outside.id]});
+ const context=appChatContext(store,chat);
+ assert.match(context,/<this_app>\n\{"id":"[^"]+","name":"Atlas","description":"Maps","repositories":\["I:\/DEV\/atlas"\],"repoMap"/);assert.match(context,/Other saved apps: "Other One"\./);
+ assert.doesNotMatch(context,/PRIVATE DETAIL|I:\/DEV\/other/,'another app is named; its folders and to-dos come from list_apps');
+ const chats=appChatsContext(store,chat);
+ assert.match(chats,/read_other_chat and search_chats read them without asking the user/);assert.ok(chats.includes(JSON.stringify([{chatId:sibling.id,title:'Export fix'}])));assert.doesNotMatch(chats,/Old spike|Elsewhere/);
+ assert.equal(appChatsContext(store,outside),'','a chat alone in its app has no list');assert.equal(appChatsContext(store,store.chat(p.id)),'','nor has a chat with no app');
+ assert.ok(appManagementHint.split(/\s+/).length<50);assert.ok(home.id);store.db.close();
 });
 
 test('only linked development apps advertise map retrieval without injecting full indexes',()=>{

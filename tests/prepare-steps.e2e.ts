@@ -37,7 +37,7 @@ try{
  const log=(await fs.readFile(path.join(data,'prepare.log'),'utf8')).trim().split('\n');
  const stuck=log.find(line=>line.includes('turn='+first)),sent=log.find(line=>line.includes('turn='+second));
  assert.match(stuck!,/ model=deepseek-flash stuck: Checking plugins: plugin files total=\d+ms steps=Preparing reply \d+ms, Checking attachments \d+ms, Selecting model \d+ms, Checking plugins: plugin files \d+ms$/);
- assert.match(sent!,/ model=deepseek-flash sent total=\d+ms steps=Preparing reply \d+ms, Checking attachments \d+ms, Selecting model \d+ms, Checking plugins: plugin files \d+ms, Checking plugins: plugin runtime \d+ms, Checking plugins: plugin copies \d+ms, Checking plugins: history \d+ms, Opening model session \d+ms, Configuring model \d+ms, Loading project memory \d+ms$/);
+ assert.match(sent!,/ model=deepseek-flash sent total=\d+ms steps=Preparing reply \d+ms, Checking attachments \d+ms, Selecting model \d+ms, Checking plugins: plugin files \d+ms, Checking plugins: plugin runtime \d+ms, Checking plugins: plugin copies \d+ms, Checking plugins: history \d+ms, Loading project memory \d+ms, Opening model session \d+ms, Configuring model \d+ms$/);
  console.log('PASS preparation steps: each step timed in prepare.log; a stuck step ends the message with its name and the next message goes out. '+data);
  // TURN-REVIEW part 4 target: on a warm session his message reaches the engine in under 0.3 s (prepare.log total).
  await pollState(page,s=>!!s.claude?.models?.length,60000);await call('addModel',{chatId,model:'claude-code:haiku'});

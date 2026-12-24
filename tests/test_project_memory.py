@@ -5,7 +5,41 @@ import uuid
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
-from project_memory import project_memory
+from project_memory import adopt_all, project_memory
+
+
+# Memory belongs to the app (2026-12-24): chats of one app read and write one file, what is known about the
+# user is one file for every chat, and a chat's earlier notes move into them with the original kept.
+def test_app_memory_is_shared_and_a_chats_own_notes_move_into_it(tmp_path, monkeypatch):
+    monkeypatch.setenv('HERMES_HOME', str(tmp_path))
+    profiles = ['p-' + str(uuid.uuid4()) for _ in range(3)]
+    app, you = tmp_path / 'shared-memory' / 'app-1', tmp_path / 'shared-memory' / 'you'
+    homes = [tmp_path / 'profiles' / profile for profile in profiles]
+    for home in homes:
+        home.mkdir(parents=True)
+        (home / 'config.yaml').write_text('{}')
+    def call(profile, name='read_project_memory', **args):
+        return project_memory(tmp_path, profile, name, args)
+    for profile, text in zip(profiles, ('first fact', 'second fact', 'first fact')):
+        assert call(profile, 'update_project_memory', action='add', content=text)['success']
+        assert call(profile, 'update_project_memory', target='user', action='add', content='Talks by voice')['success']
+    # Two chats are in the app; the third has no app and keeps its own notes.
+    for home in homes[:2]:
+        (home / 'memory-dirs.json').write_text(json.dumps({'memory': str(app), 'user': str(you)}))
+    (homes[2] / 'memory-dirs.json').write_text(json.dumps({'user': str(you)}))
+    assert adopt_all(tmp_path, profiles) == {profiles[0]: {'memory': 1, 'user': 1}, profiles[1]: {'memory': 1, 'user': 1}, profiles[2]: {'user': 1}}
+    assert call(profiles[0])['memory'] == call(profiles[1])['memory'] == 'first fact\n§\nsecond fact'
+    assert call(profiles[2])['memory'] == 'first fact'
+    assert [call(profile)['user'] for profile in profiles] == ['Talks by voice'] * 3
+    assert call(profiles[1], 'update_project_memory', action='add', content='third fact')['success']
+    assert 'third fact' in call(profiles[0])['memory'] and 'third fact' not in call(profiles[2])['memory']
+    assert (homes[0] / 'memories' / 'MEMORY.md.adopted').read_text(encoding='utf-8') == 'first fact'
+    assert adopt_all(tmp_path, profiles) == {profile: {} for profile in profiles}
+    assert call(profiles[0])['memory'].count('first fact') == 1
+    # A folder outside shared-memory is never used: the chat falls back to its own (now empty) notes.
+    (homes[0] / 'memory-dirs.json').write_text(json.dumps({'memory': str(homes[2] / 'memories')}))
+    assert call(profiles[0])['memory'] == ''
+    assert adopt_all(tmp_path, ['p-missing']) == {'p-missing': {'error': 'Invalid project identity'}}
 
 
 def test_shared_hermes_store_caps_batch_and_profile_binding(tmp_path, monkeypatch):

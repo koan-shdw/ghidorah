@@ -157,6 +157,7 @@ export interface ClaudeRun {
   claudeConnectors?:{hide:string[]};
   mcp?:{names:string[];managedTools?:string[];handle:(server:string,message:any,signal:AbortSignal,directory?:string)=>Promise<any>};
   projectMemory?:string;
+  projectStatus?:string;
   planDirectory?:string;
   attachments?:any[];
   work?:{before:(id:string,name:string,args:any,directory?:string,signal?:AbortSignal)=>Promise<void>;after:(id:string,result:any,failed:boolean,refused?:boolean)=>Promise<void>};
@@ -228,6 +229,8 @@ export class ClaudeSession {
   private idleWaiters:(()=>void)[]=[];
   // Last fixed block this process sent; unchanged blocks are not resent (Koan, 2026-10-08).
   private lastMemory?:string;
+  // The same for the status block (background work, the goal), which changes more often and is resent alone.
+  private lastStatus?:string;
   private tools=new Map<string,{owner:Scope;name:string;input:any;directory:string;worktree?:string;permissionMode?:string;modeRevision:number;error?:string;ready?:boolean;finished?:boolean;mcpDispatched?:boolean;check?:AbortController}>();
   private tasks=new Map<string,NativeTask>();
   private models:ClaudeResult['models']=[];
@@ -385,7 +388,7 @@ export class ClaudeSession {
     sent.abort=()=>{if(sent.settled)return;if(sent.turn&&sent.turn===this.turn)void this.interrupt();else void this.withdraw(id).catch(()=>{});};
     options.signal.addEventListener('abort',sent.abort,{once:true});
     this.sent.set(id,sent);
-    try{this.send({type:'user',uuid:id,priority:'next',origin:{kind:'human'},message:{role:'user',content:[{type:'text',text:'[Ghidorah turn '+id+']\n'+options.prompt},...(options.projectMemory&&options.projectMemory!==this.lastMemory?[{type:'text',text:(this.lastMemory=options.projectMemory)}]:[]),...(options.attachments||[])]},session_id:this.sessionId||'',parent_tool_use_id:null});}
+    try{this.send({type:'user',uuid:id,priority:'next',origin:{kind:'human'},message:{role:'user',content:[{type:'text',text:'[Ghidorah turn '+id+']\n'+options.prompt},...(options.projectMemory&&options.projectMemory!==this.lastMemory?[{type:'text',text:(this.lastMemory=options.projectMemory)}]:[]),...(options.projectStatus&&options.projectStatus!==this.lastStatus?[{type:'text',text:(this.lastStatus=options.projectStatus)}]:[]),...(options.attachments||[])]},session_id:this.sessionId||'',parent_tool_use_id:null});}
     catch(error){this.settleSent(sent,error instanceof Error?error:Error(String(error)));return answer;}
     this.changed();
     // Session-start check: Claude reports a message's state within a second. Without it Tris follows replies only.
@@ -589,6 +592,9 @@ export class ClaudeSession {
     if(message.type==='system'&&message.subtype==='session_state_changed'){
       const next=message.state==='running'?'running':'idle';if(next==='running'&&this.state!=='running')this.runningSince=Date.now();this.state=next;this.changed();return;
     }
+    // Claude has just summarised the session: the rules and memory it was sent went into that summary, so the
+    // next message carries them again (2026-12-24: after a summary they were gone for the rest of the chat).
+    if(message.type==='system'&&message.subtype==='compact_boundary'){this.lastMemory=undefined;this.lastStatus=undefined;}
     if(message.type==='command_lifecycle'){this.lifecycle(message.command_uuid,message.state);return;}
     if(message.type==='system'&&message.subtype==='init'&&!this.turn){
       // A turn starts. Without lifecycle events (fallback) the oldest message not yet answered is the likeliest owner.

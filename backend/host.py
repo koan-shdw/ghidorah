@@ -148,6 +148,9 @@ def main():
     elif operation == 'project_memory':
         from project_memory import project_memory
         print(json.dumps(project_memory(os.environ['HERMES_HOME'], request['profile'], request['name'], request.get('arguments', {}), request.get('review'))))
+    elif operation == 'project_memory_adopt':
+        from project_memory import adopt_all
+        print(json.dumps(adopt_all(os.environ['HERMES_HOME'], request['profiles'])))
     elif operation == 'initialize':
         if vault.get(target + '/encryption') is None:
             vault.put(target + '/encryption', os.urandom(32))

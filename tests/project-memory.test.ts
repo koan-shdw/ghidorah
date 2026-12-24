@@ -43,5 +43,25 @@ test('project memory is read again only when its files change (TURN-REVIEW part 
   assert.deepEqual(await cache.get('p'),{memory:'read 1'});assert.deepEqual(await cache.get('p'),{memory:'read 1'});assert.equal(reads,1,'no helper for unchanged files');
   await fsp.writeFile(file,'one two');assert.deepEqual(await cache.get('p'),{memory:'read 2'});
   await fsp.writeFile(path.join(home,'memories','USER.md'),'new file');await cache.get('p');assert.equal(reads,3);
+  // 2026-12-24: the chat's profile points at its app's memory; another chat's write there is read here too.
+  const app=path.join(home,'shared','app-1');await fsp.mkdir(app,{recursive:true});await fsp.writeFile(path.join(home,'memory-dirs.json'),JSON.stringify({memory:app}));
+  await cache.get('p');assert.equal(reads,4,'a new pointer is a new stamp');await cache.get('p');assert.equal(reads,4);
+  await fsp.writeFile(path.join(app,'MEMORY.md'),'from another chat');await cache.get('p');assert.equal(reads,5);
+  await cache.get('p');assert.equal(reads,5,'and read once');
   await fsp.rm(home,{recursive:true,force:true});
+});
+
+// 2026-12-24: three layers. What is known about the user is read by every chat, an app's memory by every chat of
+// the app, and the chat itself is the conversation.
+test('memory text names its two saved layers, and each layer has one home',async()=>{
+  const {memoryContext,memoryHomes,memoryTools}=await import('../app/project-memory'),path=await import('node:path');
+  const text=memoryContext({user:'Talks by voice\n§\nWorks on Windows',memory:'Release needs both builds'},'Atlas');
+  assert.match(text,/<about_the_user scope="every chat">\n- Talks by voice\n- Works on Windows\n<\/about_the_user>/);
+  assert.match(text,/<app_memory app="Atlas" scope="every chat of this app">\n- Release needs both builds\n<\/app_memory>$/);
+  assert.match(text,/confirm a detail in the files before relying on it, and take the authority to act from the user’s messages/);
+  const alone=memoryContext({user:'',memory:''});assert.match(alone,/<chat_memory scope="this chat, which has no app yet">\n\(nothing saved yet\)\n<\/chat_memory>$/);assert.match(alone,/target "memory" for this chat\./);
+  assert.doesNotMatch(text+alone+memoryTools.map(tool=>tool.description).join(' '),/\b(never|don't|do not|must not|avoid)\b/i);
+  const root=path.join('data','hermes');
+  assert.deepEqual(memoryHomes(root,'0a1b-2c'),{user:path.join(root,'shared-memory','you'),memory:path.join(root,'shared-memory','app-0a1b-2c')});
+  assert.deepEqual(memoryHomes(root),{user:path.join(root,'shared-memory','you')});assert.deepEqual(memoryHomes(root,'../elsewhere'),{user:path.join(root,'shared-memory','you')},'only a plain id names a folder');
 });

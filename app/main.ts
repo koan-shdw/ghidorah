@@ -124,6 +124,7 @@ import {openChatLink,openPage,pageUrl,previewTool_,publish,publishing,shareCheck
 import {discoverySettings,hermesFeed,hermesPin,updateFeed,updateSettings} from './main/updates';
 import {freeVoiceKey,speechInstalled,speechReady,voiceRequest,voiceRow,voiceSettings,voiceTestEndpoint,wakeDetected,wakeSettings} from './main/voice';
 import {configure,configureInBackground,configureSoon,session} from './main/backend';
+import {adoptMemories} from './main/memory';
 import {addAppTask,changeProjectMode,createApp,linkCurrentApp,listAppTasks,projectFor,requireIdleFolder,requireStableFolder,updateApp,updateAppTask,workingDirectory} from './main/projects';
 import {askApproval,mainSnapshot,sendMainState,sendState,snapshot} from './main/snapshot';
 import {agentSnapshot,agentWindowRequest,chatSnapshot,jobSnapshot,modelWindowHash,openChatWindow,openJob,openWorkspaceWindow,saveChatWindows,saveJobWindows,saveWorkspaceWindows,workspaceWindowRequest,workspaceWindowState} from './main/windows';
@@ -297,7 +298,7 @@ export const modeChanges=new Map<string,Promise<void>>();
 const streamScrubbers=new Map<string,ReturnType<Backend['scrubber']['stream']>>();
 export const usageBaseline=new Map<string,any>();
 export const hermesModels=new Map<string,string>();
-export const hermesFixed=new Map<string,string>();
+export const hermesFixed=new Map<string,{standing?:string;status?:string}>();
 let updateTimer:NodeJS.Timeout|null=null;
 export const appSummaryJobs=new Map<string,{controller:AbortController;promise:Promise<AppSummary>;revision:string;model:string}>();
 export const appSummaryErrors=new Map<string,{revision:string;message:string}>();
@@ -943,6 +944,9 @@ export async function startBackend(){
   const tools=toolAccess();backend.toolsets=tools.on;backend.toolEnv=tools.env;
   await backend.start(credential.key,required.map(hermesPluginKey),configurations,pluginRuntime());
   await loadPluginCommands();folderRecoveryRequired=false;await syncWake();emit();
+  // Notes a chat saved on its own move to its app's memory and the user's, in the background. One that fails here
+  // moves when its chat next sends a message (chatMemory).
+  void adoptMemories().catch(()=>{});
   // Once per session: one check after the suppliers have answered, whatever windows open later.
   void Promise.allSettled(apiProviders.rows().filter(row=>row.connected).map(row=>apiProviders.check(row.provider))).then(()=>{if(discoverySettings().mode==='session'&&!discoveredThisSession){discoveredThisSession=true;void runDiscovery().catch(error=>{discoveryStatus=String(error).replace(/^Error: /,'');emit();});}});
   const checksClaude=!process.env.TRISMEGISTUS_TEST_DATA||!!fixtureClaude();if(!checksClaude)claudeFirstCheck=false;
@@ -1276,7 +1280,11 @@ export function receive(event:any){
       if(text.trim()&&!payload.already_streamed)store.update<Turn>('turn',id,{text:(turn.text.trim()?turn.text.trimEnd()+'\n\n':'')+text+'\n\n',interimText:(turn.interimText?turn.interimText+'\n\n':'')+text});
     }else if(event.type==='status.update'){
       if(payload.kind==='compacting')store.update<Turn>('turn',id,{activity:'Compressing context'});
-      else if(payload.kind==='compacted'){clearHistoryReads(store,id);store.update<Turn>('turn',id,{activity:'Waiting for model'});store.update<Chat>('chat',turn.chatId,{compressed:true});}
+      else if(payload.kind==='compacted'){
+        clearHistoryReads(store,id);store.update<Turn>('turn',id,{activity:'Waiting for model'});store.update<Chat>('chat',turn.chatId,{compressed:true});
+        // Hermes has just summarised the session: the rules and memory it was sent went into that summary, so the next message carries them again.
+        const runtime=store.get<Chat>('chat',turn.chatId).runtimeId;if(runtime)hermesFixed.delete(runtime);
+      }
     }else if(event.type==='tool.start'){
       const p=backend.scrubber.value(payload);store.put('tool',{id:id+':'+p.tool_id,turnId:id,name:p.name,args:p.args||p.args_text,result:null,status:'running'});store.update<Turn>('turn',id,{activity:'Running tools'});
     }else if(event.type==='tool.complete'){

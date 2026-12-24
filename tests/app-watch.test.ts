@@ -41,7 +41,7 @@ test('ideas must cite fetched items and be new to the app',()=>{
 test('the opening message lists each selected update with a brief, and app removal clears the watch',()=>{
  const idea={title:'Use Model X',effort:'small',summary:'New model.',why:'Faster.',change:'Add a backend.',sources:[{url:'https://a.example/1',title:''}]} as AppIdea;
  const prompt=ideasPrompt({name:'Video Dancer',repositories:['I:/DEV/video-dancer']},[idea,{...idea,title:'Second'}]);
- assert.match(prompt,/Wait for my GO/);assert.match(prompt,/I:\/DEV\/video-dancer/);assert.match(prompt,/1\. Use Model X \(small effort\)[\s\S]*Suggested update: Add a backend\.[\s\S]*2\. Second/);
+ assert.match(prompt,/The plan is the whole job here: I pick from it, and the code changes after I have picked\./);assert.doesNotMatch(prompt,/\bGO\b/);assert.match(prompt,/I:\/DEV\/video-dancer/);assert.match(prompt,/1\. Use Model X \(small effort\)[\s\S]*Suggested update: Add a backend\.[\s\S]*2\. Second/);
  const store=new Store(':memory:'),app=saveApp(store,{name:'Video Dancer'}),other=saveApp(store,{name:'Other'});
  store.put('app-watch',defaultWatch(app.id));store.put('app-idea',{...idea,id:'i1',appId:app.id});store.put('app-idea',{...idea,id:'i2',appId:other.id});
  removeApp(store,app.id);assert.equal(store.all('app-watch').length,0);assert.deepEqual(store.all<any>('app-idea').map(row=>row.id),['i2']);store.db.close();

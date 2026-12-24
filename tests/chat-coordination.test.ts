@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {Store} from '../app/store';import {chatToolCall} from '../app/chat-coordination';import {createParallel} from '../app/parallel';import {Sidebar} from '../app/sidebar';import type {Chat,Turn} from '../app/types';
+import {Store} from '../app/store';import {chatToolCall} from '../app/chat-coordination';import {saveApp} from '../app/saved-apps';import {createParallel} from '../app/parallel';import {Sidebar} from '../app/sidebar';import type {Chat,Turn} from '../app/types';
 function fixture(t:any){const store=new Store(':memory:');t.after(()=>store.db.close());const source=store.chat(store.project().id),other=store.chat(store.project().id),current=store.accept(crypto.randomUUID(),source.id,'Find earlier work'),past=store.accept(crypto.randomUUID(),other.id,'Decision: use SQLite');store.update<Turn>('turn',past.id,{text:'SQLite keeps the app offline.',status:'completed'});store.update<Chat>('chat',other.id,{title:'Earlier work',draft:'PRIVATE UNSENT DRAFT',attachments:[{id:'unsent'} as any]});const approvals:string[]=[],deliveries:string[]=[];let mode='bypass';const access={approve:async(text:string)=>{approvals.push(text);return true;},mode:()=>mode,submit:async(id:string,chatId:string,message:string,handoff:NonNullable<Turn['handoff']>)=>{deliveries.push(id);store.accept(id,chatId,message,'deepseek-flash',{handoff});}};return {store,source,other,current,past,approvals,deliveries,access,setMode:(value:string)=>{mode=value;},call:(name:string,args:any,signal=new AbortController().signal)=>chatToolCall(store,current,name,args,access,signal)};}
 
 test('cross-chat content and sends require approval, with no model-supplied bypass',async t=>{
@@ -36,4 +36,16 @@ test('Plan, cancellation and changed destinations cannot dispatch a pending hand
  f.setMode('bypass');const abort=new AbortController();f.access.approve=async()=>{abort.abort();return true;};await assert.rejects(f.call('send_chat_message',args,abort.signal));assert.equal(f.deliveries.length,0);assert.equal(f.store.all('chat-handoff').length,0);
  f.access.approve=async()=>{f.setMode('plan');return true;};await assert.rejects(f.call('send_chat_message',args),/Plan mode/);assert.equal(f.deliveries.length,0);
  f.setMode('bypass');f.access.approve=async()=>{f.store.update<Chat>('chat',f.other.id,{archived:true});return true;};await assert.rejects(f.call('send_chat_message',args),/Restore/);assert.equal(f.deliveries.length,0);
+});
+// 2026-12-24: chats of one app read each other without asking; anything outside the app still asks, and a task
+// sent to another chat is always reviewed.
+test('chats of one app search and read each other without approval; another app’s chats still ask',async t=>{
+ const f=fixture(t),outside=f.store.chat(f.store.project().id),far=f.store.accept(crypto.randomUUID(),outside.id,'SQLite in another app');f.store.update<Turn>('turn',far.id,{text:'Elsewhere',status:'completed'});f.store.update<Chat>('chat',outside.id,{title:'Outside work'});
+ saveApp(f.store,{name:'Atlas',chatIds:[f.source.id,f.other.id]});saveApp(f.store,{name:'Other',chatIds:[outside.id]});
+ f.access.approve=async(text:string)=>{f.approvals.push(text);return false;};
+ const found:any=await f.call('search_chats',{query:'SQLite'});assert.deepEqual([...new Set(found.chats.map((row:any)=>row.chatId))],[f.other.id]);assert.match(found.searched,/The chats of Atlas\. Pass allApps:true/);
+ const read:any=await f.call('read_other_chat',{chatId:f.other.id});assert.equal(read.messages[0].id,f.past.id);assert.equal(f.approvals.length,0,'nothing was asked');
+ await assert.rejects(f.call('search_chats',{query:'SQLite',allApps:true}),/denied/);await assert.rejects(f.call('read_other_chat',{chatId:outside.id}),/denied/);await assert.rejects(f.call('send_chat_message',{chatId:f.other.id,message:'Build it'}),/denied/);assert.equal(f.approvals.length,3);
+ f.access.approve=async()=>true;const all:any=await f.call('search_chats',{query:'SQLite',allApps:true});assert.ok(all.chats.some((row:any)=>row.chatId===outside.id));assert.equal(all.searched,'Every chat.');
+ await assert.rejects(f.call('search_chats',{query:'x',allApps:'yes'}),/search query/);
 });

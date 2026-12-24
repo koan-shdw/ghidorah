@@ -40,6 +40,22 @@ def get_memory_dir() -> Path:
     return get_hermes_home() / "memories"
 
 
+def shared_memory_dir(target: str) -> Optional[Path]:
+    """Ghidorah: a profile's ``memory-dirs.json`` may name a shared folder for a target, so every chat of
+    an app keeps one MEMORY.md and every chat keeps one USER.md. Only a folder directly inside the Hermes
+    root's ``shared-memory`` is accepted; anything else leaves the profile's own ``memories`` in use."""
+    home = get_hermes_home()
+    try:
+        value = json.loads((home / "memory-dirs.json").read_text(encoding="utf-8")).get(target)
+        if isinstance(value, str) and value:
+            path, root = Path(value).resolve(), (home.parent.parent / "shared-memory").resolve()
+            if path.parent == root:
+                return path
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
 from tools.memory_tool_store import (  # noqa: E402,F401  (re-exports)
     ENTRY_DELIMITER, MEMORY_BLOCK_HEADERS, MemoryStore, _scan_memory_content)
 

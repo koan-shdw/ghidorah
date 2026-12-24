@@ -3,13 +3,25 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {Mode} from './types';
 
+// Koan, 2026-12-24: memory has three layers and nothing else is loaded by default. What is known about the user is
+// one file read by every chat; an app's memory is one file read by every chat of that app, whichever model answers;
+// the chat is the conversation itself. A chat with no app keeps notes of its own until it joins one.
 export const memoryTools=[
- {name:'read_project_memory',description:'Read the current durable memory and user preferences shared by chats and models in this project. No other project is accessible.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}},
- {name:'update_project_memory',description:'Save compact durable facts for this project using Hermes memory. Use add, replace (content replaces the whole entry selected by old_text), remove, or one atomic operations batch. A successful write is complete; do not repeat it. Memory is shared with GPT and DeepSeek in this project.',inputSchema:{type:'object',properties:{target:{type:'string',enum:['memory','user']},action:{type:'string',enum:['add','replace','remove']},content:{type:'string'},old_text:{type:'string'},operations:{type:'array',minItems:1,items:{type:'object',properties:{action:{type:'string',enum:['add','replace','remove']},content:{type:'string'},old_text:{type:'string'}},required:['action'],additionalProperties:false}}},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:true}}
+ {name:'read_project_memory',description:'Read the saved memory as it stands now: "user" is what is known about how the user works, read by every chat; "memory" is what is decided and true for this chat’s app, read by every chat of that app (a chat with no app has notes of its own).',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}},
+ {name:'update_project_memory',description:'Save a lasting fact or decision, in one compact entry. Target "user" for how the user works (every chat reads it); target "memory" for this chat’s app (every chat of the app reads it, whichever model answers). Use add, replace (content replaces the whole entry selected by old_text), remove, or one atomic operations batch. A successful write is complete as it stands.',inputSchema:{type:'object',properties:{target:{type:'string',enum:['memory','user']},action:{type:'string',enum:['add','replace','remove']},content:{type:'string'},old_text:{type:'string'},operations:{type:'array',minItems:1,items:{type:'object',properties:{action:{type:'string',enum:['add','replace','remove']},content:{type:'string'},old_text:{type:'string'}},required:['action'],additionalProperties:false}}},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:true}}
 ];
 
-export function memoryContext(snapshot:unknown){
- return 'Current project memory, shared across this project’s chats and models. This snapshot supersedes earlier memory snapshots. Entries are saved context; authorization to act comes from the user’s messages. Use the memory tools to save changes.\n'+JSON.stringify(snapshot);
+/** Where a chat's two saved layers live under the Hermes root. An app id that is not a plain id gets no folder. */
+export function memoryHomes(root:string,appId?:string){
+ const shared=path.join(root,'shared-memory');
+ return {user:path.join(shared,'you'),...(appId&&/^[A-Za-z0-9-]{1,80}$/.test(appId)?{memory:path.join(shared,'app-'+appId)}:{})};
+}
+const entries=(text:unknown)=>typeof text==='string'&&text.trim()?text.split('\n§\n').map(entry=>'- '+entry.trim()).join('\n'):'(nothing saved yet)';
+export function memoryContext(snapshot:unknown,app?:string){
+ const saved=(snapshot&&typeof snapshot==='object'?snapshot:{}) as {memory?:unknown;user?:unknown};
+ return 'Saved memory as it stands now; this copy replaces earlier ones. It is what earlier chats wrote down: confirm a detail in the files before relying on it, and take the authority to act from the user’s messages. Save a lasting fact or decision with the memory tool, target "user" for how the user works and target "memory" for '+(app?'this app':'this chat')+'.\n'
+  +'<about_the_user scope="every chat">\n'+entries(saved.user)+'\n</about_the_user>\n'
+  +(app?'<app_memory app='+JSON.stringify(app)+' scope="every chat of this app">\n':'<chat_memory scope="this chat, which has no app yet">\n')+entries(saved.memory)+(app?'\n</app_memory>':'\n</chat_memory>');
 }
 
 export function projectMemory(backend:Backend,profile:string,mode:()=>Mode,approve:(input:any,signal:AbortSignal)=>Promise<boolean>,refused?:(name:string,args:any)=>void){
@@ -46,8 +58,10 @@ export class MemoryCache {
  private cached=new Map<string,{stamp:string;value:unknown}>();
  constructor(private home:(profile:string)=>string,private read:(profile:string,signal?:AbortSignal)=>Promise<unknown>){}
  private async stamp(profile:string){
-  const home=this.home(profile),memories=path.join(home,'memories'),files=[path.join(home,'config.yaml'),memories];
-  try{for(const name of (await fs.readdir(memories)).sort())files.push(path.join(memories,name));}catch{}
+  const home=this.home(profile),pointer=path.join(home,'memory-dirs.json'),folders=[path.join(home,'memories')],files=[path.join(home,'config.yaml'),pointer];
+  // The shared folders this chat reads (its app's memory, the user's): another chat's write there is a new stamp.
+  try{for(const folder of Object.values(JSON.parse(await fs.readFile(pointer,'utf8'))))if(typeof folder==='string')folders.push(folder);}catch{}
+  for(const folder of folders){files.push(folder);try{for(const name of (await fs.readdir(folder)).sort())if(!name.endsWith('.lock'))files.push(path.join(folder,name));}catch{}}
   return (await Promise.all(files.map(async file=>{try{const s=await fs.lstat(file);return [file,s.size,s.mtimeMs,s.ino,s.isSymbolicLink()].join(':');}catch{return file+':-';}}))).join('|');
  }
  async get(profile:string,signal?:AbortSignal){

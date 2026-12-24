@@ -9,7 +9,7 @@ import {WorkCoordination,diagnosticCommand,commandParts} from '../app/work-coord
 import {createParallel} from '../app/parallel';
 import {spawnSync} from 'node:child_process';
 import type {Turn} from '../app/types';
-import {backgroundProcess,BackgroundWork,type BackgroundProcess} from '../app/background-work';
+import {actionGuidance,backgroundProcess,BackgroundWork,type BackgroundProcess} from '../app/background-work';
 import {NativeSessions} from '../app/native-sessions';
 
 test('late completion uses the original owner and interrupted writes keep real results',async()=>{
@@ -208,9 +208,10 @@ test('old unscoped outcomes permit current file baselines and inspected work, bu
 
 test('both engines receive current review state rather than only historical warnings',async()=>{
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'tris-review-context-')),store=new Store(':memory:'),work=new WorkCoordination(store),chat=store.chat(store.project().id),background=new BackgroundWork(store,{} as any,work,()=>{});
- assert.doesNotMatch(background.context(chat),/Work review/);assert.match(background.context(chat),/run directly\. Keep searches inside the project/);
+ // The shell guidance is the same for every message and goes with the standing rules; the status text holds jobs only.
+ assert.doesNotMatch(background.context(chat),/Work review/);assert.equal(background.context(chat),'');assert.match(actionGuidance,/run directly\. Keep searches inside the project/);
  const id=await work.begin('old','old',directory,'terminal',{command:'unknown'},new AbortController().signal);work.interrupt('old');assert.doesNotMatch(background.context(chat),/Work review/);
- work.inspect(id!,'Inspected in this disposable fixture.');assert.doesNotMatch(background.context(chat),/Work review/);assert.match(background.context(chat),/run directly\. Keep searches inside the project/);store.db.close();
+ work.inspect(id!,'Inspected in this disposable fixture.');assert.doesNotMatch(background.context(chat),/Work review/);store.db.close();
 });
 
 test('identical commands in different working directories have distinct execution and inspection identities',async()=>{

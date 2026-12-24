@@ -41,7 +41,7 @@ export function readIdeas(raw:unknown,rawItems:unknown,existing:AppIdea[],appId:
 const ideaText=(idea:AppIdea)=>`${idea.title} (${idea.effort} effort)\nWhat’s new: ${idea.summary}\n${idea.why?'Why it helps: '+idea.why+'\n':''}Suggested update: ${idea.change}\nSources: ${idea.sources.map(source=>source.url).join(', ')}`;
 export function ideasPrompt(app:Pick<SavedApp,'name'|'repositories'>,ideas:AppIdea[]){
  return 'Review these updates for '+app.name+' and plan how to use them.\n\n'+
-  'Brief: check each update against the app’s code and notes. Say whether it is worth doing, why, and where it would fit. Then propose an implementation plan ordered by value and effort, with any licensing, hardware or compatibility caveats. Wait for my GO before changing code.'+
+  'Brief: check each update against the app’s code and notes. Say whether it is worth doing, why, and where it would fit. Then propose an implementation plan ordered by value and effort, with any licensing, hardware or compatibility caveats. The plan is the whole job here: I pick from it, and the code changes after I have picked.'+
   (app.repositories?.length?'\n\nRepository folders: '+app.repositories.join(', '):'')+'\n\n'+
   ideas.map((idea,index)=>`${index+1}. ${ideaText(idea)}`).join('\n\n');
 }
