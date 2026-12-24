@@ -375,5 +375,9 @@
     "GPT, DeepSeek and the other models that run through Hermes read less before each job: skills are listed by name, and a skill's text is read when it is used.",
     "Those models are told about the app's memory and yours in the same words as Claude.",
     "The summary that replaces the start of a long chat has fixed headings: the goal, your rulings, what is done, what failed or is uncertain, what is open, and where things are."
+  ]},
+  {"version":"0.1.72","date":"2026-12-24","notes":[
+    "The picker's chip is back at the start of each chat's model row. It is unlit while picking is off. Press it to let the picker choose the model, and press it again to switch picking off. A picker that is not connected opens its settings instead.",
+    "With the chip back, you can again drop a model on it to put that model on select duty for the chat."
   ]}
 ]
