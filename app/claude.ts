@@ -17,7 +17,9 @@ const permissionModes={manual:'manual','accept-edits':'acceptEdits',plan:'plan',
 const fileEditingTools=new Set(['Write','Edit','MultiEdit','NotebookEdit']);
 export function claudeEnvironment(source:NodeJS.ProcessEnv=process.env){
   const env:NodeJS.ProcessEnv={PSExecutionPolicyPreference:'Bypass'};
-  for(const name of ['PATH','SystemRoot','SystemDrive','WINDIR','ProgramData','USERPROFILE','HOME','APPDATA','LOCALAPPDATA','TEMP','TMP','ComSpec','PATHEXT','LANG','LC_ALL']){
+  // The Program Files names: without them a command a model runs finds no installed program there (2026-12-24: a
+  // desktop test started from a chat found no Chrome).
+  for(const name of ['PATH','SystemRoot','SystemDrive','WINDIR','ProgramData','ProgramFiles','ProgramFiles(x86)','ProgramW6432','CommonProgramFiles','CommonProgramFiles(x86)','CommonProgramW6432','USERPROFILE','HOME','APPDATA','LOCALAPPDATA','TEMP','TMP','ComSpec','PATHEXT','LANG','LC_ALL']){
     const key=Object.keys(source).find(k=>k.toLowerCase()===name.toLowerCase());if(key)env[name]=source[key];
   }
   // Ghidorah projects share one working folder. Native automatic memory is

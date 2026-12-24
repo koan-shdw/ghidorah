@@ -21,8 +21,9 @@ test('native Plan permits only Markdown documents in its owned folder, never a r
 });
 
 test('Claude inherits only OS essentials, never provider keys, alternate endpoints or Node options',()=>{
-  const env=claudeEnvironment({Path:'C:\\tools',USERPROFILE:'C:\\Users\\fixture',ANTHROPIC_API_KEY:'secret',ANTHROPIC_AUTH_TOKEN:'secret',ANTHROPIC_BASE_URL:'https://wrong.invalid',DEEPSEEK_API_KEY:'secret',JEV_API_KEY:'secret',NODE_OPTIONS:'--require bad.js',CLAUDE_CODE_USE_BEDROCK:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'0',PYTHONDONTWRITEBYTECODE:'0'});
-  assert.deepEqual(env,{PATH:'C:\\tools',USERPROFILE:'C:\\Users\\fixture',PYTHONDONTWRITEBYTECODE:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'1',PSExecutionPolicyPreference:'Bypass'});
+  // 2026-12-24: where Windows keeps installed programs is an OS essential, so a command a model runs finds them.
+  const env=claudeEnvironment({Path:'C:\\tools',USERPROFILE:'C:\\Users\\fixture',ProgramFiles:'C:\\Program Files','PROGRAMFILES(X86)':'C:\\Program Files (x86)',ANTHROPIC_API_KEY:'secret',ANTHROPIC_AUTH_TOKEN:'secret',ANTHROPIC_BASE_URL:'https://wrong.invalid',DEEPSEEK_API_KEY:'secret',JEV_API_KEY:'secret',NODE_OPTIONS:'--require bad.js',CLAUDE_CODE_USE_BEDROCK:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'0',PYTHONDONTWRITEBYTECODE:'0'});
+  assert.deepEqual(env,{PATH:'C:\\tools',USERPROFILE:'C:\\Users\\fixture',ProgramFiles:'C:\\Program Files','ProgramFiles(x86)':'C:\\Program Files (x86)',PYTHONDONTWRITEBYTECODE:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'1',PSExecutionPolicyPreference:'Bypass'});
 });
 test('only Claude Code\'s own sign-in link, coming back to this computer, is opened (Koan 12-17)',()=>{
   const back='?code=true&redirect_uri='+encodeURIComponent('http://localhost:59822/callback')+'&state=x',good='https://claude.com/cai/oauth/authorize'+back;

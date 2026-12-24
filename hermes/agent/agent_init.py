@@ -1343,6 +1343,8 @@ def _apply_agent_section(agent, _agent_cfg):
     agent._skill_nudge_interval = 10
     with suppress(Exception):
         agent._skill_nudge_interval = int(_agent_cfg.get("skills", {}).get("creation_nudge_interval", 10))
+    # "names" lists every skill by name only (a host app that keeps its standing text short); skills_list has the rest.
+    agent._skills_index_names = _cfg_dict(_agent_cfg, "skills").get("index") == "names"
 
     _agent_section = _cfg_dict(_agent_cfg, "agent")
     agent.budget_warning_ratio = normalize_budget_warning_ratio(

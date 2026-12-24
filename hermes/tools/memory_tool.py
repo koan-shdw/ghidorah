@@ -415,6 +415,14 @@ def _build_memory_schema_overrides() -> Dict[str, Any]:
         description = description.replace(
             "TARGETS: 'user' = who the user is (name, role, preferences, style). 'memory' = your "
             "notes (environment, conventions, tool quirks, lessons).", replacement)
+    # A host app that gives the two stores its own meaning (memory.tool_description,
+    # memory.target_description) describes them itself, with both stores on.
+    section = get_builtin_memory_config()
+    if len(targets) == 2:
+        if isinstance(section.get("tool_description"), str) and section["tool_description"].strip():
+            description = section["tool_description"].strip()
+        if isinstance(section.get("target_description"), str) and section["target_description"].strip():
+            target_schema["description"] = section["target_description"].strip()
     return {"description": description, "parameters": parameters}
 
 

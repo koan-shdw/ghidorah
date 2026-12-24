@@ -1300,6 +1300,9 @@ DEFAULT_CONFIG = {
         "user_char_limit": 1375,     # ~500 tokens at 2.75 chars/token
         # False leaves the memory blocks out of the system prompt, for a host app that sends memory itself.
         "prompt_block": True,
+        # A host app that gives the two stores its own meaning describes the memory tool and its target itself.
+        "tool_description": "",
+        "target_description": "",
         # Periodic built-in memory review; 0 when an external provider auto-extracts.
         "nudge_interval": 10,
         # External memory provider plugin (empty = built-in only); only ONE at a time: "openviking",
@@ -1428,6 +1431,8 @@ DEFAULT_CONFIG = {
     # Skills — external skill directories shared across tools/agents. Paths are expanded (~, ${VAR})
     # and resolved; read-only — creation goes to ~/.hermes/skills/ unless create_dir redirects it.
     "skills": {
+        # "full" lists each skill with its description in the system prompt; "names" lists names only.
+        "index": "full",
         "external_dirs": [],   # e.g. ["~/.agents/skills", "/shared/team-skills"]
         # Where skill_manage-created skills go (empty = profile-local dir). When set, new skills
         # land here AND agent-facing instructions name this path; expanded (~, ${VAR}), relative to

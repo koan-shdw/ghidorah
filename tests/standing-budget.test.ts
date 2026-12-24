@@ -8,7 +8,7 @@ import {Store} from '../app/store';
 import {engineIdentity,engineSurface,ghidorahText,handover,managementText,replyRule} from '../app/history';
 import {actionGuidance,backgroundProcessTool} from '../app/background-work';
 import {appChatContext,appChatsContext,saveApp} from '../app/saved-apps';
-import {memoryContext,memoryTools} from '../app/project-memory';
+import {engineMemoryTarget,engineMemoryTool,memoryContext,memoryTools} from '../app/project-memory';
 import {rlmContext,rlmHistoryTool} from '../app/rlm-history';
 import {chatTools} from '../app/chat-coordination';
 import {chatHistoryTool} from '../app/chat-context';
@@ -55,4 +55,15 @@ test('Ghidorah’s own tool descriptions stay inside their budget',()=>{
  // Measured 2026-12-24: 1,778 words over 28 tools, the longest 143.
  assert.ok(total<=1870,'tool descriptions: '+total+' words over '+tools.length+' tools');
  for(const tool of tools){assert.ok(words(tool.description)<=150,tool.name+': '+words(tool.description)+' words');}
+});
+
+// 2026-12-24: a Hermes model's own memory tool is described by Ghidorah's two layers (its own text was 230 words
+// about personal notes and skills), and its skills are listed by name.
+test('the text Ghidorah gives a Hermes model for its memory tool and skills stays short and says what to do',()=>{
+ // Measured 2026-12-24: 153 words.
+ assert.ok(words(engineMemoryTool)<=160,'memory tool: '+words(engineMemoryTool)+' words');
+ assert.match(engineMemoryTool,/Target "user".*read by every chat\. Target "memory".*every chat of that app/);
+ assert.doesNotMatch(engineMemoryTool+engineMemoryTarget,negative);
+ const config=readFileSync('app/main/backend.ts','utf8');
+ assert.match(config,/skills:\{index:'names',/);assert.match(config,/tool_description:engineMemoryTool,target_description:engineMemoryTarget\}/);
 });
