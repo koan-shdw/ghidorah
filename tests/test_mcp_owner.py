@@ -217,18 +217,29 @@ def test_private_mcp_fresh_oauth_pkce_callbacks_restart_and_revoke(tmp_path):
             except Exception:pass
         worker.close();server.shutdown();server.server_close();vault.delete(namespace+'/encryption')
 
-def test_private_mcp_restarted_server_gets_a_new_session(tmp_path):
-    """Unreal after a restart answers 404 "Unknown session id ... client should reinitialize" on the old session.
-    The worker starts a new session and the refused call runs once. A closed server shows its reason and
-    works again when it is back."""
+# How a server answers a session it no longer has. unreal: read from Unreal's own server 12-26, which also answers a
+# ping on any session. node: the TypeScript server library. bare: the protocol's 404 and nothing else. old: Python
+# server libraries before they moved to 404.
+FORGOTTEN={
+    'unreal':lambda session,body:(404,{'jsonrpc':'2.0','id':body.get('id'),'error':{'code':-32600,'message':"Unknown session id '%s' for '%s'; client should reinitialize"%(session,body.get('method'))}}),
+    'node':lambda session,body:(404,{'jsonrpc':'2.0','id':None,'error':{'code':-32001,'message':'Session not found'}}),
+    'bare':lambda session,body:(404,'Not Found'),
+    'old':lambda session,body:(400,'Bad Request: No valid session ID provided'),
+}
+
+@pytest.mark.parametrize('kind',list(FORGOTTEN))
+def test_private_mcp_restarted_server_gets_a_new_session(tmp_path,kind):
+    """A server that was restarted has forgotten the session, and each kind of server says so in its own way. The
+    worker starts a new session and the refused call runs once. A call that failed for any other reason is not run
+    again. A closed server shows its reason and works again when it is back."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     import windows_credentials as vault
-    seen={'sessions':set(),'initialized':0,'ran':[]}
+    seen={'sessions':set(),'initialized':0,'ran':[],'asked':0,'amnesia':False}
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def reply(self,status,value=None,headers=None):
-            data=json.dumps(value).encode() if value is not None else b''
-            self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)))
+            data=value.encode() if isinstance(value,str) else json.dumps(value).encode() if value is not None else b''
+            self.send_response(status);self.send_header('Content-Type','text/plain' if isinstance(value,str) else 'application/json');self.send_header('Content-Length',str(len(data)))
             for key,value in (headers or {}).items():self.send_header(key,value)
             self.end_headers();self.wfile.write(data)
         def do_GET(self):self.reply(405)
@@ -238,33 +249,48 @@ def test_private_mcp_restarted_server_gets_a_new_session(tmp_path):
             if body.get('method')=='initialize':
                 session=uuid.uuid4().hex;seen['sessions'].add(session);seen['initialized']+=1
                 self.reply(200,{'jsonrpc':'2.0','id':body['id'],'result':{'protocolVersion':body['params']['protocolVersion'],'capabilities':{'tools':{}},'serverInfo':{'name':'restart-fixture','version':'1'}}},{'Mcp-Session-Id':session});return
-            # As Unreal does (read from it 12-26): a ping is answered on any session, a forgotten one too.
-            if body.get('method')=='ping':self.reply(200,{'jsonrpc':'2.0','id':body['id'],'result':{}});return
-            if session not in seen['sessions']:
-                self.reply(404,{'jsonrpc':'2.0','id':body.get('id'),'error':{'code':-32600,'message':"Unknown session id '%s' for '%s'; client should reinitialize"%(session,body.get('method'))}});return
+            if kind=='unreal' and body.get('method')=='ping':self.reply(200,{'jsonrpc':'2.0','id':body['id'],'result':{}});return
+            if session not in seen['sessions'] or seen['amnesia'] and body.get('method')=='tools/call':
+                seen['asked']+=1;self.reply(*FORGOTTEN[kind](session,body));return
             if 'id' not in body:self.reply(202);return
-            if body['method']=='tools/list':result={'tools':[{'name':'echo','inputSchema':{'type':'object','properties':{'marker':{'type':'string'}}}}]}
-            else:seen['ran'].append(body['params']['arguments']['marker']);result={'content':[{'type':'text','text':body['params']['arguments']['marker']}]}
-            self.reply(200,{'jsonrpc':'2.0','id':body['id'],'result':result})
+            if body['method']=='ping':self.reply(200,{'jsonrpc':'2.0','id':body['id'],'result':{}});return
+            if body['method']=='tools/list':
+                self.reply(200,{'jsonrpc':'2.0','id':body['id'],'result':{'tools':[{'name':name,'inputSchema':{'type':'object','properties':{'marker':{'type':'string'}}}} for name in ('echo','crash','lost')]}});return
+            marker=body['params']['arguments']['marker'];seen['ran'].append(marker)
+            # Two calls that ran and then failed: the tool broke, and the tool looked for something that is not there.
+            if body['params']['name']=='crash':self.reply(500,'Internal Server Error')
+            elif body['params']['name']=='lost':self.reply(404,{'jsonrpc':'2.0','id':body['id'],'error':{'code':-32002,'message':'Resource not found'}})
+            else:self.reply(200,{'jsonrpc':'2.0','id':body['id'],'result':{'content':[{'type':'text','text':marker}]}})
     def serve(port=0):
         server=ThreadingHTTPServer(('127.0.0.1',port),Handler);threading.Thread(target=server.serve_forever,daemon=True).start();return server
     server=serve();port=server.server_port
     namespace='Trismegistus/Test/mcp-restart-'+uuid.uuid4().hex;vault.put(namespace+'/encryption',os.urandom(32));worker=Worker(tmp_path,namespace);key=None
     echo=lambda marker:worker.call('call',id=key,name='echo',arguments={'marker':marker})['content'][0]['text']
+    fails=lambda name,marker:worker.finish(worker.start('call',id=key,name=name,arguments={'marker':marker}),error=True)
     try:
         key=worker.call('add',name='Restart fixture',config={'url':'http://127.0.0.1:%d/mcp'%port})
-        assert echo('one')=='one' and seen['initialized']==1
+        # Each new connection asks its server once about a session that never was.
+        assert echo('one')=='one' and seen['initialized']==1 and seen['asked']==1
+        # A call that ran and failed is his to repeat: it is not run again, and the session stays.
+        assert 'error response' in fails('crash','two');assert 'Resource not found' in fails('lost','three')
+        assert seen['ran']==['one','two','three'] and seen['initialized']==1 and seen['asked']==1
         # The server restarts and forgets every session.
         seen['sessions'].clear()
-        assert echo('two')=='two';assert seen['initialized']==2;assert seen['ran']==['one','two'],'the refused call runs once'
+        assert echo('four')=='four';assert seen['initialized']==2;assert seen['ran']==['one','two','three','four'],'the refused call runs once'
+        # A server that forgets every session at once: one new session is tried, and its words are shown.
+        seen['amnesia']=True;reason=fails('echo','five');seen['amnesia']=False
+        assert 'on a new session too' in reason and ('Unknown session id' in reason)==(kind=='unreal'),reason
+        assert seen['initialized']==3 and seen['ran'][-1]=='four' and seen['asked']==6
+        if kind!='unreal':return
+        ran=list(seen['ran'])
         # The server is closed: the call fails, and the row stops saying Connected.
         server.shutdown();server.server_close()
-        assert worker.finish(worker.start('call',id=key,name='echo',arguments={'marker':'three'}),error=True)
+        assert fails('echo','six')
         assert worker.call('list')[0]['status']!='Connected'
         reason=worker.finish(worker.start('tools',id=key),error=True);assert reason and worker.call('list')[0]['status']==reason
         # It is opened again: the next call works with nothing clicked.
         server=serve(port)
-        assert echo('four')=='four';assert seen['ran']==['one','two','four'];assert worker.call('list')[0]['status']=='Connected'
+        assert echo('seven')=='seven';assert seen['ran']==ran+['seven'];assert worker.call('list')[0]['status']=='Connected'
     finally:
         if key:
             try:worker.call('remove',id=key)

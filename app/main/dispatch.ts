@@ -6,6 +6,7 @@ import {actionGuidance,backgroundProcess} from '../background-work';
 import {clearHistoryReads,readRuntimeHistory,shouldAutoCompact} from '../chat-context';
 import {chatToolCall} from '../chat-coordination';
 import {saveChatOutput} from '../chat-files';
+import {answersDirectory} from '../tool-answers';
 import type {ClaudeResult,ClaudeRun} from '../claude';
 import {claudeTurnUsage} from '../claude-turn';
 import {documentMutations,documentToolCall} from '../documents';
@@ -433,7 +434,7 @@ export async function prepareClaude(chat:Chat,turn:Turn,project:Project,controll
     step('Loading project memory');
     const snapshot=await chatMemory(chat,project,controller.signal);
     step('Reading attachments');
-    const base={chrome:screenSettings().screen&&screenSettings().ownChrome,env:claudeScreenEnv(),executable:claudeExecutable,prefixArgs:fixtureClaudeArgs(),python:backend.python,worker:path.join(root,'backend','claude_worker.py'),directory:workingDirectory(project),planDirectory:project.folder?path.join(await fs.realpath(workingDirectory(project)),'.trismegistus','plans',chat.id):undefined,dataRoot:data,exchangeRoot,model:turn.model.slice(12),effort:turn.effort||'high',mode:project.mode,sessionId:transfer.sessionId||undefined,prompt:backend.scrubber.text(parallelContext(store,turn)+transfer.prompt),projectMemory:ghidorahText(managementText(appChatContext(store,chat)+'\n'+rlmContext(store,chat)+screenContext()+mcpContext(mcpRows,true),false)+'\n\n'+actionGuidance+'\n\n'+backend.scrubber.text(snapshot)),projectStatus:ghidorahText(appChatsContext(store,chat)+background.context(chat)+native.context(chat)+goals.context(turn),'status'),attachments:await attachmentContent(path.join(data,'attachments'),chat.parentChatId||chat.id,transfer.attachments,true),hasFolder:!!project.folder,trustedProject,projectSettingsHash,projectSourceGrant,projectAgents,scrubber:backend.scrubber,pluginDirectories} as ClaudeRun;
+    const base={chrome:screenSettings().screen&&screenSettings().ownChrome,env:claudeScreenEnv(),executable:claudeExecutable,prefixArgs:fixtureClaudeArgs(),python:backend.python,worker:path.join(root,'backend','claude_worker.py'),directory:workingDirectory(project),planDirectory:project.folder?path.join(await fs.realpath(workingDirectory(project)),'.trismegistus','plans',chat.id):undefined,answersDirectory:project.folder?answersDirectory(await fs.realpath(workingDirectory(project)),chat.id):undefined,dataRoot:data,exchangeRoot,model:turn.model.slice(12),effort:turn.effort||'high',mode:project.mode,sessionId:transfer.sessionId||undefined,prompt:backend.scrubber.text(parallelContext(store,turn)+transfer.prompt),projectMemory:ghidorahText(managementText(appChatContext(store,chat)+'\n'+rlmContext(store,chat)+screenContext()+mcpContext(mcpRows,true),false)+'\n\n'+actionGuidance+'\n\n'+backend.scrubber.text(snapshot)),projectStatus:ghidorahText(appChatsContext(store,chat)+background.context(chat)+native.context(chat)+goals.context(turn),'status'),attachments:await attachmentContent(path.join(data,'attachments'),chat.parentChatId||chat.id,transfer.attachments,true),hasFolder:!!project.folder,trustedProject,projectSettingsHash,projectSourceGrant,projectAgents,scrubber:backend.scrubber,pluginDirectories} as ClaudeRun;
     return bindClaude(chat,turn,project,controller,base);
 }
 export function request(request:any){

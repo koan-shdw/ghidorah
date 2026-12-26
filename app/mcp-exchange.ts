@@ -1,5 +1,6 @@
 import type {McpOwner} from './mcp-owner';
 import type {McpConnection} from './types';
+import {keepLongAnswer} from './tool-answers';
 
 // Every turn names the user's signed-in MCP servers, so a model never loses track of them between sessions.
 // Claude sees each as mcp__connection_<id>__*, an opaque name; Hermes reaches them through connected_tools.
@@ -21,7 +22,8 @@ export function mcpNotice(rows:McpConnection[],failed:Record<string,string>){
 
 // Each run owns this map and its cancellation scope. It carries no credentials.
 // screen: Tris's own desktop control (cua-driver through Tris, FEATURE-SPECS 1), present only while it is on.
-export function mcpExchange(owner:McpOwner,rows:McpConnection[],memory?:{tools:any[];call:(name:string,args:any,signal:AbortSignal,directory?:string)=>Promise<any>},screen?:{instructions:string;tools:(signal:AbortSignal)=>Promise<any[]>;call:(name:string,args:any,signal:AbortSignal)=>Promise<any>}){
+// answers: the chat's folder for answers too long to give whole (tool-answers.ts); without it they go as they are.
+export function mcpExchange(owner:McpOwner,rows:McpConnection[],memory?:{tools:any[];call:(name:string,args:any,signal:AbortSignal,directory?:string)=>Promise<any>},screen?:{instructions:string;tools:(signal:AbortSignal)=>Promise<any[]>;call:(name:string,args:any,signal:AbortSignal)=>Promise<any>},answers?:string){
  const servers=new Map(rows.filter(row=>row.enabled).map(row=>['connection_'+row.id,row.id]));
  const calls=new Map<string,{input:string;result:Promise<any>}>();
  return {
@@ -42,10 +44,10 @@ export function mcpExchange(owner:McpOwner,rows:McpConnection[],memory?:{tools:a
     if(message.method==='tools/call'&&local){
      const key=JSON.stringify(message.id),input=JSON.stringify([message.params,directory]),previous=calls.get(key);
      if(previous&&previous.input!==input)throw Error('A completed request cannot be changed.');
-     if(!previous)calls.set(key,{input,result:local.call(message.params?.name,message.params?.arguments||{},signal,directory)});
+     if(!previous)calls.set(key,{input,result:local.call(message.params?.name,message.params?.arguments||{},signal,directory).then(result=>keepLongAnswer(answers,result))});
      return reply(await calls.get(key)!.result);
     }
-    if(message.method==='tools/call')return reply(await owner.request('call',{id,name:message.params?.name,arguments:message.params?.arguments||{}},signal));
+    if(message.method==='tools/call')return reply(await keepLongAnswer(answers,await owner.request('call',{id,name:message.params?.name,arguments:message.params?.arguments||{}},signal)));
     return {jsonrpc:'2.0',id:message.id,error:{code:-32601,message:'Unsupported MCP method.'}};
    }catch(error){return {jsonrpc:'2.0',id:message?.id??null,error:{code:-32603,message:String(error)}};}
   }

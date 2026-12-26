@@ -180,6 +180,8 @@ export interface ClaudeRun {
   projectMemory?:string;
   projectStatus?:string;
   planDirectory?:string;
+  // Where this chat's long tool answers are kept (tool-answers.ts): its own folder inside the working folder.
+  answersDirectory?:string;
   attachments?:any[];
   work?:{before:(id:string,name:string,args:any,directory?:string,signal?:AbortSignal)=>Promise<void>;after:(id:string,result:any,failed:boolean,refused?:boolean)=>Promise<void>};
   beforePrompt?:(model?:string)=>string|undefined;

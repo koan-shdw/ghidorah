@@ -40,6 +40,59 @@ class OAuthNotes(logging.Handler):
             note[:] = [time.monotonic(), record.getMessage()]
 
 
+class Forgotten:
+    """How one HTTP server answers a session it no longer has, learned from the server itself.
+
+    The protocol's answer is a 404. Unreal sends its own error with it, older servers answer 400, and a 404 can as
+    well mean a missing tool. So each connection asks its server once about a session that never existed and keeps
+    the answer. A later answer that matches reaches the connection library as a bare 404, which it reports as
+    "Session terminated": the one error after which a call runs again on a new session."""
+    GONE = (-32600, 'Session terminated')
+
+    def __init__(self, live):
+        self.live, self.probe, self.sign, self.headers = live, uuid.uuid4().hex, None, {}
+
+    @staticmethod
+    async def words(response):
+        """An error answer as (status, error code, words), the words without the session id and method they name,
+        and the words as the server sent them."""
+        request = response.request
+        text, code = (await response.aread()).decode('utf-8', 'replace'), None
+        try:
+            error = json.loads(text)['error']
+            code, text = error['code'], str(error['message'])
+        except Exception: pass
+        try: method = json.loads(request.content).get('method')
+        except Exception: method = None
+        said = text = text[:300]
+        for part in (request.headers.get('mcp-session-id'), method):
+            if part: text = text.replace(part, '')
+        return (response.status_code, code, text), said
+
+    async def see(self, response):
+        """Response hook of the connection's HTTP client."""
+        request = response.request
+        session = request.headers.get('mcp-session-id')
+        if request.method != 'POST' or not session or session == self.probe: return
+        self.headers = {name: request.headers[name] for name in ('accept', 'mcp-protocol-version') if name in request.headers}
+        if response.status_code < 400: return
+        sign, said = await self.words(response)
+        # Before the server's own answer is known, and for a server that gave none: the protocol's 404, unless it
+        # carries an error about something else (a method or a resource that is missing).
+        if sign != self.sign and not (sign[0] == 404 and sign[1] in (None, -32600, -32001)): return
+        self.live['gone'] = said or 'HTTP %d' % sign[0]
+        response.status_code = 404
+        response.headers['content-type'] = 'text/plain'
+
+    async def learn(self, client, url):
+        if not self.headers: return  # The server gave no session, so it has none to forget.
+        try:
+            async with asyncio.timeout(5):
+                async with client.stream('POST', url, json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}, headers={**self.headers, 'mcp-session-id': self.probe}) as response:
+                    if response.status_code in (400, 404, 410): self.sign = (await self.words(response))[0]
+        except Exception: pass  # A server that does not answer this is judged by the protocol's 404 alone.
+
+
 class Connections:
     def __init__(self, root, namespace):
         from security import install_codec
@@ -213,13 +266,15 @@ class Connections:
                     if config.get('url'):
                         auth = get_manager().get_or_build_provider(key, config['url'], config.get('oauth')) if config.get('auth') == 'oauth' else None
                         httpx = sdk_httpx()
-                        client = await stack.enter_async_context(httpx.AsyncClient(headers=config.get('headers'), auth=auth, timeout=httpx.Timeout(30, read=300), follow_redirects=False))
+                        forgotten = None if config.get('type') == 'sse' else Forgotten(live)
+                        client = await stack.enter_async_context(httpx.AsyncClient(headers=config.get('headers'), auth=auth, timeout=httpx.Timeout(30, read=300), follow_redirects=False, event_hooks={'response': [forgotten.see]} if forgotten else None))
                         if config.get('type') == 'sse':
                             from mcp.client.sse import sse_client
                             streams = await stack.enter_async_context(sse_client(config['url'], headers=config.get('headers'), auth=auth, httpx_client_factory=lambda **kw: httpx.AsyncClient(**kw, follow_redirects=False)))
                         else:
                             streams = await stack.enter_async_context(streamable_http_client(config['url'], http_client=client))
                     else:
+                        forgotten = None
                         env = _build_safe_env(config.get('env'))
                         command, env = _resolve_stdio_command(config['command'], env)
                         params = StdioServerParameters(command=command, args=config.get('args', []), env=env, cwd=config.get('cwd'))
@@ -236,6 +291,7 @@ class Connections:
                         if not cursor: break
                         if cursor in seen: raise ValueError('Server repeated a tools cursor.')
                         seen.add(cursor)
+                    if forgotten: await forgotten.learn(client, config['url'])
                     live.update(session=session, tools=tools, status='Connected')
                     if flow: flow.mark_approved()
                     live['ready'].set(); emit({'event': 'changed'})
@@ -247,6 +303,8 @@ class Connections:
             # ExceptionGroup's short str often hides the actionable leaf error.
             while isinstance(error, BaseExceptionGroup) and error.exceptions: error = error.exceptions[0]
             live['error'] = redact_registered_vault_values(str(error))[:1000] or 'Connection failed.'
+            # A server that forgets a session it has just given says so in its own words.
+            if live.get('gone') and str(error) == Forgotten.GONE[1]: live['error'] = redact_registered_vault_values('The server did not keep the new session: ' + live['gone'])
             # The CLI hint in this error means nothing here; the saved grant is missing or expired. A connection
             # opened by Sign in keeps its flow for life, so one that had connected is past its sign-in.
             connected = live['ready'].is_set()
@@ -359,18 +417,18 @@ class Connections:
                         reason = 'Sign-in needed. Open Settings > MCP and press Sign in.' + await self.sign_in_cause(key, live.get('note'))
                         await self.fail(live, reason)
                         raise RuntimeError(reason) from error
-                    # -32600 is the server refusing the request itself. It is taken at its word: Unreal answers a
-                    # ping on a session it has forgotten, so a ping says nothing about the session. A second
-                    # refusal, on the new session, is the server's answer to the call.
-                    refused = isinstance(leaf, MCPError) and leaf.code == -32600
-                    if refused and not again: raise
+                    # The server has forgotten this session and says so in its own way (Forgotten). It is taken at
+                    # its word: Unreal answers a ping on a session it has forgotten, so a ping says nothing about
+                    # the session. A second refusal, on the new session, is the server's answer to the call.
+                    refused = isinstance(leaf, MCPError) and (leaf.code, leaf.message) == Forgotten.GONE
+                    if refused and not again: raise RuntimeError('The server refused the call on a new session too: ' + (live.get('gone') or leaf.message)) from error
                     if not refused and await self.answers(live): raise
                     # A connection that ended by itself gives its own reason, which says more than "Connection
                     # closed": a sign-in that could not be renewed, for one. The row keeps it until the next use.
                     if not refused: await asyncio.wait({live['task']}, timeout=3)
                     if live.get('error') and live['task'].done(): raise RuntimeError(live['error']) from error
-                    # The server has forgotten this session: it was restarted (Unreal answers 404 "Unknown session
-                    # id ... client should reinitialize"), or the session ran out. The next use starts a new one.
+                    # The session is gone: the server was restarted (Unreal answers 404 "Unknown session id ... client
+                    # should reinitialize"), the session ran out, or the server went away. The next use starts a new one.
                     await self.retire(key, live)
                     # A refused call has not run, so it runs once on the new session. After any other failure the
                     # outcome is unknown and the call is his to repeat.
