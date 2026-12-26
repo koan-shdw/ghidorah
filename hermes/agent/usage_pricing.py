@@ -273,22 +273,27 @@ _OFFICIAL_DOCS_PRICING[("openai", "gpt-6-astra")] = _snap(
 
 # GPT-6 Sol / Luna (the 5.6 Sol/Luna successors): same 272K whole-request tier as Astra
 # (2x input + cache, 1.5x output). Cache write = 1.25x input, cache read = 0.10x input.
-# Terra has no published model page yet, so it deliberately has no row.
-for _slug, _inp, _out, _read, _write, _inp_above, _out_above, _read_above, _write_above in (
-    ("gpt-6-sol", "2.00", "10.00", "0.20", "2.50", "4.00", "15.00", "0.40", "5.00"),
-    ("gpt-6-luna", "0.10", "0.50", "0.01", "0.125", "0.20", "0.75", "0.02", "0.25"),
+# The point releases (gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-sol, gpt-6.1-terra) are from their own model pages,
+# read 2026-12-26: cache read is 0.05x input there, and the same 272K whole-request tier applies.
+for _slug, _version, _inp, _out, _read, _write, _inp_above, _out_above, _read_above, _write_above in (
+    ("gpt-6-sol", "openai-gpt-6-tiers-2026-09", "2.00", "10.00", "0.20", "2.50", "4.00", "15.00", "0.40", "5.00"),
+    ("gpt-6-luna", "openai-gpt-6-tiers-2026-09", "0.10", "0.50", "0.01", "0.125", "0.20", "0.75", "0.02", "0.25"),
+    ("gpt-6.3-astra", "openai-gpt-6-point-releases-2026-12", "8.00", "40.00", "0.40", "10.00", "16.00", "60.00", "0.80", "20.00"),
+    ("gpt-6.2-sol", "openai-gpt-6-point-releases-2026-12", "2.00", "10.00", "0.10", "2.50", "4.00", "15.00", "0.20", "5.00"),
+    ("gpt-6.1-sol", "openai-gpt-6-point-releases-2026-12", "2.00", "10.00", "0.10", "2.50", "4.00", "15.00", "0.20", "5.00"),
+    ("gpt-6.1-terra", "openai-gpt-6-point-releases-2026-12", "1.00", "5.00", "0.05", "1.25", "2.00", "7.50", "0.10", "2.50"),
 ):
     _OFFICIAL_DOCS_PRICING[("openai", _slug)] = _snap(
         _inp, _out, _read, _write,
         url=f"https://developers.openai.com/api/docs/models/{_slug}",
-        version="openai-gpt-6-tiers-2026-09",
+        version=_version,
         tier_threshold_tokens=272_000,
         input_cost_per_million_above=Decimal(_inp_above),
         output_cost_per_million_above=Decimal(_out_above),
         cache_read_cost_per_million_above=Decimal(_read_above),
         cache_write_cost_per_million_above=Decimal(_write_above),
     )
-del _slug, _inp, _out, _read, _write, _inp_above, _out_above, _read_above, _write_above
+del _slug, _version, _inp, _out, _read, _write, _inp_above, _out_above, _read_above, _write_above
 
 # Context-tiered Gemini Pro: above 200k prompt tokens the *_above rates apply to
 # the whole request (see PricingEntry).

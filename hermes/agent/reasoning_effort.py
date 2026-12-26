@@ -33,10 +33,16 @@ CODEX_GPT56_EFFORTS: tuple[str, ...] = ("none", "low", "medium", "high", "xhigh"
 CODEX_LEGACY_EFFORTS: tuple[str, ...] = ("none", "low", "medium", "high", "xhigh")
 # GPT-6 Astra is account-gated and its Responses API accepts no disable/minimal
 # wire level; callers normalize those requests to ``low`` at the transport boundary.
+# The Sol point releases share the set: gpt-6.1-sol lists low..max, and for gpt-6.2-sol "The API
+# rejects requests that set reasoning effort to none" (developers.openai.com/api/docs/models/<id>,
+# read 2026-12-26).
 CODEX_ASTRA_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
-ASTRA_MODEL_IDS: frozenset[str] = frozenset({"gpt-6-astra", "gpt-6-astra-900k"})
-#: GPT-6 Sol/Terra/Luna (the 5.6 successors; ``-pro``/``-900k``/dated snapshots share the prefix).
-GPT6_TIER_PREFIXES: tuple[str, ...] = ("gpt-6-sol", "gpt-6-luna")
+#: The GPT-6 line: ``gpt-6-<tier>`` and its point releases ``gpt-6.N-<tier>`` (gpt-6.3-astra,
+#: gpt-6.2-sol, gpt-6.1-sol, gpt-6.1-terra), with any ``-pro``/``-900k``/dated suffix. A point release takes
+#: its tier's newest known rules; before this an unlisted one fell back to the gpt-5.5 rules.
+_GPT6_SLUG_RE = re.compile(r"^gpt-6(?:\.(\d+))?-(astra|sol|terra|luna)(?:-(.+))?$")
+#: First Sol point release whose API rejects ``none`` (gpt-6-sol and gpt-6.1-terra accept it).
+_SOL_NO_DISABLE_FROM = 1
 DAYBREAK_MODEL_IDS: frozenset[str] = frozenset(
     {"gpt-daybreak-blue-latest", "gpt-daybreak-blue-latest-900k"}
 )
@@ -74,6 +80,46 @@ GLM52_OVERRIDES: dict[str, str] = {"xhigh": "max"}
 # reasoning-token scaling (low=4, medium=11, : high=98, max=125 on the probe prompt).
 GLM53_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "max")
 GLM53_OVERRIDES: dict[str, str] = {"xhigh": "max"}
+#: GLM-5.4, and GLM-5.3 on the standard API: exactly low/high/max, and thinking cannot be switched
+#: off ("only max, high and low are supported. Any other input will result in an error",
+#: docs.z.ai/guides/capabilities/thinking, read 2026-12-26). The Coding Plan endpoint maps the
+#: other levels itself (medium → high, xhigh → max), which is the mapping used here.
+GLM54_EFFORTS: tuple[str, ...] = ("low", "high", "max")
+GLM54_OVERRIDES: dict[str, str] = {"medium": "high", "xhigh": "max"}
+
+#: Mistral Large 4: low/medium/high, and it "does not accept none, minimal, xhigh, or max"
+#: (docs.mistral.ai/inference/conversations/reasoning, read 2026-12-26).
+MISTRAL_LARGE4_EFFORTS: tuple[str, ...] = ("low", "medium", "high")
+
+#: Qwen4 on Alibaba Model Studio: low/high/xhigh; the service's own mapping is medium → high and
+#: max → xhigh (alibabacloud.com/help/en/model-studio/qwen4-max, read 2026-12-26).
+QWEN4_EFFORTS: tuple[str, ...] = ("low", "high", "xhigh")
+QWEN4_OVERRIDES: dict[str, str] = {"medium": "high", "max": "xhigh"}
+
+#: Gemini 4 thinking levels (ai.google.dev/gemini-api/docs/thinking, read 2026-12-26): Carbon takes
+#: low/medium/high, Neon and Hydrogen add xhigh, Helium adds minimal and xhigh. Another
+#: ``gemini-4-*`` chat model takes Carbon's three, which Google's Gemini 4 guide gives for every one.
+GEMINI4_EFFORTS: tuple[str, ...] = ("low", "medium", "high")
+GEMINI4_XHIGH_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh")
+GEMINI_HELIUM_EFFORTS: tuple[str, ...] = ("minimal", "low", "medium", "high", "xhigh")
+
+
+def gemini4_thinking_levels(model: Optional[str]) -> Optional[tuple[str, ...]]:
+    """Thinking levels of a Gemini 4 chat model (``gemini-helium`` is one), else None. The Live
+    models are WebSocket-only and take no level here."""
+    name = (model or "").strip().lower().rsplit("/", 1)[-1]
+    if name.startswith("gemini-helium"):
+        return GEMINI_HELIUM_EFFORTS
+    if not name.startswith("gemini-4-") or "live" in name:
+        return None
+    return GEMINI4_XHIGH_EFFORTS if name.startswith(("gemini-4-neon", "gemini-4-hydrogen")) else GEMINI4_EFFORTS
+
+
+def mistral_supported_efforts(model: Optional[str]) -> Optional[tuple[str, ...]]:
+    """Mistral Large 4 (``mistral-large-4``, ``mistral-large-4-0``, ``mistral-large-latest``) takes
+    a level; None for every other Mistral model, whose request stays as it was."""
+    name = (model or "").strip().lower().rsplit("/", 1)[-1]
+    return MISTRAL_LARGE4_EFFORTS if name == "mistral-large-latest" or name.startswith("mistral-large-4") else None
 
 #: DeepSeek V4 OpenAI-compat endpoint; ``xhigh`` requests the top tier.
 DEEPSEEK_V4_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "max")
@@ -87,11 +133,20 @@ OLLAMA_CLOUD_OVERRIDES: dict[str, str] = {"xhigh": "max"}
 META_AI_EFFORTS: tuple[str, ...] = ("minimal", "low", "medium", "high", "xhigh")
 
 
+def gpt6_tier(model: Optional[str]) -> Optional[tuple[str, int, str]]:
+    """``(tier, point release, suffix)`` of a GPT-6 line slug, ``vendor/`` prefix ignored:
+    ``openai/gpt-6.2-sol-pro`` → ``("sol", 2, "pro")``, ``gpt-6-astra`` → ``("astra", 0, "")``.
+    None for every other model. The single home for the slug shape."""
+    match = _GPT6_SLUG_RE.match((model or "").strip().lower().rsplit("/", 1)[-1])
+    return (match.group(2), int(match.group(1) or 0), match.group(3) or "") if match else None
+
+
 def is_astra_model(model: Optional[str]) -> bool:
-    """``gpt-6-astra`` or its Hermes-side ``-900k`` picker alias, with or without a ``vendor/`` prefix.
-    The single home for the slug set: picker gating, effort vocabulary and the request sanitizer all
-    key off it, so a new Astra alias is one edit."""
-    return (model or "").strip().lower().rsplit("/", 1)[-1] in ASTRA_MODEL_IDS
+    """``gpt-6-astra``, a point release of it (``gpt-6.3-astra``) or the Hermes-side ``-900k`` picker
+    alias, with or without a ``vendor/`` prefix; never ``-pro`` or a relay's speed-tier slug. Picker
+    gating, effort vocabulary and the request sanitizer all key off it."""
+    tier = gpt6_tier(model)
+    return tier is not None and tier[0] == "astra" and tier[2] in ("", "900k")
 
 
 def codex_supported_efforts(model: Optional[str]) -> tuple[str, ...]:
@@ -99,9 +154,12 @@ def codex_supported_efforts(model: Optional[str]) -> tuple[str, ...]:
     if is_astra_model(model):
         return CODEX_ASTRA_EFFORTS
     bare = (model or "").strip().lower().rsplit("/", 1)[-1]
+    tier = gpt6_tier(bare)
+    if tier is not None and tier[0] == "sol" and tier[1] >= _SOL_NO_DISABLE_FROM:
+        return CODEX_ASTRA_EFFORTS
     return (
         CODEX_GPT56_EFFORTS
-        if "gpt-5.6" in bare or bare.startswith(GPT6_TIER_PREFIXES) or bare in DAYBREAK_MODEL_IDS
+        if "gpt-5.6" in bare or (tier is not None and tier[0] != "astra") or bare in DAYBREAK_MODEL_IDS
         else CODEX_LEGACY_EFFORTS
     )
 

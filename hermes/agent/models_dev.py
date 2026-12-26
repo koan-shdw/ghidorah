@@ -642,6 +642,22 @@ _BUILTIN_MODEL_METADATA: Dict[Tuple[str, str], Dict[str, Any]] = {
         "reasoning": True,
         "family": "gpt-6",
     },
+    # The point releases, from developers.openai.com/api/docs/models/<id> (read 2026-12-26), so
+    # images go in as images even while models.dev has not indexed the id yet.
+    ("openai", "gpt-6.3-astra"): {
+        "limit": {"context": 1_050_000, "output": 128_000},
+        "modalities": {"input": ["text", "image", "audio"], "output": ["text"]},
+        "tool_call": True,
+        "reasoning": True,
+        "family": "gpt-6",
+    },
+    **{("openai", _slug): {
+        "limit": {"context": 1_050_000, "output": 128_000},
+        "modalities": {"input": ["text", "image"], "output": ["text"]},
+        "tool_call": True,
+        "reasoning": True,
+        "family": "gpt-6",
+    } for _slug in ("gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra")},
     # Native DeepSeek V4.1-Flash is multimodal (https://api-docs.deepseek.com/guides/vision).
     # models.dev lagged the 2026-09-10 rename; without this, a cold/empty cache treats
     # ``deepseek-flash`` as unknown → image_input_mode falls through to lossy text.

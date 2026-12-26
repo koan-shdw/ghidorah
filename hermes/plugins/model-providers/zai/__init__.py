@@ -1,7 +1,7 @@
 """ZAI / GLM provider profile.
 
 GLM-4.5+ defaults to thinking ON, so ``reasoning_config`` is translated to
-``extra_body.thinking``; GLM-5.2/5.3 also take a native ``reasoning_effort``.
+``extra_body.thinking``; GLM-5.2/5.3/5.4 also take a native ``reasoning_effort``.
 """
 
 import re
@@ -13,8 +13,9 @@ from providers.base import ProviderProfile
 
 _GLM_VERSION_RE = re.compile(r"^glm-(\d+)(?:\.(\d+))?")
 # Alias spellings seen on relays (Fireworks ``glm-5p2``, ``zai-org-glm-5-2``…).
+_GLM_5_4_TOKENS = ("glm-5.4", "glm-5-4", "glm-5p4")
 _GLM_5_3_TOKENS = ("glm-5.3", "glm-5-3", "glm-5p3")
-_GLM_5_2_TOKENS = ("glm-5.2", "glm-5-2", "glm-5p2") + _GLM_5_3_TOKENS
+_GLM_5_2_TOKENS = ("glm-5.2", "glm-5-2", "glm-5p2") + _GLM_5_3_TOKENS + _GLM_5_4_TOKENS
 
 
 def _model_supports_thinking(model: str | None) -> bool:
@@ -28,13 +29,28 @@ def _has_token(model: str | None, tokens: tuple[str, ...]) -> bool:
     return any(token in m for token in tokens)
 
 
-def _glm_5_2_reasoning_effort(reasoning_config: dict | None, *, model: str | None = None) -> str | None:
-    """Hermes effort -> GLM vocabulary (5.2: high/max; 5.3: low..max). Below-floor
-    efforts clamp to the floor; disabled/unset leaves the server default."""
+def _always_thinks(model: str | None) -> bool:
+    """GLM-5.3 and 5.4: "thinking cannot be disabled" (docs.z.ai, read 2026-12-26)."""
+    return _has_token(model, _GLM_5_3_TOKENS + _GLM_5_4_TOKENS)
+
+
+def _glm_5_2_reasoning_effort(
+    reasoning_config: dict | None, *, model: str | None = None, base_url: str | None = None,
+) -> str | None:
+    """Hermes effort -> GLM vocabulary (5.2: high/max; 5.3: low..max on the Coding Plan address,
+    low/high/max on the standard API; 5.4: low/high/max). Below-floor efforts clamp to the floor;
+    unset leaves the server default, and so does disabled on a model that can switch thinking off."""
+    if _always_thinks(model) and isinstance(reasoning_config, dict) and (
+        reasoning_config.get("enabled") is False or str(reasoning_config.get("effort") or "").lower() == "none"
+    ):
+        return "low"
     effort = re_.requested_effort(reasoning_config)
     if effort is None or effort == "none":
         return None
-    if _has_token(model, _GLM_5_3_TOKENS):
+    standard_api = bool(base_url) and "/api/coding/" not in str(base_url)
+    if _has_token(model, _GLM_5_4_TOKENS) or (standard_api and _has_token(model, _GLM_5_3_TOKENS)):
+        efforts, overrides, floor = re_.GLM54_EFFORTS, re_.GLM54_OVERRIDES, "low"
+    elif _has_token(model, _GLM_5_3_TOKENS):
         efforts, overrides, floor = re_.GLM53_EFFORTS, re_.GLM53_OVERRIDES, "low"
     else:
         efforts, overrides, floor = re_.GLM52_EFFORTS, re_.GLM52_OVERRIDES, "high"
@@ -55,10 +71,10 @@ class ZaiProfile(ProviderProfile):
             return extra_body, top_level
         # Only emit when the user expressed a preference (server default = enabled).
         if isinstance(reasoning_config, dict):
-            enabled = reasoning_config.get("enabled") is not False
+            enabled = reasoning_config.get("enabled") is not False or _always_thinks(model)
             extra_body["thinking"] = {"type": "enabled" if enabled else "disabled"}
         if is_5_2:
-            effort = _glm_5_2_reasoning_effort(reasoning_config, model=model)
+            effort = _glm_5_2_reasoning_effort(reasoning_config, model=model, base_url=context.get("base_url"))
             if effort is not None:
                 top_level["reasoning_effort"] = effort
         return extra_body, top_level

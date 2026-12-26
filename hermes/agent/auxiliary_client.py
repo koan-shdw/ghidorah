@@ -618,9 +618,11 @@ def _is_codex_gpt54_or_gpt55(model: Optional[str], provider: Optional[str] = Non
         return False
     if "astra" in bare:
         return "900k" not in bare
-    return bare == "gpt-daybreak-blue-latest" or any(
+    from agent.reasoning_effort import gpt6_tier
+    # gpt-6 Sol/Terra/Luna and their point releases (gpt-6.2-sol, gpt-6.1-sol, gpt-6.1-terra) by tier, not by name.
+    return bare == "gpt-daybreak-blue-latest" or gpt6_tier(bare) is not None or any(
         bare == fam or bare.startswith(fam + "-") or bare.startswith(fam + ".")
-        for fam in ("gpt-5.4", "gpt-5.5", "gpt-5.6", "gpt-6-sol", "gpt-6-luna"))
+        for fam in ("gpt-5.4", "gpt-5.5", "gpt-5.6"))
 
 
 def _codex_route_bare_model(model: Optional[str], provider: Optional[str]) -> Optional[str]:

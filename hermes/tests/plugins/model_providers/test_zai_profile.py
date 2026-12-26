@@ -182,6 +182,49 @@ class TestZaiGLM53ReasoningEffort:
         assert top_level == {"reasoning_effort": "high"}
 
 
+class TestZaiGLM54ReasoningEffort:
+    """GLM-5.4, and GLM-5.3 on the standard API: "only max, high and low are supported. Any other
+    input will result in an error", and "thinking cannot be disabled" (docs.z.ai, read 2026-12-26).
+    The Coding Plan's own mapping is medium → high and xhigh → max."""
+
+    STANDARD = "https://api.z.ai/api/paas/v4"
+    CODING = "https://api.z.ai/api/coding/paas/v4"
+
+    @pytest.mark.parametrize(
+        ("effort", "expected"),
+        [("minimal", "low"), ("low", "low"), ("medium", "high"), ("high", "high"), ("xhigh", "max"), ("max", "max")],
+    )
+    def test_glm_5_4_sends_only_low_high_max(self, zai_profile, effort, expected):
+        for base_url in (None, self.STANDARD, self.CODING):
+            extra_body, top_level = zai_profile.build_api_kwargs_extras(
+                reasoning_config={"enabled": True, "effort": effort}, model="glm-5.4", base_url=base_url)
+            assert extra_body == {"thinking": {"type": "enabled"}}
+            assert top_level == {"reasoning_effort": expected}
+
+    @pytest.mark.parametrize("model", ["z-ai/glm-5.4", "glm-5-4", "glm-5p4", "glm-5.4-flash"])
+    def test_glm_5_4_alias_spellings(self, zai_profile, model):
+        _, top_level = zai_profile.build_api_kwargs_extras(
+            reasoning_config={"enabled": True, "effort": "medium"}, model=model)
+        assert top_level == {"reasoning_effort": "high"}
+
+    def test_glm_5_3_medium_becomes_high_on_the_standard_api_only(self, zai_profile):
+        sent = {}
+        for base_url in (self.STANDARD, self.CODING):
+            _, top_level = zai_profile.build_api_kwargs_extras(
+                reasoning_config={"enabled": True, "effort": "medium"}, model="glm-5.3", base_url=base_url)
+            sent[base_url] = top_level["reasoning_effort"]
+        assert sent == {self.STANDARD: "high", self.CODING: "medium"}
+
+    @pytest.mark.parametrize("model", ["glm-5.3", "glm-5.4"])
+    @pytest.mark.parametrize("config", [{"enabled": False}, {"enabled": True, "effort": "none"}])
+    def test_thinking_is_never_switched_off(self, zai_profile, model, config):
+        """A switched-off ask runs at the lowest level instead of an error."""
+        extra_body, top_level = zai_profile.build_api_kwargs_extras(
+            reasoning_config=config, model=model, base_url=self.STANDARD)
+        assert extra_body == {"thinking": {"type": "enabled"}}
+        assert top_level == {"reasoning_effort": "low"}
+
+
 class TestZaiModelGating:
     """GLM 4.5+ get thinking; earlier GLM models are left untouched."""
 

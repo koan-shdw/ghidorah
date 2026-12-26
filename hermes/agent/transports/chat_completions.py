@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from agent.lmstudio_reasoning import resolve_lmstudio_effort
 from agent.reasoning_effort import (
     KIMI_K3_EFFORTS, KIMI_K3_OVERRIDES, OPENAI_COMPAT_WIRE_EFFORTS, TOKENHUB_EFFORTS, clamp_effort,
-    clamp_reasoning_config, kimi_supported_efforts, requested_effort,
+    clamp_reasoning_config, gemini4_thinking_levels, kimi_supported_efforts, requested_effort,
 )
 from agent.message_sanitization import normalize_finish_reason as _normalize_finish_reason
 from agent.moonshot_schema import is_moonshot_model, sanitize_moonshot_tools
@@ -200,8 +200,17 @@ def _build_gemini_thinking_config(model: str, reasoning_config: dict | None) -> 
             thinking_config["thinkingLevel"] = (
                 "low" if effort in {"minimal", "low"} else "high" if effort in _HIGH_EFFORTS else "medium"
             )
+        elif normalized_model.startswith("gemini-3.1-pro"):
+            # 3.1 Pro added medium (ai.google.dev/gemini-api/docs/thinking, read 2026-12-26).
+            thinking_config["thinkingLevel"] = clamp_effort(effort, ("low", "medium", "high"))
         elif "pro" in normalized_model:
             thinking_config["thinkingLevel"] = "high" if effort in _HIGH_EFFORTS else "low"
+    else:
+        # Gemini 4 (Carbon, Neon, Hydrogen, Helium): before this no level was sent, so every
+        # request ran at the model's default whatever was picked.
+        levels = gemini4_thinking_levels(normalized_model)
+        if levels:
+            thinking_config["thinkingLevel"] = clamp_effort(effort, levels)
     return thinking_config
 
 

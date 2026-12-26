@@ -45,5 +45,58 @@ def test_gpt6_tiers_share_the_codex_900k_contract_with_56():
         assert codex_supported_efforts(f"openai/{base}") == CODEX_GPT56_EFFORTS
 
 
+# The point releases (gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-sol, gpt-6.1-terra) take their tier's rules. Before
+# this they matched no name and ran on the gpt-5.5 rules.
+
+def test_point_releases_are_read_as_their_tier():
+    from agent.reasoning_effort import gpt6_tier, is_astra_model
+
+    assert gpt6_tier("openai/gpt-6.2-sol-pro") == ("sol", 2, "pro")
+    assert gpt6_tier("gpt-6-astra") == ("astra", 0, "")
+    assert gpt6_tier("gpt-6.1-terra") == ("terra", 1, "")
+    for other in ("gpt-5.6-sol", "gpt-6", "gpt-6-solar", "gpt-60-sol", "gpt-6.x-sol", ""):
+        assert gpt6_tier(other) is None, other
+    for astra in ("gpt-6-astra", "gpt-6-astra-900k", "gpt-6.3-astra", "openai/gpt-6.3-astra"):
+        assert is_astra_model(astra), astra
+    for other in ("gpt-6-astra-pro", "gpt-6.3-astra-pro", "gpt-6-astra-fast", "gpt-6.2-sol", "astra"):
+        assert not is_astra_model(other), other
+
+
+def test_point_release_effort_levels():
+    from agent.reasoning_effort import CODEX_ASTRA_EFFORTS, CODEX_LEGACY_EFFORTS
+    from agent.transports.codex import _codex_efforts_for_route, _sanitize_astra_request_kwargs
+
+    assert codex_supported_efforts("gpt-6.3-astra") == CODEX_ASTRA_EFFORTS
+    # The Sol point releases take low..max only (their model pages); gpt-6-sol and gpt-6.1-terra accept "none".
+    assert codex_supported_efforts("gpt-6.2-sol") == CODEX_ASTRA_EFFORTS
+    assert codex_supported_efforts("gpt-6.1-sol") == CODEX_ASTRA_EFFORTS
+    assert codex_supported_efforts("gpt-6.1-terra") == CODEX_GPT56_EFFORTS
+    assert codex_supported_efforts("gpt-6-sol") == CODEX_GPT56_EFFORTS
+    assert codex_supported_efforts("gpt-6-astra-pro") == CODEX_LEGACY_EFFORTS  # unchanged
+    assert _codex_efforts_for_route("gpt-6.3-astra", None, is_codex_backend=True) == CODEX_ASTRA_EFFORTS
+    # On the official API the Astra contract applies to the point release too.
+    kwargs = {"reasoning": {"effort": "none"}, "temperature": 0.2, "prompt_cache_retention": "24h"}
+    _sanitize_astra_request_kwargs(kwargs, "gpt-6.3-astra", "https://api.openai.com/v1")
+    assert kwargs == {"reasoning": {"effort": "low"}}
+
+
+def test_point_release_context_pricing_and_metadata():
+    from agent.model_metadata import (
+        DEFAULT_CONTEXT_LENGTHS, _longest_key_match, _resolve_codex_oauth_context_length_with_source,
+    )
+    from agent.models_dev import _builtin_model_metadata
+    from agent.usage_pricing import _OFFICIAL_DOCS_PRICING
+
+    for slug in ("gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra"):
+        assert _longest_key_match(DEFAULT_CONTEXT_LENGTHS, slug) == (slug, 1_050_000), slug
+        assert _resolve_codex_oauth_context_length_with_source(slug) == (272_000, "fallback"), slug
+        assert _compression_threshold_for_model(slug, provider="openai-codex") == \
+            _compression_threshold_for_model("gpt-5.6-sol", provider="openai-codex"), slug
+        assert "image" in _builtin_model_metadata("openai", slug)["modalities"]["input"], slug
+        assert ("openai", slug) in _OFFICIAL_DOCS_PRICING, slug
+        # Not probed live on Codex, so no -900k variant is offered for them.
+        assert not is_codex_900k_base(slug), slug
+    astra = _OFFICIAL_DOCS_PRICING[("openai", "gpt-6.3-astra")]
+    assert (str(astra.input_cost_per_million), str(astra.output_cost_per_million)) == ("8.00", "40.00")
 
 

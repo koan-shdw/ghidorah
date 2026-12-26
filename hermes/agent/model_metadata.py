@@ -344,6 +344,8 @@ DEFAULT_CONTEXT_LENGTHS = {
     # Codex-OAuth-only and listed so "gpt-5" (400k) doesn't win.
     "gpt-6-astra": 1050000,  # also matches -pro (verified live on OpenRouter)
     "gpt-6-sol": 1050000, "gpt-6-luna": 1050000,  # -pro too (OpenRouter live 2026-09-22)
+    # Point releases, from their pages at developers.openai.com/api/docs/models/<id> (2026-12-26).
+    "gpt-6.3-astra": 1050000, "gpt-6.2-sol": 1050000, "gpt-6.1-sol": 1050000, "gpt-6.1-terra": 1050000,
     "gpt-5.6-luna": 1050000, "gpt-5.6-terra": 1050000, "gpt-5.6-sol": 1050000, "gpt-5.5": 1050000,
     "gpt-5.4-nano": 400000, "gpt-5.4-mini": 400000, "gpt-5.4": 1050000,
     "gpt-5.3-codex-spark": 128000, "gpt-5.1-chat": 128000, "gpt-5": 400000,
@@ -383,6 +385,7 @@ DEFAULT_CONTEXT_LENGTHS = {
     # -(non-)reasoning and -multi-agent variants; "grok" is the catch-all.
     "grok-composer": 200000, "grok-build-latest": 500000, "grok-build": 256000, "grok-code-fast": 256000,
     "grok-2-vision": 8192, "grok-4-fast": 2000000, "grok-4.20": 2000000,
+    "grok-4.7": 500000,  # docs.x.ai/docs/models, read 2026-12-26
     "grok-4.6": 500000, "grok-4.5": 500000, "grok-4.3": 1000000, "grok-4": 256000,
     "grok-3": 131072, "grok-2": 131072, "grok": 131072,
     # Kimi — K3 is 1 Mi (matches the endpoint-scoped override); older Kimi 256K.
@@ -410,7 +413,9 @@ DEFAULT_CONTEXT_LENGTHS = {
 # /v1/responses). Unlisted Grok models still reason natively but 400 on the
 # parameter, so callers must send no `reasoning` key rather than a default `medium`.
 # grok-4.5/4.6 accept low/medium/high (default high) but REJECT "none", unlike grok-4.3.
-_GROK_EFFORT_CAPABLE_PREFIXES = ("grok-3-mini", "grok-4.20-multi-agent", "grok-4.3", "grok-4.5", "grok-4.6")
+# grok-4.7 is from docs.x.ai/docs/guides/reasoning (read 2026-12-26, not probed live): it takes
+# the parameter, rejects "none" like 4.5/4.6, and "xhigh is available on grok-4.6 and later".
+_GROK_EFFORT_CAPABLE_PREFIXES = ("grok-3-mini", "grok-4.20-multi-agent", "grok-4.3", "grok-4.5", "grok-4.6", "grok-4.7")
 
 
 def grok_supports_reasoning_effort(model: str) -> bool:
@@ -438,6 +443,13 @@ def is_grok_46_family(model: str) -> bool:
     """Whether *model* is a Grok 4.6 family identifier."""
     name = (model or "").strip().lower().replace("_", "-").rsplit("/", 1)[-1]
     return name == "grok-4.6" or name.startswith("grok-4.6-")
+
+
+def grok_accepts_xhigh(model: str) -> bool:
+    """Grok 4.6 and 4.7: the models whose effort ladder reaches ``xhigh``. Only the ladder: fast
+    mode and Priority Processing stay keyed on :func:`is_grok_46_family`."""
+    name = (model or "").strip().lower().replace("_", "-").rsplit("/", 1)[-1]
+    return is_grok_46_family(model) or name == "grok-4.7" or name.startswith("grok-4.7-")
 
 
 # Claude models that accept ``speed: "fast"`` (https://platform.claude.com/docs/en/build-with-claude/fast-mode).
@@ -1738,6 +1750,9 @@ def _query_anthropic_context_length(model: str, base_url: str, api_key: Any) -> 
 # slugs). Fallback when the live probe fails; longest-key-first. gpt-5.3-codex-spark is listed so "gpt-5.3-codex" doesn't win.
 _CODEX_OAUTH_CONTEXT_FALLBACK: Dict[str, int] = {
     "gpt-6-astra": 272_000, "gpt-6-sol": 272_000, "gpt-6-luna": 272_000,
+    # Point releases carry their tier's 272K forward (not probed live): without a row a failed
+    # probe falls through to models.dev and then the 1.05M direct-API window in DEFAULT_CONTEXT_LENGTHS.
+    "gpt-6.3-astra": 272_000, "gpt-6.2-sol": 272_000, "gpt-6.1-sol": 272_000, "gpt-6.1-terra": 272_000,
     "gpt-5.1-codex-max": 272_000, "gpt-5.1-codex-mini": 272_000, "gpt-5.3-codex": 272_000,
     "gpt-5.3-codex-spark": 128_000, "gpt-5.2-codex": 272_000, "gpt-5.4-mini": 272_000,
     "gpt-5.6-sol": 272_000, "gpt-5.6-terra": 272_000, "gpt-5.6-luna": 272_000, "gpt-daybreak-blue-latest": 272_000,
