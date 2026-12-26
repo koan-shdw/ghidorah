@@ -13,6 +13,8 @@ type Runtime={chatId:string;model:string;session:ClaudeSession;rows:Set<string>;
 export interface NativeHooks {
  idle?:(chatId:string)=>void;
  warning?:(chatId:string,message:string)=>void;
+ // The servers whose tools are missing from the chat's Claude process, each with the reason; empty when all loaded.
+ mcp?:(chatId:string,failed:Record<string,string>)=>void;
  automatic?:(chatId:string,runtimeId:string,last:ClaudeRun|undefined,model:string)=>ReturnType<NonNullable<ClaudeSessionHooks['automatic']>>;
 }
 const live=(row:BackgroundProcess)=>['checking','running','stopping'].includes(row.status);
@@ -58,11 +60,16 @@ export class NativeSessions {
    event:event=>{
     if(event.type==='runtime.idle'){this.hooks.idle?.(chatId);this.notify();}
     else if(event.type==='runtime.warning')this.hooks.warning?.(chatId,event.message);
+    else if(event.type==='runtime.mcp')this.hooks.mcp?.(chatId,event.failed);
+    else if(event.type==='runtime.closed'){this.hooks.mcp?.(chatId,{});void this.event(event.runtimeId||id(),undefined,undefined,event,()=>undefined).catch(()=>{});}
     else void this.event(event.runtimeId||id(),undefined,undefined,event,()=>undefined).catch(()=>{});
    },
    automatic:info=>{const runtime=this.runtimes.get(info.runtimeId);const made=this.hooks.automatic?.(chatId,info.runtimeId,runtime?.last,info.model);if(made?.options.turnId)runtime?.rows.add(made.options.turnId);return made;},
   };
  }
+ // These connections are up (a test passed, a server came back): each live process that could not load their tools
+ // asks for them again.
+ mcpConnected(names:string[]){for(const runtime of this.runtimes.values())if(runtime.session.live)void runtime.session.relist(names).catch(()=>{});}
  position(id:string){try{return this.store.get<EnginePosition>('native-session',id);}catch{return undefined;}}
  session(id:string){const runtime=this.runtimes.get(id);if(!runtime)throw Error('The native task owner is unavailable.');return runtime.session;}
  async recover(){

@@ -313,6 +313,27 @@ export class ClaudeSession {
     }catch(error){await this.close();throw error;}finally{o.signal.removeEventListener('abort',abort);}
   }
   private initialized:any;
+  // Claude Code asks a server for its tools four times in its first two seconds and never again, and its
+  // mcp_reconnect refuses these servers; a tools/list_changed notice makes it ask again (tests/claude-session.e2e.ts
+  // on the stand-in, and proven on the installed 2.1.354 with no prompt sent).
+  // mcpFailed: the servers whose last tool list failed in this process, each with the reason.
+  private mcpFailed=new Map<string,string>();
+  private mcpWaits=new Map<string,(()=>void)[]>();
+  private mcpTold=false;
+  private listed(server:string,reason:string){
+    const before=this.mcpFailed.get(server);
+    if(reason)this.mcpFailed.set(server,reason);else this.mcpFailed.delete(server);
+    // The first answer is told too: it clears what an earlier process of this chat left on screen.
+    if(before!==(reason||undefined)||!this.mcpTold){this.mcpTold=true;this.hooks.event?.({type:'runtime.mcp',runtimeId:this.id,failed:Object.fromEntries(this.mcpFailed)});}
+    for(const done of this.mcpWaits.get(server)||[])done();this.mcpWaits.delete(server);
+  }
+  /** Asks Claude Code to list again the servers whose tools failed to load. wait: how long to hold for their answers. */
+  async relist(names?:string[],wait=0){
+    const failed=[...this.mcpFailed.keys()].filter(name=>!names||names.includes(name));if(!failed.length||!this.live)return;
+    const answers=failed.map(name=>new Promise<void>(resolve=>{this.mcpWaits.set(name,[...(this.mcpWaits.get(name)||[]),resolve]);}));
+    for(const name of failed)void this.command({subtype:'mcp_message',server_name:name,message:{jsonrpc:'2.0',method:'notifications/tools/list_changed'}}).catch(()=>{});
+    if(wait)await Promise.race([Promise.all(answers),new Promise(resolve=>setTimeout(resolve,wait))]);
+  }
   private fail(error:Error){for(const sent of this.sent.values())if(!sent.settled)this.settleSent(sent,error);void this.close();}
   async setMode(mode:Mode){await this.command({subtype:'set_permission_mode',mode:permissionModes[mode]});this.mode=mode;this.modeRevision++;}
   async stopTask(id:string){const task=this.tasks.get(id);if(!task)throw Error('This native task does not belong to this session.');if(task.execution&&!task.execution.settled)await this.cancelAgent(task.execution);else await this.command({subtype:'stop_task',task_id:id});}
@@ -384,6 +405,9 @@ export class ClaudeSession {
       do{status=await this.command({subtype:'mcp_status'});if(!options.mcp?.names.length||status.mcpServers?.length&&!status.mcpServers.some((s:any)=>s.status==='pending'))break;await new Promise(r=>setTimeout(r,250));}while(Date.now()<until);
       return {status:'completed',sessionId:this.sessionId,result:options.scrubber.value(status),models:this.models};
     }
+    // A server that was down when this process started gets another try with every message, so its tools are back
+    // as soon as it is. An idle chat holds the message for the answer; a server that is still down costs 2.5 s at most.
+    await this.relist(undefined,idle?2500:0);options.signal.throwIfAborted();
     let resolve!:(value:ClaudeResult)=>void,reject!:(error:Error)=>void;const answer=new Promise<ClaudeResult>((a,b)=>{resolve=a;reject=b;});void answer.catch(()=>{});
     const sent:Sent={id,options:{...options,turnId:id},state:'sent',settled:false,resolve,reject,abort:()=>{}};
     // His Stop on this message: the reply it is in stops; a message Claude has not taken yet is withdrawn.
@@ -527,7 +551,9 @@ export class ClaudeSession {
         entry.scope=scope;const o=scope?.options||this.initial;
         if(!o.mcp||scope?.cancelled||r.message?.method==='tools/call'&&scope?.settled||entry.controller.signal.aborted)throw Error('MCP exchange ended.');
         if(r.message?.method==='tools/call'&&await protectedClaudeTool(r.message.params?.arguments||{},o.dataRoot,location?.directory||scope!.directory,location?.worktree,r.message.params?.name))throw Error('Protected credential access is denied.');
-        respond({mcp_response:await o.mcp.handle(r.server_name,r.message,entry.controller.signal,location?.directory)});return;
+        const answer=await o.mcp.handle(r.server_name,r.message,entry.controller.signal,location?.directory);
+        if(r.message?.method==='tools/list')this.listed(r.server_name,answer?.error?String(answer.error.message||'The tool list failed.').replace(/^Error: /,''):'');
+        respond({mcp_response:answer});return;
       }
       if(!scope||scope.cancelled)throw Error('This tool has no active owning turn.');entry.scope=scope;const o=scope.options;
       if(r.subtype==='hook_callback')this.agentConfig(scope,undefined,r.input?.effort?.level,r.input?.permission_mode);
@@ -578,7 +604,7 @@ export class ClaudeSession {
         if(toolStarted){recordTool('failed',String(error));const tool=this.tools.get(r.input?.tool_use_id||r.tool_use_id);if(tool)tool.finished=true;}
         respond({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:this.initial.scrubber.text(String(error))}});
       }
-      else if(r.subtype==='mcp_message')respond({mcp_response:{jsonrpc:'2.0',id:r.message?.id??null,error:{code:-32603,message:'MCP request refused.'}}});
+      else if(r.subtype==='mcp_message'){if(r.message?.method==='tools/list')this.listed(r.server_name,this.initial.scrubber.text(String(error)).replace(/^Error: /,''));respond({mcp_response:{jsonrpc:'2.0',id:r.message?.id??null,error:{code:-32603,message:'MCP request refused.'}}});}
       else respond(r.subtype==='hook_callback'?{continue:false,stopReason:'App permission check failed.'}:{behavior:'deny',message:'App permission check failed.'});
     }finally{this.requests.delete(id);}
   }

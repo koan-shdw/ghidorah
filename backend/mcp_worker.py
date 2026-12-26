@@ -2,10 +2,13 @@
 import asyncio
 from contextlib import AsyncExitStack
 from collections import defaultdict
+import contextvars
 import json
+import logging
 import os
 from pathlib import Path
 import sys
+import time
 import uuid
 from urllib.parse import urlsplit, parse_qsl
 
@@ -25,6 +28,18 @@ def emit(value):
     print(json.dumps(scrub(value), ensure_ascii=False), flush=True)
 
 
+# The sign-in code says why a saved sign-in stopped working ("Token refresh failed: 400") only in its log, which
+# nobody reads here. Each connection keeps the last such line, and its status carries it.
+oauth_note = contextvars.ContextVar('oauth_note', default=None)
+
+
+class OAuthNotes(logging.Handler):
+    def emit(self, record):
+        note = oauth_note.get()
+        if note is not None and record.levelno >= logging.WARNING and record.name.startswith('tools.mcp_oauth'):
+            note[:] = [time.monotonic(), record.getMessage()]
+
+
 class Connections:
     def __init__(self, root, namespace):
         from security import install_codec
@@ -40,6 +55,7 @@ class Connections:
         self.live = {}
         self.flows = {}
         self.keep_grant = set()
+        self.retired = set()
         self.lock = asyncio.Lock()
         for key, record in self.records.items():
             try: self.register_secrets(self.resolve_config(key, record['config']))
@@ -187,6 +203,8 @@ class Connections:
         from tools.mcp_oauth import OAuthNonInteractiveError, suppress_interactive_oauth
         from tools.mcp_dashboard_oauth import dashboard_oauth_flow
         from agent.redact import redact_registered_vault_values
+        note = live['note'] = []
+        oauth_note.set(note)
         try:
             config = self.resolve_config(key, self.records[key]['config'])
             self.register_secrets(config)
@@ -225,17 +243,62 @@ class Connections:
         except asyncio.CancelledError:
             raise
         except Exception as error:
+            if live['stop'].is_set() and live.get('error'): return  # Ended by fail(): its reason stays.
             # ExceptionGroup's short str often hides the actionable leaf error.
             while isinstance(error, BaseExceptionGroup) and error.exceptions: error = error.exceptions[0]
             live['error'] = redact_registered_vault_values(str(error))[:1000] or 'Connection failed.'
-            # The CLI hint in this error means nothing here; the saved grant is missing or expired.
-            if isinstance(error, OAuthNonInteractiveError) and not flow: live['error'] = 'Sign-in needed. Open Settings > MCP and press Sign in.'
+            # The CLI hint in this error means nothing here; the saved grant is missing or expired. A connection
+            # opened by Sign in keeps its flow for life, so one that had connected is past its sign-in.
+            connected = live['ready'].is_set()
+            if isinstance(error, OAuthNonInteractiveError) and (connected or not flow): live['error'] = 'Sign-in needed. Open Settings > MCP and press Sign in.' + await self.sign_in_cause(key, note)
             live['status'] = live['error']
-            if flow: flow.mark_error(live['error'])
+            if flow and not connected: flow.mark_error(live['error'])
         finally:
             live['ready'].set()
             live.pop('session', None)
             emit({'event': 'changed'})
+
+    @staticmethod
+    async def sign_in_cause(key, note):
+        """Why the saved sign-in could not be used: the sign-in code's own last warning, or what the saved grant lacks."""
+        from agent.redact import redact_registered_vault_values
+        if note and time.monotonic() - note[0] < 60: return ' Cause: ' + redact_registered_vault_values(str(note[1]))[:200].rstrip('. ') + '.'
+        try:
+            from tools.mcp_oauth import HermesTokenStorage
+            tokens = await HermesTokenStorage(key).get_tokens()
+            if tokens is None: return ' Cause: no sign-in is saved.'
+            if not tokens.refresh_token: return ' Cause: the server refused the saved sign-in and gave no way to renew it.'
+        except Exception: pass
+        return ''
+
+    @staticmethod
+    async def answers(live):
+        """Whether the server still answers on this session. A busy server is not a gone one, and a server
+        without ping still answers that it has none."""
+        from mcp.shared.exceptions import MCPError
+        session = live.get('session')
+        if not session: return False
+        try: await asyncio.wait_for(session.send_ping(), 10)
+        except asyncio.TimeoutError: return True
+        except MCPError as error: return error.code == -32601
+        except Exception: return False
+        return True
+
+    @staticmethod
+    async def fail(live, reason):
+        """End a connection that cannot be used again and leave its reason on the row; the next use tries afresh."""
+        live['error'] = live['status'] = reason
+        live['stop'].set()
+        await asyncio.wait({live['task']}, timeout=12)
+
+    async def retire(self, key, dead):
+        """Drop a connection whose server no longer answers on it, so the next use opens a new one."""
+        async with self.gates[key]:
+            if self.live.get(key) is not dead: return
+            self.live.pop(key)
+            dead['stop'].set()
+            self.retired.add(dead['task']); dead['task'].add_done_callback(self.retired.discard)
+            await asyncio.wait({dead['task']}, timeout=12)
 
     async def close(self, key):
         async with self.gates[key]:
@@ -276,14 +339,40 @@ class Connections:
             return self.rows()
         if operation == 'tools': return (await self.connect(key))['tools']
         if operation == 'call':
+            from mcp.shared.exceptions import MCPError
+            from tools.mcp_oauth import OAuthNonInteractiveError
             live = await self.connect(key)
-            if args['name'] not in {tool['name'] for tool in live['tools']}: raise ValueError('Tool not found.')
-            task = asyncio.current_task(); live['calls'].add(task)
-            try:
-                from agent.redact import redact_registered_vault_values
-                result = await live['session'].call_tool(args['name'], args.get('arguments', {}))
-                return scrub(result.model_dump(mode='json', by_alias=True, exclude_none=True))
-            finally: live['calls'].discard(task)
+            for again in (True, False):
+                if args['name'] not in {tool['name'] for tool in live['tools']}: raise ValueError('Tool not found.')
+                task = asyncio.current_task(); live['calls'].add(task)
+                oauth_note.set(live.get('note'))  # A request's sign-in work runs in the caller's context.
+                try:
+                    result = await live['session'].call_tool(args['name'], args.get('arguments', {}))
+                    return scrub(result.model_dump(mode='json', by_alias=True, exclude_none=True))
+                except Exception as error:
+                    live['calls'].discard(task)
+                    leaf = error
+                    while isinstance(leaf, BaseExceptionGroup) and leaf.exceptions: leaf = leaf.exceptions[0]
+                    if isinstance(leaf, OAuthNonInteractiveError) or 'hermes mcp login' in str(leaf):
+                        # The sign-in ran out with the connection open and could not be renewed. The connection
+                        # ends with that reason on its row, in place of the CLI hint that means nothing here.
+                        reason = 'Sign-in needed. Open Settings > MCP and press Sign in.' + await self.sign_in_cause(key, live.get('note'))
+                        await self.fail(live, reason)
+                        raise RuntimeError(reason) from error
+                    if await self.answers(live): raise
+                    refused = isinstance(error, MCPError) and error.code == -32600
+                    # A connection that ended by itself gives its own reason, which says more than "Connection
+                    # closed": a sign-in that could not be renewed, for one. The row keeps it until the next use.
+                    if not refused: await asyncio.wait({live['task']}, timeout=3)
+                    if live.get('error') and live['task'].done(): raise RuntimeError(live['error']) from error
+                    # The server has forgotten this session: it was restarted (Unreal answers 404 "Unknown session
+                    # id ... client should reinitialize"), or the session ran out. The next use starts a new one.
+                    await self.retire(key, live)
+                    # -32600 is the server refusing the request itself, so the tool has not run and runs once on
+                    # the new session. After any other failure the outcome is unknown and the call is his to repeat.
+                    if not again or not refused: raise
+                finally: live['calls'].discard(task)
+                live = await self.connect(key)
         if operation == 'login':
             from tools.mcp_dashboard_oauth import DashboardOAuthFlow
             if self.records[key]['config'].get('auth') != 'oauth': raise ValueError('This connection does not use OAuth.')
@@ -340,6 +429,7 @@ class Connections:
 
 async def main():
     settings = json.loads(sys.stdin.readline())
+    logging.getLogger().addHandler(OAuthNotes())
     service = Connections(settings['root'], settings['namespace'])
     pending = {}
     async def handle(message):

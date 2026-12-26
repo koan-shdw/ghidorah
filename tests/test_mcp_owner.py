@@ -216,3 +216,129 @@ def test_private_mcp_fresh_oauth_pkce_callbacks_restart_and_revoke(tmp_path):
             try:worker.call('remove',id=key)
             except Exception:pass
         worker.close();server.shutdown();server.server_close();vault.delete(namespace+'/encryption')
+
+def test_private_mcp_restarted_server_gets_a_new_session(tmp_path):
+    """Unreal after a restart answers 404 "Unknown session id ... client should reinitialize" on the old session.
+    The worker starts a new session and the refused call runs once. A closed server shows its reason and
+    works again when it is back."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import windows_credentials as vault
+    seen={'sessions':set(),'initialized':0,'ran':[]}
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*args):pass
+        def reply(self,status,value=None,headers=None):
+            data=json.dumps(value).encode() if value is not None else b''
+            self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)))
+            for key,value in (headers or {}).items():self.send_header(key,value)
+            self.end_headers();self.wfile.write(data)
+        def do_GET(self):self.reply(405)
+        def do_DELETE(self):self.reply(200)
+        def do_POST(self):
+            body=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))));session=self.headers.get('Mcp-Session-Id')
+            if body.get('method')=='initialize':
+                session=uuid.uuid4().hex;seen['sessions'].add(session);seen['initialized']+=1
+                self.reply(200,{'jsonrpc':'2.0','id':body['id'],'result':{'protocolVersion':body['params']['protocolVersion'],'capabilities':{'tools':{}},'serverInfo':{'name':'restart-fixture','version':'1'}}},{'Mcp-Session-Id':session});return
+            if session not in seen['sessions']:
+                self.reply(404,{'jsonrpc':'2.0','id':body.get('id'),'error':{'code':-32600,'message':"Unknown session id '%s' for '%s'; client should reinitialize"%(session,body.get('method'))}});return
+            if 'id' not in body:self.reply(202);return
+            if body['method']=='tools/list':result={'tools':[{'name':'echo','inputSchema':{'type':'object','properties':{'marker':{'type':'string'}}}}]}
+            elif body['method']=='ping':result={}
+            else:seen['ran'].append(body['params']['arguments']['marker']);result={'content':[{'type':'text','text':body['params']['arguments']['marker']}]}
+            self.reply(200,{'jsonrpc':'2.0','id':body['id'],'result':result})
+    def serve(port=0):
+        server=ThreadingHTTPServer(('127.0.0.1',port),Handler);threading.Thread(target=server.serve_forever,daemon=True).start();return server
+    server=serve();port=server.server_port
+    namespace='Trismegistus/Test/mcp-restart-'+uuid.uuid4().hex;vault.put(namespace+'/encryption',os.urandom(32));worker=Worker(tmp_path,namespace);key=None
+    echo=lambda marker:worker.call('call',id=key,name='echo',arguments={'marker':marker})['content'][0]['text']
+    try:
+        key=worker.call('add',name='Restart fixture',config={'url':'http://127.0.0.1:%d/mcp'%port})
+        assert echo('one')=='one' and seen['initialized']==1
+        # The server restarts and forgets every session.
+        seen['sessions'].clear()
+        assert echo('two')=='two';assert seen['initialized']==2;assert seen['ran']==['one','two'],'the refused call runs once'
+        # The server is closed: the call fails, and the row stops saying Connected.
+        server.shutdown();server.server_close()
+        assert worker.finish(worker.start('call',id=key,name='echo',arguments={'marker':'three'}),error=True)
+        assert worker.call('list')[0]['status']!='Connected'
+        reason=worker.finish(worker.start('tools',id=key),error=True);assert reason and worker.call('list')[0]['status']==reason
+        # It is opened again: the next call works with nothing clicked.
+        server=serve(port)
+        assert echo('four')=='four';assert seen['ran']==['one','two','four'];assert worker.call('list')[0]['status']=='Connected'
+    finally:
+        if key:
+            try:worker.call('remove',id=key)
+            except Exception:pass
+        worker.close();server.shutdown();server.server_close();vault.delete(namespace+'/encryption')
+
+def test_private_mcp_sign_in_that_runs_out_renews_or_says_why(tmp_path):
+    """A sign-in that runs out while its connection is open is renewed without a click. When the server refuses
+    to renew it, the row says sign-in is needed and why."""
+    import urllib.request
+    from urllib.parse import urlsplit, parse_qs, urlencode
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import windows_credentials as vault
+    observed={'issued':{},'valid':set(),'renew':True,'count':0,'grants':[]}
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*args):pass
+        def reply(self,status,value=None,headers=None):
+            data=json.dumps(value).encode() if value is not None else b''
+            self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)))
+            for key,value in (headers or {}).items():self.send_header(key,value)
+            self.end_headers();self.wfile.write(data)
+        def token(self):
+            observed['count']+=1;access='synthetic-short-access-%d'%observed['count'];observed['valid']={access}
+            self.reply(200,{'access_token':access,'refresh_token':'synthetic-short-refresh-%d'%observed['count'],'expires_in':2,'token_type':'Bearer','scope':'tools'})
+        def do_GET(self):
+            parsed=urlsplit(self.path)
+            if parsed.path.startswith('/.well-known/oauth-protected-resource'):self.reply(200,{'resource':url+'/mcp','authorization_servers':[url],'scopes_supported':['tools']})
+            elif parsed.path.startswith('/.well-known/oauth-authorization-server'):self.reply(200,{'issuer':url,'authorization_endpoint':url+'/authorize','token_endpoint':url+'/token','registration_endpoint':url+'/register','response_types_supported':['code'],'grant_types_supported':['authorization_code','refresh_token'],'code_challenge_methods_supported':['S256'],'token_endpoint_auth_methods_supported':['none']})
+            elif parsed.path=='/authorize':
+                params=parse_qs(parsed.query);code=uuid.uuid4().hex;observed['issued'][code]=params
+                self.reply(200,{'callback':params['redirect_uri'][0]+'?'+urlencode({'code':code,'state':params['state'][0],'iss':url})})
+            else:self.reply(405)
+        def do_DELETE(self):self.reply(200)
+        def do_POST(self):
+            raw=self.rfile.read(int(self.headers.get('Content-Length',0)))
+            if self.path=='/register':
+                body=json.loads(raw);self.reply(201,{'client_id':'synthetic-client','redirect_uris':body['redirect_uris'],'token_endpoint_auth_method':'none','grant_types':['authorization_code','refresh_token'],'response_types':['code']});return
+            if self.path=='/token':
+                body=parse_qs(raw.decode());observed['grants'].append(body.get('grant_type',[''])[0])
+                if body.get('grant_type')==['authorization_code'] and body.get('code',[''])[0] in observed['issued']:observed['issued'].pop(body['code'][0]);self.token()
+                elif body.get('grant_type')==['refresh_token'] and observed['renew']:self.token()
+                else:self.reply(400,{'error':'invalid_grant'})
+                return
+            if (self.headers.get('Authorization') or '')[7:] not in observed['valid']:
+                self.reply(401,headers={'WWW-Authenticate':'Bearer resource_metadata="'+url+'/.well-known/oauth-protected-resource/mcp"'});return
+            body=json.loads(raw)
+            if 'id' not in body:self.reply(202);return
+            if body['method']=='initialize':result={'protocolVersion':body['params']['protocolVersion'],'capabilities':{'tools':{}},'serverInfo':{'name':'short-fixture','version':'1'}}
+            elif body['method']=='tools/list':result={'tools':[{'name':'echo','inputSchema':{'type':'object','properties':{'marker':{'type':'string'}}}}]}
+            elif body['method']=='ping':result={}
+            else:result={'content':[{'type':'text','text':body['params']['arguments']['marker']}]}
+            self.reply(200,{'jsonrpc':'2.0','id':body['id'],'result':result})
+    server=ThreadingHTTPServer(('127.0.0.1',0),Handler);threading.Thread(target=server.serve_forever,daemon=True).start();url='http://127.0.0.1:'+str(server.server_port)
+    namespace='Trismegistus/Test/mcp-short-'+uuid.uuid4().hex;vault.put(namespace+'/encryption',os.urandom(32));worker=Worker(tmp_path,namespace);key=None
+    echo=lambda marker:worker.call('call',id=key,name='echo',arguments={'marker':marker})['content'][0]['text']
+    try:
+        key=worker.call('add',name='Short fixture',config={'url':url+'/mcp','auth':'oauth','oauth':{'cimd':False}})
+        request=worker.start('login',id=key,redirectUri='http://127.0.0.1:12345/callback')
+        while True:
+            event=worker.next()
+            assert event.get('request')!=request,event
+            if event.get('event')=='authorization':break
+        callback=parse_qs(urlsplit(json.load(urllib.request.urlopen(event['url']))['callback']).query)
+        worker.call('callback',id=key,code=callback['code'][0],state=callback['state'][0],iss=url)
+        assert worker.finish(request)[0]['status']=='Connected';assert echo('one')=='one'
+        # The two-second sign-in runs out with the connection open: the next call renews it.
+        time.sleep(3);assert echo('two')=='two';assert observed['grants']==['authorization_code','refresh_token']
+        # The server refuses to renew: the call fails, and the row says what to do and why.
+        observed['renew']=False;time.sleep(3)
+        failed=worker.finish(worker.start('call',id=key,name='echo',arguments={'marker':'three'}),error=True)
+        reason=worker.finish(worker.start('tools',id=key),error=True);status=worker.call('list')[0]['status']
+        assert 'Sign-in needed' in failed and 'Cause: Token refresh failed: 400.' in failed,failed
+        assert reason==failed and status==failed,(failed,reason,status)
+    finally:
+        if key:
+            try:worker.call('remove',id=key)
+            except Exception:pass
+        worker.close();server.shutdown();server.server_close();vault.delete(namespace+'/encryption')

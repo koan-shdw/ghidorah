@@ -68,3 +68,27 @@ try{
   await fs.writeFile(path.join(data,'verified.json'),JSON.stringify({sameWorker:true,perTurnCallbacks:true,freshMemory:true,modelMode:true,configGuard:true,isolatedStop:true,interruptPreservesTasks:true,sentWhileBusy:true,stopKeepsWaiting:true,automaticRow:true},null,2));
   console.log('PASS a job finishing after its turn becomes an automatic row, never part of his message. Evidence: '+data);
 }finally{await Promise.all([one.close(),two.close()]);}
+// A server that is down when Claude starts: Claude asks four times and stops; the chat makes it ask again.
+{
+  let down=true,lists=0;const seen:any[]=[];
+  const flaky={names:['flaky'],handle:async(_server:string,message:any)=>message.method!=='tools/list'?{jsonrpc:'2.0',id:message.id,result:{}}:(lists++,down?{jsonrpc:'2.0',id:message.id,error:{code:-32603,message:'Error: The server is closed.'}}:{jsonrpc:'2.0',id:message.id,result:{tools:[{name:'echo',inputSchema:{type:'object'}}]}})};
+  const start={prefixArgs:[...base.prefixArgs,'--fixture-list-at-start'],mcp:flaky};
+  const failed=()=>seen.filter(e=>e.type==='runtime.mcp').at(-1)?.failed;
+  for(const path of ['message','test'] as const){
+    down=true;lists=0;seen.length=0;
+    const session=await ClaudeSession.open(options({action:'reply'},2,start),{event:e=>seen.push(e)});
+    try{
+      await wait(()=>lists===4);await new Promise(r=>setTimeout(r,300));assert.equal(lists,4,'Claude gives up after four tries');
+      assert.deepEqual(failed(),{flaky:'The server is closed.'},'the chat is told why the tools did not load');
+      await session.relist(['another'],500);assert.equal(lists,4,'only the server that came back is asked again');
+      if(path==='message'){
+        // Still down: the next message tries once more and goes out without waiting on the server.
+        await session.submit(options({action:'reply'},2,start));assert.equal(lists,5);assert.deepEqual(failed(),{flaky:'The server is closed.'});
+        down=false;await session.submit(options({action:'reply'},2,start));assert.equal(lists,6);
+      }else{down=false;await session.relist(['flaky'],2000);assert.equal(lists,5);}
+      assert.deepEqual(failed(),{},'the failure is cleared');
+      await session.submit(options({action:'reply'},2,start));assert.equal(lists,path==='message'?6:5,'a loaded server is left alone');
+    }finally{await session.close();}
+  }
+  console.log('PASS a server that was down at the start gets its tools when it is back: with the next message, and when its connection test passes');
+}

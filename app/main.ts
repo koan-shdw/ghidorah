@@ -82,7 +82,7 @@ import {BackgroundWork,backgroundProcessTool,backgroundProcess,type BackgroundPr
 import {saveAttachment,attachmentContent,conversationAttachments,attachmentMismatch,readsVideo} from './attachments';
 import {Backend} from './backend';
 import {McpOwner} from './mcp-owner';
-import {mcpExchange} from './mcp-exchange';
+import {mcpExchange,mcpNotice,mcpNoticeStart} from './mcp-exchange';
 import {projectMemory,memoryContext,MemoryCache} from './project-memory';
 import {PluginChanges} from './plugin-changes';
 import {pluginWorker,type PluginHandler,type PluginProcessOwner} from './plugin-commands';
@@ -328,7 +328,8 @@ export function refreshAppLights(){return lightsRefresh??=(async()=>{
 export function refreshMcp(){
   if(quitting)return Promise.resolve();
   if(mcpRefresh)return mcpRefresh;
-  mcpRefresh=mcp.request('list').then(rows=>{mcpRows=rows;mcpError='';},error=>{mcpError=backend.scrubber.text(String(error));}).finally(()=>{mcpRefresh=null;emit();});
+  // A connection that is up now gives its tools to the running chats that started without them.
+  mcpRefresh=mcp.request('list').then(rows=>{mcpRows=rows;mcpError='';native?.mcpConnected(mcpRows.filter(row=>row.status==='Connected').map(row=>'connection_'+row.id));},error=>{mcpError=backend.scrubber.text(String(error));}).finally(()=>{mcpRefresh=null;emit();});
   return mcpRefresh;
 }
 function askPrices(){if(!apiProviders)return;const models=connectedModels().filter(model=>!model.startsWith('claude-code:')&&!pricesAsked.has(model));if(!models.length)return;for(const model of models)pricesAsked.add(model);void backend.host('model_prices',{models,urls:apiProviders.urls()}).then(rows=>{modelPrices={...modelPrices,...rows};emit();},()=>{for(const model of models)pricesFailed.add(model);});}
@@ -1747,7 +1748,9 @@ app.whenReady().then(async()=>{
   apiProviders=new ApiProviders(backend,store,health,emit);
   gliner=new LocalPicker(backend,emit);
   coordination=new WorkCoordination(store,emit,true);coordination.interrupt();
-  native=new NativeSessions(store,coordination,emit,{idle:chatId=>wake(chatId),warning:(chatId,message)=>{try{store.update<Chat>('chat',chatId,{engineNotice:message});emit();}catch{}},automatic:automaticClaude});await native.recover();
+  native=new NativeSessions(store,coordination,emit,{idle:chatId=>wake(chatId),warning:(chatId,message)=>{try{store.update<Chat>('chat',chatId,{engineNotice:message});emit();}catch{}},
+    // The chat says which servers' tools are missing from it and why; the line goes when they load.
+    mcp:(chatId,failed)=>{try{const notice=mcpNotice(mcpRows,failed);if(notice||store.get<Chat>('chat',chatId).engineNotice?.startsWith(mcpNoticeStart)){store.update<Chat>('chat',chatId,{engineNotice:notice});emit();}}catch{}},automatic:automaticClaude});await native.recover();
   background=new BackgroundWork(store,backend,coordination,emit,pluginOwners);await background.lost('The app restarted. Saved process IDs are not replayed; inspect effects before continuing.');await background.recoverReceipts();await coordination.reconcileObservers();
   // A goal waits while its chat's uncertain actions settle by themselves (settleHold), instead of pausing on them.
   const goalWait=(chatId:string)=>{const hold=goalHold(chatId);if(!hold?.startsWith('Inspect uncertain'))return hold;void settleHold(chatId).then(()=>{emit();goals.schedule();},()=>{});return 'Wait for current work to finish.';};

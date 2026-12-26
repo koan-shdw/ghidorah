@@ -95,6 +95,8 @@ const request=request=>new Promise(resolve=>{
   if(scope&&request.subtype==='can_use_tool')request={...request,tool_use_id:scope.toolId,...(scope.agentId?{agent_id:scope.agentId}:{})};
   const request_id=String(++count);pending.set(request_id,resolve);send({type:'control_request',request_id,request});
 });
+const startTools=new Map();
+const listTools=async server=>{const answer=(await request({subtype:'mcp_message',server_name:server,message:{jsonrpc:'2.0',id:++count,method:'tools/list'}}))?.mcp_response;startTools.set(server,answer?.result?.tools||[]);return !!answer?.result;};
 const result=(value={})=>{
   const turn=context.getStore();if(!turn?.isTurn||turn.done)return;turn.done=true;
   const end=turn.cancelled?'cancelled':'completed';for(const id of turn.joined)lifecycle(id,end);
@@ -112,9 +114,20 @@ lines.on('line',async line=>{
     const modes=modeTest();if(modes&&process.argv.includes('no-auto'))await new Promise(resolve=>setTimeout(resolve,200));
     if(recordIndex>=0)fs.appendFileSync(path.join(path.dirname(process.argv[recordIndex+1]),'initializations.jsonl'),JSON.stringify({agents:message.request.agents})+'\n');
     workHooks=Boolean(message.request.hooks?.PostToolUse);
-    send({type:'control_response',response:{subtype:'success',request_id:message.request_id,response:{agents:[{name:'fixture:haiku',model:'haiku'},{name:'fixture:full',model:'claude-haiku-4-5-20251001'},{name:'fixture:inherit',model:'inherit'}],models:[{value:'haiku',displayName:'Haiku fixture',supportedEffortLevels:['low','medium','high']},...(modes?[{value:'no-auto',displayName:'No Auto fixture',supportedEffortLevels:['low','medium','high']}]:[])]}}});return;
+    send({type:'control_response',response:{subtype:'success',request_id:message.request_id,response:{agents:[{name:'fixture:haiku',model:'haiku'},{name:'fixture:full',model:'claude-haiku-4-5-20251001'},{name:'fixture:inherit',model:'inherit'}],models:[{value:'haiku',displayName:'Haiku fixture',supportedEffortLevels:['low','medium','high']},...(modes?[{value:'no-auto',displayName:'No Auto fixture',supportedEffortLevels:['low','medium','high']}]:[])]}}});
+    // Claude Code 2.1.354 at its start: each server's tools are asked for four times in two seconds, never again.
+    if(process.argv.includes('--fixture-list-at-start'))for(const server of Object.keys(JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--mcp-config')+1],'utf8')).mcpServers)){
+      await request({subtype:'mcp_message',server_name:server,message:{jsonrpc:'2.0',id:++count,method:'initialize',params:{protocolVersion:'2025-11-25'}}});
+      for(let attempt=0;attempt<4&&!await listTools(server);attempt++)await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    return;
   }
   if(message.type==='control_request'){
+    // A tools/list_changed notice is the one thing that makes it ask again.
+    if(message.request.subtype==='mcp_message'&&message.request.message?.method==='notifications/tools/list_changed'){
+      send({type:'control_response',response:{subtype:'success',request_id:message.request_id}});void listTools(message.request.server_name);return;
+    }
+    if(message.request.subtype==='mcp_status'){send({type:'control_response',response:{subtype:'success',request_id:message.request_id,response:{mcpServers:[...startTools].map(([name,tools])=>({name,status:'connected',tools}))}}});return;}
     if(message.request.subtype==='interrupt'){
       send({type:'control_response',response:{subtype:'success',request_id:message.request_id,response:{still_queued:queue.filter(item=>item.kind==='human').map(item=>item.id)}}});
       if(running&&!running.done){running.cancelled=true;context.run(running,()=>result({result:'Interrupted'}));}
