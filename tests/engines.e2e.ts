@@ -55,6 +55,8 @@ try{
   const after=(await nativeRequests()).at(-1);assert.equal(after.args.includes('--resume'),true);assert.doesNotMatch(after.prompt,/Remember copperfinch/);
   console.log('PASS native cancellation preserves partial output; after a restart the stopped reply\'s session is resumed');
   const crash=await send('SLOW_CLAUDE crash-check','claude-code:haiku');await wait(state=>state.turns.find((turn:any)=>turn.id===crash)?.text.length>15);
+  // Streamed text goes to disk at most every 250 ms (Store.stream), so a kill is promised only the words older than that.
+  await page.waitForTimeout(400);
   const beforeCrash=(await nativeRequests()).length;
   execFileSync('taskkill',['/PID',String(instance.process().pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});await instance.close().catch(()=>{});
   instance=await electron.launch({executablePath:process.env.TRISMEGISTUS_EXE,args:process.env.TRISMEGISTUS_EXE?[]:[root],env,timeout:30000});await instance.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(window=>window.hide()));page=await instance.firstWindow();state=await wait(state=>state.backend==='ready'&&state.claude?.models?.length);
