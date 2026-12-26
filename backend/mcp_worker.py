@@ -359,8 +359,12 @@ class Connections:
                         reason = 'Sign-in needed. Open Settings > MCP and press Sign in.' + await self.sign_in_cause(key, live.get('note'))
                         await self.fail(live, reason)
                         raise RuntimeError(reason) from error
-                    if await self.answers(live): raise
-                    refused = isinstance(error, MCPError) and error.code == -32600
+                    # -32600 is the server refusing the request itself. It is taken at its word: Unreal answers a
+                    # ping on a session it has forgotten, so a ping says nothing about the session. A second
+                    # refusal, on the new session, is the server's answer to the call.
+                    refused = isinstance(leaf, MCPError) and leaf.code == -32600
+                    if refused and not again: raise
+                    if not refused and await self.answers(live): raise
                     # A connection that ended by itself gives its own reason, which says more than "Connection
                     # closed": a sign-in that could not be renewed, for one. The row keeps it until the next use.
                     if not refused: await asyncio.wait({live['task']}, timeout=3)
@@ -368,9 +372,9 @@ class Connections:
                     # The server has forgotten this session: it was restarted (Unreal answers 404 "Unknown session
                     # id ... client should reinitialize"), or the session ran out. The next use starts a new one.
                     await self.retire(key, live)
-                    # -32600 is the server refusing the request itself, so the tool has not run and runs once on
-                    # the new session. After any other failure the outcome is unknown and the call is his to repeat.
-                    if not again or not refused: raise
+                    # A refused call has not run, so it runs once on the new session. After any other failure the
+                    # outcome is unknown and the call is his to repeat.
+                    if not refused: raise
                 finally: live['calls'].discard(task)
                 live = await self.connect(key)
         if operation == 'login':

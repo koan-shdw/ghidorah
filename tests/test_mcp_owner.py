@@ -238,11 +238,12 @@ def test_private_mcp_restarted_server_gets_a_new_session(tmp_path):
             if body.get('method')=='initialize':
                 session=uuid.uuid4().hex;seen['sessions'].add(session);seen['initialized']+=1
                 self.reply(200,{'jsonrpc':'2.0','id':body['id'],'result':{'protocolVersion':body['params']['protocolVersion'],'capabilities':{'tools':{}},'serverInfo':{'name':'restart-fixture','version':'1'}}},{'Mcp-Session-Id':session});return
+            # As Unreal does (read from it 12-26): a ping is answered on any session, a forgotten one too.
+            if body.get('method')=='ping':self.reply(200,{'jsonrpc':'2.0','id':body['id'],'result':{}});return
             if session not in seen['sessions']:
                 self.reply(404,{'jsonrpc':'2.0','id':body.get('id'),'error':{'code':-32600,'message':"Unknown session id '%s' for '%s'; client should reinitialize"%(session,body.get('method'))}});return
             if 'id' not in body:self.reply(202);return
             if body['method']=='tools/list':result={'tools':[{'name':'echo','inputSchema':{'type':'object','properties':{'marker':{'type':'string'}}}}]}
-            elif body['method']=='ping':result={}
             else:seen['ran'].append(body['params']['arguments']['marker']);result={'content':[{'type':'text','text':body['params']['arguments']['marker']}]}
             self.reply(200,{'jsonrpc':'2.0','id':body['id'],'result':result})
     def serve(port=0):
