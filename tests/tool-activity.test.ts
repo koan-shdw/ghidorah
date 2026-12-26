@@ -67,3 +67,9 @@ test('A2: rows in plain words, internal steps hidden, a closed line that names t
  const escaped=renderToStaticMarkup(React.createElement(ChatViewContext.Provider,{value:'verbose'},React.createElement(ToolActivity,{tools:[tool({args:{path:'<script>.ts'},result:'<script>attack</script>'})]})));
  assert.doesNotMatch(escaped,/<script>/);assert.match(escaped,/&lt;script&gt;/);
 });
+
+// 2026-12-25, long chats: a record is described once; a changed record is a new object and is described afresh.
+test('a tool record is described once, and a changed record afresh',()=>{
+ const row=tool(),first=activityInfo(row);assert.equal(activityInfo(row),first);
+ const failed={...row,result:{success:false,error:'Patch did not match'}};assert.equal(activityInfo(failed).state,'failed');assert.equal(activityInfo(row).state,'completed');
+});

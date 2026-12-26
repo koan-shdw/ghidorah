@@ -18,20 +18,25 @@ export function taskItems(value:unknown):TaskItem[]|null{
 export type PlanStep=TaskItem&{now?:string};
 const listTools=new Set(['todo','todo_list','todowrite']),taskTools=new Set(['taskcreate','taskupdate','tasklist']);
 const unwrap=(value:unknown):any=>{try{const raw=typeof value==='string'?JSON.parse(value):value;return raw?.content?.length===1&&raw.content[0].type==='text'?unwrap(raw.content[0].text)??raw:raw;}catch{return null;}};
-const key=(tool:ToolCall)=>(tool.name||'').split('__').at(-1)!.toLowerCase();
+// A tool record's input and result are read once per record (long chats, 2026-12-25): the plan and the Tasks panel
+// ask for a chat's earlier tools on every update, and parsing each again was a fifth of a second of a streamed reply.
+const reads=new WeakMap<ToolCall,{args:any;result:any}>();
+const read=(tool:ToolCall)=>{let row=reads.get(tool);if(!row){row={args:unwrap(tool.args),result:unwrap(tool.result)};reads.set(tool,row);}return row;};
+const keys=new WeakMap<ToolCall,string>();
+const key=(tool:ToolCall)=>{let name=keys.get(tool);if(name===undefined){name=(tool.name||'').split('__').at(-1)!.toLowerCase();keys.set(tool,name);}return name;};
 const failed=(result:any)=>!!(result?.error||result?.is_error||result?.success===false);
 /** The steps a reply's task tools leave, or null when it touched none; an emptied whole list is []. The reply checklist
  * (plan-checklist.tsx) and the Tasks panel both read this. `before` is the chat's earlier tool calls. */
 export function planSteps(tools:ToolCall[],before:ToolCall[]|(()=>ToolCall[])=[]):PlanStep[]|null{
- const done=tools.filter(tool=>tool.status==='completed'&&!failed(unwrap(tool.result)));
+ const done=tools.filter(tool=>tool.status==='completed'&&!failed(read(tool).result));
  const list=[...done].reverse().find(tool=>listTools.has(key(tool)));
- if(list){const raw=key(list)==='todowrite'?unwrap(list.args)?.todos:unwrap(list.result)?.todos,items=taskItems(raw);if(items)return items.map((item,index)=>typeof raw[index]?.activeForm==='string'?{...item,now:raw[index].activeForm}:item);}
+ if(list){const raw=key(list)==='todowrite'?read(list).args?.todos:read(list).result?.todos,items=taskItems(raw);if(items)return items.map((item,index)=>typeof raw[index]?.activeForm==='string'?{...item,now:raw[index].activeForm}:item);}
  if(!done.some(tool=>taskTools.has(key(tool))))return null;
  const steps=new Map<string,PlanStep>();
  // The chat's earlier calls are gathered only for a reply that touched a task.
  for(const tool of [...(typeof before==='function'?before():before),...tools]){
   if(tool.status!=='completed'||!taskTools.has(key(tool)))continue;
-  const args=unwrap(tool.args)||{},result=unwrap(tool.result)||{};if(failed(result))continue;
+  const args=read(tool).args||{},result=read(tool).result||{};if(failed(result))continue;
   if(key(tool)==='taskcreate'&&typeof result.task?.id==='string')steps.set(result.task.id,{id:result.task.id,content:String(result.task.subject||args.subject||''),status:'pending',now:typeof args.activeForm==='string'?args.activeForm:undefined});
   else if(key(tool)==='tasklist'&&Array.isArray(result.tasks)){const old=new Map(steps);steps.clear();for(const task of result.tasks)if(typeof task?.id==='string')steps.set(task.id,{...old.get(task.id),id:task.id,content:String(task.subject||''),status:['in_progress','completed'].includes(task.status)?task.status:'pending'});}
   else if(key(tool)==='taskupdate'&&typeof args.taskId==='string'){

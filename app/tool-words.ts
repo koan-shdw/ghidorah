@@ -12,7 +12,12 @@ export const base=(file:string)=>file.split(/[/\\]/).filter(Boolean).at(-1)||fil
 const clip=(text:string,size:number)=>{const one=text.replace(/\s+/g,' ').trim();return one.length>size?one.slice(0,size-1)+'…':one;};
 const host=(url:string)=>{try{return new URL(url).host;}catch{return clip(url,50);}};
 
-export function activityInfo(tool:ToolCall){
+// One description per tool record (long chats, 2026-12-25): a window keeps a record's object until the record changes
+// (row-memo.ts), and every pass over a chat's messages asks for each of its tools again. Worked out afresh each time,
+// a pass over a chat of 3,600 tools took 140 ms and one of 10,800 tools 350 ms. Callers read the description only.
+const described=new WeakMap<ToolCall,ReturnType<typeof describe>>();
+export function activityInfo(tool:ToolCall){let info=described.get(tool);if(!info){info=describe(tool);described.set(tool,info);}return info;}
+function describe(tool:ToolCall){
  const args=object(tool.args)||{},raw=object(tool.result),result=raw?.content?.length===1&&raw.content[0].type==='text'?object(raw.content[0].text):raw;
  const key=(tool.name||'Tool').split('__').at(-1)!.toLowerCase();
  const kind=/^(bash|terminal|exec_command|shell|run_command)$/.test(key)?'command':/^(read|read_file|readfile|read_text_file)$/.test(key)?'read':/^(write|write_file|edit|edit_file|apply_patch|patch|multiedit|multi_edit)$/.test(key)?'edit':/web|browse|fetch/.test(key)?'web':/search|grep|glob/.test(key)?'search':'tool';

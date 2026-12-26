@@ -74,3 +74,16 @@ test('the summary prompt gives the user’s rulings, checked work, open work and
  assert.doesNotMatch(contextSystem,/\b(never|don't|do not|must not|avoid)\b/i);
  assert.ok(contextSystem.split(/\s+/).length<=260,'summary prompt: '+contextSystem.split(/\s+/).length+' words');
 });
+
+// 2026-12-25, long chats: a run of context reads asks for the chat's tool rows once, and again once a tool changes.
+test('a run of context reads takes the chat’s tool rows once, and afresh after a tool row changes',()=>{
+ const f=fixture(),first=f.turn('first'),second=f.turn('second');f.turn('third');
+ f.store.put<ToolCall>('tool',{id:first.id+':a',turnId:first.id,name:'Bash',args:{command:'echo one'},result:'one',status:'completed'});
+ let reads=0;const whereIn=f.store.whereIn.bind(f.store);f.store.whereIn=((kind:string,field:any,values:string[])=>{if(kind==='tool')reads++;return whereIn(kind,field,values);}) as typeof f.store.whereIn;
+ const before=contextSource(f.store,f.chat.id);contextSource(f.store,f.chat.id);contextSource(f.store,f.chat.id,{concise:true});
+ assert.equal(reads,1,'three reads of an unchanged chat: '+reads+' tool reads');assert.ok(before.sources.some(row=>row.id.startsWith('tool:'+first.id+':a')));
+ f.store.update<Chat>('chat',f.chat.id,{contextNotice:''});contextSource(f.store,f.chat.id);assert.equal(reads,1,'a chat row changing leaves the tool rows as read');
+ f.store.put<ToolCall>('tool',{id:second.id+':b',turnId:second.id,name:'Bash',args:{command:'echo two'},result:'two',status:'completed'});
+ const after=contextSource(f.store,f.chat.id);assert.equal(reads,2);assert.ok(after.sources.some(row=>row.id.startsWith('tool:'+second.id+':b')),'the new tool row is in the next read');
+ assert.notEqual(after.revision,before.revision);f.store.db.close();
+});

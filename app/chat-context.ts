@@ -22,7 +22,21 @@ function ownedTurns(store:Store,chatId:string,through?:string){
  const ids=new Set(roots.slice(0,end+1).map(t=>t.id));let changed=true;
  while(changed){changed=false;for(const turn of all)if(!ids.has(turn.id)&&(turn.parentTurnId&&ids.has(turn.parentTurnId)||turn.automatic&&ids.has(turn.automatic.originTurnId))){ids.add(turn.id);changed=true;}}
  // Tools come by turn id with long results as previews; readChatHistory reads a whole one on request (store.whole).
- return {chat,roots:roots.slice(0,end+1),turns:all.filter(t=>ids.has(t.id)),tools:store.whereIn<ToolCall>('tool','turnId',[...ids]).map(({started,finished,...tool})=>tool)};
+ return {chat,roots:roots.slice(0,end+1),turns:all.filter(t=>ids.has(t.id)),tools:chatTools(store,chatId,all,roots).filter(tool=>ids.has(tool.turnId)).map(({started,finished,...tool})=>tool)};
+}
+// The whole chat's tool rows, read once and kept for a few seconds while no tool row changes (long chats, 2026-12-25).
+// Sending a message asked for them about twenty times in a row (the automatic summary's check, its start and its run
+// each read the chat whole and through three earlier points): 0.5 s in a chat of 3,600 tools and 1.8 s in one of
+// 10,800, with every window held. A part of the chat is these rows filtered, in the same saved order.
+let kept:{store:Store;chatId:string;rev:number;turnIds:Set<string>;tools:ToolCall[]}|null=null,keptTimer:ReturnType<typeof setTimeout>|undefined;
+function chatTools(store:Store,chatId:string,all:Turn[],roots:Turn[]){
+ const ids=new Set(roots.map(t=>t.id));let changed=true;
+ while(changed){changed=false;for(const turn of all)if(!ids.has(turn.id)&&(turn.parentTurnId&&ids.has(turn.parentTurnId)||turn.automatic&&ids.has(turn.automatic.originTurnId))){ids.add(turn.id);changed=true;}}
+ const same=kept&&kept.store===store&&kept.chatId===chatId&&kept.turnIds.size===ids.size&&[...ids].every(id=>kept!.turnIds.has(id));
+ const fresh=same&&(kept!.rev===store.revision||store.changesSince(kept!.rev)?.every(change=>change.kind!=='tool'&&change.kind!=='store')===true);
+ if(fresh)kept!.rev=store.revision;else kept={store,chatId,rev:store.revision,turnIds:ids,tools:store.whereIn<ToolCall>('tool','turnId',[...ids])};
+ clearTimeout(keptTimer);keptTimer=setTimeout(()=>{kept=null;},5000);keptTimer.unref?.();
+ return kept!.tools;
 }
 
 export function contextSource(store:Store,chatId:string,options:{beforeTurnId?:string;concise?:boolean}={}){
