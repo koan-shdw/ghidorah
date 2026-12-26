@@ -389,5 +389,11 @@
     "GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.1 Terra and Grok 4.7 are read with their own context size, prices and thinking levels.",
     "The /compact command uses the model the chat talks to. Right-click a model chip and choose Use for compact, and that model writes the chat's summaries.",
     "Long chats are faster. A reply that streams no longer stalls the window, and sending a message holds it for less time."
+  ]},
+  {"version":"0.1.74","date":"2026-12-26","notes":[
+    "A running chat gets a connected server's tools as soon as the server is back or its Test connection passes. Before, a server that was down when the chat started stayed without tools until the chat was restarted.",
+    "When a server's tools do not load, the chat says so in a line above the message box, with the reason. The model is given the same reason.",
+    "A server that was restarted, a local editor for one, gets a new session on the next tool call, with no click on Test connection.",
+    "A sign-in that could not be renewed reads Sign-in needed, with its cause."
   ]}
 ]
