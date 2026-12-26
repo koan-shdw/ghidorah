@@ -401,5 +401,9 @@
   ]},
   {"version":"0.1.76","date":"2026-12-26","notes":[
     "A server that was restarted, such as a local editor, gets a new session on the next tool call. In 0.1.74 this failed for a server that still answers a ping on its old session, and the chat kept getting Unknown session id."
+  ]},
+  {"version":"0.1.77","date":"2026-12-26","notes":[
+    "A connection learns how its own server says it has forgotten a session, and starts a new one on the next tool call. Before, only one kind of server was understood.",
+    "A tool answer too long to show whole is saved in the chat's own folder, inside its working folder, where the chat reads and searches it like any file. Before, it went to a Claude Code folder the chat could not always open."
   ]}
 ]
