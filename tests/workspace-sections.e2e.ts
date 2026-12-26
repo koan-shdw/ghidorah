@@ -1,8 +1,9 @@
-// The Workspace panel's sections on a test copy with the stand-in Claude: the tab strip is gone and the panel opens on
-// Environment, Context, Plan, Changes, Outputs, Agents, Background and Tools; a tool opens from its row or its
-// title-bar button under a bar with the way back, Detach and Pop out; a section folds and stays folded; an agent that
-// waits takes Allow in its row, a finished one moves to the fold, and the stop squares stop an agent and a command.
-// No real account is used.
+// The Workspace panel as the Deck on a test copy with the stand-in Claude: a rail of named tools with the close
+// button in the panel's corner, one bar, and Home as cards (Used, Changes, Plan, Outputs, Background); a tool opens
+// from the rail or a card and its Detach and Pop out are in the bar's menu; an agent that waits is asked for in a
+// strip at the top and has a card; an agent opens in place with its brief, its steps and its permission in the foot;
+// Agents shows every agent on one time line; a finished agent moves to Finished; the stop squares stop an agent and
+// a command. No real account is used.
 import {_electron as electron} from 'playwright';
 import {execFileSync} from 'node:child_process';
 import {once} from 'node:events';
@@ -28,81 +29,118 @@ try{
  const chatId=await call('addProject',{folder}) as string;await call('addModel',{chatId,model:'claude-code:haiku'});
  if(await page.getByLabel('Close settings',{exact:true}).count())await click(page.getByLabel('Close settings',{exact:true}));
  await click(page.locator('[data-chat-id="'+chatId+'"] .chat-link'));
- const panel=page.locator('aside.workspace-panel'),body=panel.locator('.ws-body'),sec=(id:string)=>body.locator('[data-section="'+id+'"]'),bar=panel.locator('.ws-back');
- const tool=async(name:string)=>{await bar.locator('strong').filter({hasText:name}).waitFor();assert.equal(await body.count(),0,'a tool takes the sections\' place');};
+ const panel=page.locator('aside.workspace-panel'),body=panel.locator('.dk-scroll'),sec=(id:string)=>body.locator('[data-section="'+id+'"]'),bar=panel.locator('.dk-main>.sb-bar'),rail=panel.locator('.dk-rail');
+ const tool=async(name:string)=>{await bar.locator('strong').filter({hasText:name}).waitFor();assert.equal(await body.count(),0,'a tool takes the page\'s place');};
+ const pressed=(target:string)=>rail.locator(target).getAttribute('aria-pressed');
+ const menuRows=async()=>{const button=bar.getByRole('button',{name:'Workspace menu',exact:true});await click(button);const rows=(await page.getByRole('menuitem').allInnerTexts()).map(text=>text.trim());await click(button);return rows;};
+ const headings=()=>body.locator('.dk-card>h3').evaluateAll(list=>list.map(heading=>(heading.firstChild?.textContent||'').trim()));
 
- // The Tasks button opens the panel on its sections; there is no tab strip.
+ // The Workspace switch opens the panel on Home: cards, with the tools named on a rail and the close button in the corner.
  await openWorkspace(page,'tasks');await body.waitFor();
- assert.equal(await panel.locator('.workspace-nav').count(),0,'the tab strip is gone');assert.equal(await bar.count(),0);
- assert.deepEqual(await body.locator('.ws-sec>summary>span:first-child').allInnerTexts(),['Environment','Context','Plan','Changes','Outputs','Agents','Background','Tools']);
- await sec('changes').locator('.ws-row').filter({hasText:'new.txt'}).waitFor();
- const environment=await sec('environment').innerText();
- assert.ok(environment.includes(path.basename(folder)),environment);assert.match(environment,/main\s*2 changed/);assert.match(environment,/Manual/);assert.match(environment,/Haiku[\s\S]*High/);
- assert.match(await sec('changes').locator('summary').innerText(),/Changes\s*2[\s\S]*Review ›/);assert.deepEqual(await sec('changes').locator('.ws-status').allInnerTexts(),['M','??']);
- assert.match(await sec('context').innerText(),/Haiku[\s\S]*Not reported yet/);assert.match(await sec('context').locator('summary').innerText(),/Manage[\s\S]*All subscriptions ›/);
- assert.match(await sec('plan').innerText(),/No plan yet/);assert.match(await sec('outputs').innerText(),/No saved outputs/);assert.match(await sec('agents').innerText(),/No agents/);assert.match(await sec('background').innerText(),/Nothing running/);
- assert.deepEqual(await sec('tools').locator('.ws-row .ws-label').allInnerTexts(),['Files','Changes','Terminal','Preview']);assert.match(await sec('tools').innerText(),/Changes\s*2 files/);
- await shot('sections');await page.evaluate(()=>{document.documentElement.dataset.theme='light';});await shot('sections-light');await page.evaluate(()=>{document.documentElement.dataset.theme='dark';});
- console.log('PASS the panel opens on its eight sections with the folder, branch, mode, model and changed files');
+ assert.equal(await panel.locator('.workspace-nav,.workspace-title,.ws-back,.ws-sec').count(),0,'the tab strip, the old title, the back bar and the sections are gone');
+ assert.deepEqual(await rail.locator('.dk-tool>span:not(.dk-badge)').allInnerTexts(),['Home','Agents','Changes','Files','Terminal','Preview']);assert.equal(await pressed('[data-page="home"]'),'true');
+ const corner=await panel.evaluate(element=>{const box=element.getBoundingClientRect(),close=element.querySelector('[aria-label="Hide workspace"]')!.getBoundingClientRect();return {right:Math.round(box.right-close.right),top:Math.round(close.top-box.top)};});
+ assert.ok(corner.right>=0&&corner.right<=24&&corner.top>=0&&corner.top<=12,'the close button is in the panel\'s top corner: '+JSON.stringify(corner));
+ assert.equal(await page.locator('.pane-tabs').count(),0,'no strip of drag handles above the panes');
+ assert.deepEqual(await headings(),['Used','Changes','Plan','Outputs','Background']);
+ await sec('changes').locator('li').filter({hasText:'new.txt'}).waitFor();
+ assert.match(await bar.innerText(),/Workspace\s*main/);
+ const used=await sec('used').innerText();
+ assert.ok(used.includes(path.basename(folder)),used);assert.match(used,/Manual/);assert.match(used,/2 changed/);assert.match(used,/Haiku[\s\S]*Not reported yet · High/);assert.match(used,/Manage[\s\S]*All subscriptions ›/);
+ await sec('used').getByRole('img',{name:/Haiku.* context: not reported yet/}).waitFor();
+ assert.match(await sec('changes').locator('h3').innerText(),/changes\s*2[\s\S]*Review ›/i);assert.deepEqual(await sec('changes').locator('li>code').allInnerTexts(),['M','??']);
+ assert.match(await sec('plan').innerText(),/No plan yet/);assert.match(await sec('outputs').innerText(),/No saved outputs/);assert.match(await sec('background').innerText(),/Nothing running/);
+ assert.equal(await rail.locator('[data-open="changes"] .dk-badge').innerText(),'2');assert.equal(await rail.locator('[data-page="agents"] .dk-badge').count(),0);
+ assert.deepEqual(await menuRows(),['Move this pane…']);
+ await shot('home');await page.evaluate(()=>{document.documentElement.dataset.theme='light';});await shot('home-light');await page.evaluate(()=>{document.documentElement.dataset.theme='dark';});
+ console.log('PASS the panel opens on Home: the rail, the close button in the corner and cards for use, changes, plan, outputs and background');
 
- // A tool opens from its row under the bar with the way back, Detach and Pop out; the way back returns the sections.
- await click(sec('tools').locator('[data-open="files"]'));await tool('Files');
- assert.match(await bar.innerText(),/‹ Workspace\s*Files\s*Detach\s*Pop out/);
+ // A tool opens from the rail; its Detach and Pop out are in the bar's menu; Home is one click back.
+ await click(rail.locator('[data-open="files"]'));await tool('Files');assert.equal(await pressed('[data-open="files"]'),'true');assert.equal(await pressed('[data-page="home"]'),'false');
  await page.getByRole('region',{name:'Files view',exact:true}).locator('.workspace-files button').filter({hasText:'kept.txt'}).waitFor();
- assert.equal(await panel.getByRole('button',{name:'Detach Files',exact:true}).count(),1);assert.equal(await panel.getByRole('button',{name:'Pop out Files',exact:true}).count(),1);
+ assert.deepEqual(await menuRows(),['Detach Files to a pane','Pop out Files to a window','Move this pane…']);
  await shot('tool-files');
- await click(bar.getByRole('button',{name:'‹ Workspace',exact:true}));await body.waitFor();assert.equal(await bar.count(),0);
- // From the title bar's Workspace switch: a tool opens by its row in Tools; Plan and Tasks are sections.
- await openWorkspace(page,'changes');await tool('Changes');await page.getByRole('region',{name:'Changes view',exact:true}).locator('.change-list').getByText('new.txt',{exact:true}).waitFor();
+ await click(rail.locator('[data-page="home"]'));await body.waitFor();assert.match(await bar.innerText(),/^Workspace/);
+ // From a card: the chip of changed files and Review open Changes. From the fixture: by the rail.
+ await click(sec('used').locator('[data-open="changes"]'));await tool('Changes');await page.getByRole('region',{name:'Changes view',exact:true}).locator('.change-list').getByText('new.txt',{exact:true}).waitFor();
  await openWorkspace(page,'plan');await body.waitFor();
  await click(sec('changes').getByRole('button',{name:'Review ›',exact:true}));await tool('Changes');
  await openWorkspace(page,'terminal');await tool('Terminal');for(let n=0;n<150&&!((await call('terminalList',{chatId})) as any[]).length;n++)await page.waitForTimeout(100);
- await openWorkspace(page,'tasks');await body.waitFor();assert.equal(await sec('changes').evaluate((element:HTMLDetailsElement)=>element.open),true,'a link in a heading does not fold its section');
- await page.waitForFunction(()=>/Terminal\s*1 open/.test(document.querySelector<HTMLElement>('[data-section="tools"]')?.innerText||''));
+ assert.equal(((await call('terminalList',{chatId})) as any[]).length,1,'Terminal on the rail starts the first terminal');
  for(const terminal of (await call('terminalList',{chatId})) as any[])await call('terminalClose',{chatId,id:terminal.id});
- console.log('PASS a tool opens from its row and from the title bar, with the way back, Detach and Pop out');
+ await openWorkspace(page,'preview');await tool('Preview');await openWorkspace(page,'tasks');await body.waitFor();
+ // The Used card's links: Manage opens the chat's context, All subscriptions opens that Settings page.
+ await click(sec('used').getByRole('button',{name:'Manage',exact:true}));await page.getByRole('dialog',{name:'Chat context'}).waitFor();await click(page.getByLabel('Close chat context',{exact:true}));
+ await click(sec('used').getByRole('button',{name:'All subscriptions ›',exact:true}));await page.getByRole('dialog',{name:'Settings',exact:true}).locator('.sub-page').waitFor();await click(page.getByLabel('Close settings',{exact:true}));
+ console.log('PASS a tool opens from the rail and from a card, with Detach and Pop out in the bar\'s menu; Manage and All subscriptions open their pages');
 
- // A section folds, and stays folded.
- await click(sec('environment').locator('summary'));await page.waitForFunction(()=>!document.querySelector<HTMLDetailsElement>('[data-section="environment"]')!.open);
- await page.waitForFunction(()=>localStorage.getItem('workspace-folds')==='["environment"]');
- await click(sec('tools').locator('[data-open="preview"]'));await tool('Preview');await click(bar.getByRole('button',{name:'‹ Workspace',exact:true}));await body.waitFor();
- assert.equal(await sec('environment').evaluate((element:HTMLDetailsElement)=>element.open),false,'the fold is kept');
- await click(sec('environment').locator('summary'));await page.waitForFunction(()=>localStorage.getItem('workspace-folds')==='[]');
- // The Context links: Manage opens the chat's context, All subscriptions opens that Settings page.
- await click(sec('context').getByRole('button',{name:'Manage',exact:true}));await page.getByRole('dialog',{name:'Chat context'}).waitFor();await click(page.getByLabel('Close chat context',{exact:true}));
- await click(sec('context').getByRole('button',{name:'All subscriptions ›',exact:true}));await page.getByRole('dialog',{name:'Settings',exact:true}).locator('.sub-page').waitFor();await click(page.getByLabel('Close settings',{exact:true}));
- console.log('PASS a section folds and stays folded; Manage and All subscriptions open their pages');
-
- // Agents: one that waits takes Allow in its row, a finished one moves to the fold, the stop square stops one.
+ // Agents: one that waits is asked for in the strip and has a card; the rail counts it; the pills fold to one line.
  const agentOf=async(file:string)=>{
   const origin=crypto.randomUUID();await call('submit',{id:origin,chatId,text:JSON.stringify({action:'agent',path:file,delay:300}),models:['claude-code:haiku']});
   const state=await pollState(page,s=>s.turns.some(t=>t.automatic?.originTurnId===origin&&t.automatic.kind==='agent'&&t.status==='waiting')&&s.approvals.some(a=>a.status==='pending'),60000);
   return state.turns.find(t=>t.automatic?.originTurnId===origin&&t.automatic.kind==='agent')!;};
- const first=await agentOf('one.txt');await sec('agents').locator('.ws-agent.ask').waitFor();
- const waiting=await sec('agents').innerText();assert.ok(waiting.includes(first.automatic!.description||'Agent'),waiting);assert.match(waiting,/Needs your permission: Write one\.txt[\s\S]*Allow once[\s\S]*Deny/);
- assert.match(await sec('agents').locator('summary').first().innerText(),/Agents\s*1/);assert.equal(await sec('agents').getByRole('button',{name:'Stop all'}).count(),0,'Stop all only with more than one');
- const second=await agentOf('two.txt');await page.waitForFunction(()=>document.querySelectorAll('.ws-body .ws-agent').length===2);
- assert.match(await sec('agents').locator('summary').first().innerText(),/Agents\s*2[\s\S]*Stop all/);assert.equal(await page.locator('.agent-pills .agent-pill').count(),2,'the pills show the same agents');
+ const card=(id:string)=>panel.locator('.dk-agent[data-agent="'+id+'"]'),need=panel.locator('.sb-need'),badge=rail.locator('[data-page="agents"] .dk-badge');
+ const first=await agentOf('one.txt'),name=first.automatic!.description||'Agent';await card(first.id).and(panel.locator('.dk-agent.ask')).waitFor();
+ const waiting=await card(first.id).innerText();assert.ok(waiting.includes(name),waiting);assert.match(waiting,/Needs your permission: Write one\.txt/);
+ await card(first.id).locator('.agent-model',{hasText:/^Haiku 4\.5$/}).waitFor();// the card names the model the agent resolved to
+ await need.waitFor();const strip=await need.innerText();assert.ok(strip.includes(name),strip);assert.match(strip,/Needs your permission: Write one\.txt[\s\S]*Allow once[\s\S]*Deny/);
+ await rail.locator('[data-page="agents"] .dk-badge.ask').waitFor();assert.equal(await badge.innerText(),'1');
+ assert.deepEqual(await headings(),['Used','Changes','Plan','Outputs','Background'],'no Finished card before an agent has ended');
+ assert.match(await page.locator('.agent-pills-head').innerText(),/1\s*agent working · 1 needs you[\s\S]*Show/);assert.equal(await page.locator('.agent-pills .agent-pill').count(),0,'the pills fold to one line while the panel shows the agents');
+ const second=await agentOf('two.txt');await page.waitForFunction(()=>document.querySelectorAll('.dk-scroll .dk-agent.ask').length===2);
+ assert.equal(await badge.innerText(),'2');assert.equal(await need.count(),2);assert.deepEqual(await menuRows(),['Stop all agents','Move this pane…']);
  await shot('agents-waiting');
- await click(sec('agents').locator('.ws-ask').first().getByRole('button',{name:'Allow once',exact:true}));
+ // The Tasks view opens from the Plan card and has the way back.
+ await click(sec('plan').getByRole('button',{name:'Tasks ›',exact:true}));await tool('Tasks');assert.match(await bar.innerText(),/Workspace\s*Tasks/);assert.equal(await need.count(),2,'the strip stays while a tool is open');
+ await click(bar.getByRole('button',{name:'Back to Workspace',exact:true}));await body.waitFor();
+ // Allow on the strip: the agent writes its file and moves to Finished.
+ await click(need.filter({hasText:'one.txt'}).getByRole('button',{name:'Allow once',exact:true}));
  await pollState(page,s=>s.turns.find(t=>t.id===first.id)?.status==='completed',60000);
  assert.equal(await fs.readFile(path.join(folder,'one.txt'),'utf8').then(()=>true,()=>false),true,'the allowed write happened');
- const fold=sec('agents').locator('.ws-fold');await fold.waitFor();await page.waitForFunction(()=>/1 finished/.test(document.querySelector<HTMLElement>('.ws-body .ws-fold>summary')?.innerText||''));
- await click(fold.locator('summary'));assert.match(await fold.locator('.ws-row.done').innerText(),/✓[\s\S]*\d+[smh]/);
- await page.waitForFunction(()=>document.querySelectorAll('.ws-body .ws-agent').length===1);
- await click(sec('agents').locator('.ws-agent .ws-stop'));
+ await sec('finished').waitFor();assert.match(await sec('finished').innerText(),/finished\s*1[\s\S]*All agents ›[\s\S]*✓[\s\S]*Haiku 4\.5 · \d+[smh]/i);
+ await page.waitForFunction(()=>document.querySelectorAll('.dk-scroll .dk-agent').length===1&&document.querySelectorAll('.sb-need').length===1);assert.equal(await badge.innerText(),'1');
+ console.log('PASS a waiting agent is asked for in the strip and has a card; Allow there lets it finish and it moves to Finished');
+
+ // An agent opens in place: the way back, its facts, its brief, and its permission in the foot with See it.
+ await click(card(second.id).locator('.dk-agent-name'));const view=panel.getByRole('region',{name:'Agent: '+name,exact:true});await view.waitFor();
+ assert.equal(await body.count(),0,'the agent takes the page\'s place');assert.equal(await pressed('[data-page="agents"]'),'true');assert.equal(await need.count(),0,'the open agent asks in its own foot');
+ assert.match(await view.locator('.sb-bar').innerText(),/Workspace\s*Fixture agent/);
+ const facts=await view.locator('.sv-meta').innerText();assert.match(facts,/Haiku 4\.5[\s\S]*Waiting for you[\s\S]*\d+:\d\d[\s\S]*\d+ actions?/);
+ assert.match(await view.locator('.sv-brief').first().innerText(),/Brief\s*Perform the assigned file task/);
+ const foot=view.locator('.sv-foot');assert.match(await foot.innerText(),/Needs your permission: Write two\.txt[\s\S]*See it[\s\S]*Allow once[\s\S]*Deny/);
+ await click(foot.getByRole('button',{name:'See it',exact:true}));await foot.locator('.sv-asked').waitFor();assert.match(await foot.locator('.sv-asked').innerText(),/agent-result/);
+ assert.equal(await view.locator('.dk-hop button').count(),1,'the other agent is one click away');
+ await click(view.getByRole('button',{name:'Agent menu',exact:true}));
+ assert.deepEqual((await page.getByRole('menuitem').allInnerTexts()).map(text=>text.trim()),['View: Normal','View: Thinking','View: Verbose','Copy the result','Stop agent','Open in its own window','Move this pane…']);
+ await click(page.getByRole('menuitem',{name:'View: Verbose',exact:true}));await view.locator('.sv-meta').getByText('Verbose view',{exact:true}).waitFor();
+ await shot('agent-open');
+ // The other agent's chip opens it: it has ended, so its result shows.
+ await click(view.locator('.dk-hop button'));await panel.locator('.sv-result').waitFor();
+ assert.match(await panel.locator('.sv-result').innerText(),/Result[\s\S]*Agent complete\./);assert.match(await panel.locator('.sv-foot').innerText(),/The result went back to the chat\./);
+ await shot('agent-done');
+ await click(panel.getByRole('button',{name:'Back to Workspace',exact:true}));await body.waitFor();assert.equal(await pressed('[data-page="home"]'),'true');
+ console.log('PASS an agent opens in place with its facts, brief, permission and menu; a finished one shows its result');
+
+ // Agents: every agent on one time line, a card each; the stop square stops one.
+ await click(rail.locator('[data-page="agents"]'));await panel.locator('.dk-scroll[data-page="agents"]').waitFor();assert.match(await bar.innerText(),/^Agents\s*2/);
+ assert.equal(await panel.locator('.dk-lanes .dk-lane').count(),2);assert.equal(await panel.locator('.dk-lane.ask .dk-lane-track>i.wait').count(),1,'the wait shows on its lane');
+ assert.equal(await panel.locator('.dk-scroll .dk-agent').count(),2);assert.match(await card(first.id).innerText(),/Agent complete\./);
+ await shot('agents-page');
+ await click(panel.locator('.dk-lane.ask'));await view.waitFor();assert.match(await view.locator('.sb-bar').innerText(),/Agents\s*Fixture agent/);await click(view.getByRole('button',{name:'Back to Agents',exact:true}));
+ await click(card(second.id).locator('.ws-stop'));
  const end=await pollState(page,s=>!['running','waiting'].includes(s.turns.find(t=>t.id===second.id)?.status||''),60000);assert.equal(end.turns.find(t=>t.id===second.id)!.status,'stopped');
- await page.waitForFunction(()=>!document.querySelector('.ws-body .ws-agent')&&/2 finished/.test(document.querySelector<HTMLElement>('.ws-body .ws-fold>summary')?.innerText||''),null,{timeout:15000});
- assert.match(await fold.innerText(),/✕[\s\S]*stopped/);assert.equal(await fs.readFile(path.join(folder,'two.txt'),'utf8').then(()=>true,()=>false),false,'a stopped agent wrote nothing');
+ await panel.locator('.dk-agent.stopped[data-agent="'+second.id+'"]').waitFor({timeout:15000});assert.equal(await badge.count(),0);assert.equal(await need.count(),0);
+ assert.equal(await fs.readFile(path.join(folder,'two.txt'),'utf8').then(()=>true,()=>false),false,'a stopped agent wrote nothing');
+ await click(rail.locator('[data-page="home"]'));await sec('finished').waitFor();assert.match(await sec('finished').innerText(),/finished\s*2[\s\S]*✕[\s\S]*stopped/i);
  await page.waitForFunction(()=>/one\.txt/.test(document.querySelector<HTMLElement>('[data-section="changes"]')?.innerText||''),null,{timeout:15000});
  await shot('agents-finished');
- console.log('PASS an agent takes Allow in its row, a finished one moves to the fold, the stop square stops one');
+ console.log('PASS Agents shows every agent on one time line; the stop square stops one and it moves to Finished');
 
  // Background: a command the reply left running is a row with a stop square.
  const server=net.createServer();server.listen(0,'127.0.0.1');await once(server,'listening');const port=(server.address() as net.AddressInfo).port;await new Promise<void>(resolve=>server.close(()=>resolve()));
  const origin=crypto.randomUUID();await call('submit',{id:origin,chatId,text:JSON.stringify({action:'background',port,inspect:true,command:'fixture server'}),models:['claude-code:haiku']});
  for(const until=Date.now()+60000;;){const state=await call('state') as any;if(state.background?.some((row:any)=>row.turnId===origin&&row.status==='running'))break;if(Date.now()>until)throw Error('The background command did not start.');for(const ask of state.approvals.filter((a:any)=>a.status==='pending'))await call('approve',{id:ask.id,choice:'once'}).catch(()=>{});await page.waitForTimeout(100);}
- await sec('background').locator('.ws-row').filter({hasText:'fixture server'}).waitFor();assert.match(await sec('background').locator('summary').innerText(),/Background\s*1/);await shot('background');
+ await sec('background').locator('li').filter({hasText:'fixture server'}).waitFor();assert.match(await sec('background').locator('h3').innerText(),/background\s*1/i);await shot('background');
  await click(sec('background').locator('.ws-stop'));
  await pollState(page,s=>!s.background?.some(row=>row.turnId===origin&&['running','checking','stopping'].includes(row.status)),60000);
  await page.waitForFunction(()=>/Nothing running/.test(document.querySelector<HTMLElement>('[data-section="background"]')?.innerText||''),null,{timeout:15000});

@@ -1,0 +1,141 @@
+/* The agent's view, its card, the shared time line and the strip of agents that wait for the user (agent-view.tsx;
+   Koan's pick 2026-12-25: version 3 of the sidebar mockup). The Workspace panel's own layout is in workspace.css. */
+
+/* One bar per pane: its name, a menu, close in the corner. In a pane of the main window it is also the pane's handle. */
+.sb-bar{position:relative;display:flex;align-items:center;gap:var(--space-4);height:40px;flex:none;padding:0 var(--space-3) 0 var(--space-7);border-bottom:1px solid var(--line);font-size:var(--fs-ui);-webkit-app-region:no-drag}
+.sb-bar.is-window{-webkit-app-region:drag}
+.sb-bar.is-window button{-webkit-app-region:no-drag}
+.sb-bar>strong{min-width:0;font-weight:var(--fw-medium);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-bar>.kit-chip{flex:none;gap:var(--space-3);max-width:40%;overflow:hidden;text-overflow:ellipsis}
+.sb-bar>.kit-chip>.sidebar-icon{width:12px;height:12px;flex:none}
+.sb-bar>.ws-mark{flex:none}
+.sb-crumb{display:inline-flex;align-items:center;gap:var(--space-1);flex:none;min-height:var(--h-sm);margin-left:calc(var(--space-3)*-1);padding:0 var(--space-3) 0 var(--space-1);border-radius:var(--r-sm);color:var(--muted);white-space:nowrap}
+.sb-crumb>.sidebar-icon{width:var(--icon-sm);height:var(--icon-sm);flex:none}
+.sb-crumb:hover{background:transparent;color:var(--text)}
+.sb-end{display:flex;align-items:center;gap:var(--space-1);flex:none;margin-left:auto}
+/* The menu button holds the view and the pane's moves, so it reads as a button. */
+.sb-more.kit-button{border-color:var(--line);color:var(--text)}
+.sb-more .sidebar-icon{stroke-width:2.4}
+.sb-count{min-width:16px;padding:0 var(--space-2);border-radius:var(--r-pill);background:var(--raised);color:var(--text);font-size:var(--fs-meta);font-variant-numeric:tabular-nums;line-height:16px;text-align:center}
+.sb-count.ask{background:var(--warning);color:var(--bg)}
+button.kit-chip{cursor:pointer}
+button.kit-chip:hover{background:transparent;border-color:var(--focus-line);color:var(--text)}
+
+/* An agent that waits for the user: one strip under the bar, whichever tool is open, until it is answered. */
+.sb-need{display:flex;align-items:center;gap:var(--space-4);flex:none;padding:var(--space-4) var(--space-5) var(--space-4) var(--space-7);border-bottom:1px solid color-mix(in srgb,var(--warning) 45%,var(--line));background:color-mix(in srgb,var(--warning) 9%,var(--surface));font-size:var(--fs-ui)}
+.sb-need-text{display:grid;flex:1;min-width:0}
+.sb-need-text>button{justify-self:start;max-width:100%;min-width:0;padding:0;font-weight:var(--fw-medium);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-need-text>button:hover{background:transparent;text-decoration:underline}
+.sb-need-text>small{color:var(--warning);font-size:var(--fs-meta);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-need>.kit-button{flex:none}
+.sb-need>.kit-outline{background:var(--bg)}
+
+/* The agent: facts, files, brief, checklist, steps, result, foot. */
+.sv-agent{background:var(--bg)}
+.sv-meta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-5);flex:none;padding:var(--space-5) var(--space-7) var(--space-4);color:var(--muted);font-size:var(--fs-meta)}
+.sv-meta>.live{color:var(--green)}
+.sv-meta>.ask{color:var(--warning)}
+.sv-meta>.failed{color:var(--danger)}
+.sv-meta>.agent-model.kit-chip{margin-right:0}
+.sv-check{display:inline-flex;align-items:center;gap:var(--space-3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.sv-progress{display:inline-block;width:44px;height:4px;flex:none;border-radius:var(--r-pill);background:var(--raised);overflow:hidden}
+.sv-progress>i{display:block;height:100%;border-radius:inherit;background:var(--green)}
+.sv-files{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3);flex:none;padding:0 var(--space-7) var(--space-4);color:var(--muted);font-size:var(--fs-meta)}
+.sv-files>.kit-chip{gap:var(--space-3);background:transparent;font-family:var(--font-mono)}
+.sv-files>.kit-chip>.sidebar-icon{width:12px;height:12px;flex:none}
+.sv-brief{flex:none;margin:0 var(--space-7) var(--space-3);border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);font-size:var(--fs-ui)}
+.sv-brief>summary{display:flex;align-items:center;gap:var(--space-4);min-height:var(--h);padding:0 var(--space-6);list-style:none;cursor:pointer;color:var(--muted)}
+.sv-brief>summary::-webkit-details-marker{display:none}
+.sv-brief>summary:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.sv-brief>summary>span:first-child{flex:none;width:62px;color:var(--text);font-weight:var(--fw-medium)}
+.sv-one{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sv-brief[open]>summary>.sv-one{display:none}
+.sv-brief-body{max-height:30vh;overflow:auto;padding:0 var(--space-6) var(--space-4);line-height:1.5;scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}
+.sv-brief-body>:first-child{margin-top:0}
+.sv-brief-body>:last-child{margin-bottom:0}
+.sv-list>ol{display:grid;gap:var(--space-1);max-height:30vh;margin:0;padding:0 var(--space-6) var(--space-5);overflow:auto;list-style:none}
+.sv-list>ol>li{display:flex;align-items:baseline;gap:var(--space-4);color:var(--muted);line-height:1.5}
+.sv-list>ol>li::before{content:'○';width:1.2em;flex:none;text-align:center}
+.sv-list>ol>li.done::before{content:'✓';color:var(--green)}
+.sv-list>ol>li.doing{color:var(--text);font-weight:var(--fw-medium)}
+.sv-list>ol>li.doing::before{content:'●';color:var(--green)}
+.sv-agent>.error{flex:none;margin:0 var(--space-7) var(--space-3)}
+.sv-scroll{flex:1;min-height:0;overflow:auto;padding:var(--space-4) var(--space-7) var(--space-7);scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}
+/* The steps as a time line: a line down the side with a dot beside each step's first line. A step is the action
+   list's own row, so it opens to what it returned. */
+.sv-steps{display:grid;margin:0;padding:0;list-style:none;font-size:var(--fs-ui)}
+.sv-steps>li{position:relative;min-width:0;padding-left:22px;color:var(--muted)}
+.sv-steps>li::before{content:'';position:absolute;left:4px;top:0;bottom:0;width:1px;background:var(--line)}
+.sv-steps>li:first-child::before{top:14px}
+.sv-steps>li:last-child::before{bottom:auto;height:14px}
+.sv-steps>li:only-child::before{display:none}
+.sv-steps>li::after{content:'';position:absolute;left:1px;top:10px;width:7px;height:7px;border-radius:var(--r-round);background:var(--bg);border:1px solid var(--focus-line)}
+.sv-steps>li.say::after,.sv-steps>li.think::after{left:2px;top:11px;width:5px;height:5px;border-color:var(--line);background:var(--line)}
+.sv-steps>li.now::after{background:var(--green);border-color:var(--green);box-shadow:0 0 0 3px color-mix(in srgb,var(--green) 22%,transparent)}
+.sv-steps>li.asked::after{background:var(--warning);border-color:var(--warning);box-shadow:0 0 0 3px color-mix(in srgb,var(--warning) 22%,transparent)}
+.sv-steps .activity>summary{min-height:28px;padding:var(--space-2) 0}
+.sv-steps .activity-body{padding:0 0 var(--space-4)}
+.sv-steps>li.now .activity-words,.sv-steps>li.say{color:var(--text)}
+.sv-steps>li.asked .activity-words{color:var(--warning)}
+.sv-steps>li.say,.sv-steps>li.think{padding-top:var(--space-2);padding-bottom:var(--space-2);line-height:1.5}
+.sv-steps>li.say>:first-child,.sv-steps>li.think>.thinking{margin-top:0}
+.sv-steps>li.say>:last-child,.sv-steps>li.think>.thinking{margin-bottom:0}
+.sv-steps>li.asked>.approval{margin:var(--space-2) 0}
+.sv-wait{display:flex;align-items:center;min-height:28px;color:var(--text)}
+.sv-result{margin-top:var(--space-6);padding:var(--space-6);border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);font-size:var(--fs-list);line-height:1.55}
+.sv-result>h4{margin:0 0 var(--space-3);color:var(--muted);font-size:var(--fs-meta);font-weight:var(--fw-medium)}
+.sv-result>h4+*{margin-top:0}
+.sv-result>small{display:block;margin-top:var(--space-4);color:var(--muted);font-size:var(--fs-meta)}
+.sv-scroll>.turn-error{margin-top:var(--space-6)}
+.sv-foot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4) var(--space-5);flex:none;min-height:52px;padding:var(--space-4) var(--space-7);border-top:1px solid var(--line);font-size:var(--fs-ui)}
+.sv-asked{flex:1 1 100%;min-width:0;max-height:38vh;overflow:auto}
+.sv-asked .activity-diff,.sv-asked .activity-io pre{background:var(--bg)}
+.activity-term.is-asked{height:auto;max-height:230px;background:var(--bg)}
+.sv-say{display:flex;align-items:center;gap:var(--space-4);flex:1 1 220px;min-width:0;color:var(--muted)}
+.sv-say>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sv-say code{font-family:var(--font-mono);color:var(--text)}
+.sv-foot>.kit-outline{background:var(--bg)}
+/* Asked for a permission: what it wants on its own line, the answers under it at the right. */
+.sv-foot.ask{justify-content:flex-end;border-top-color:color-mix(in srgb,var(--warning) 45%,var(--line));background:color-mix(in srgb,var(--warning) 8%,var(--surface))}
+.sv-foot.ask>.sv-say{flex-basis:100%;color:var(--text)}
+/* The chat's other agents, one click away from the one that is open. */
+.dk-hop{display:flex;flex-wrap:wrap;gap:var(--space-3);flex:none;padding:var(--space-4) var(--space-7) 0}
+.dk-hop>button{display:inline-flex;align-items:center;gap:var(--space-3);max-width:100%;min-height:var(--h-sm);padding:0 var(--space-4);border:1px solid var(--line);border-radius:var(--r-pill);color:var(--muted);font-size:var(--fs-meta)}
+.dk-hop>button:hover{background:transparent;border-color:var(--focus-line);color:var(--text)}
+.dk-hop>button>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-hop .kit-spinner{width:8px;height:8px;flex-basis:8px}
+
+/* An agent as a card. */
+.dk-agent{position:relative;display:grid;gap:var(--space-3);min-width:0;padding:var(--space-5) var(--space-6);border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);box-shadow:inset 2px 0 0 var(--line);text-align:left}
+.dk-agent.running{box-shadow:inset 2px 0 0 var(--green)}
+.dk-agent.ask{border-color:color-mix(in srgb,var(--warning) 45%,var(--line));background:color-mix(in srgb,var(--warning) 8%,var(--surface));box-shadow:inset 2px 0 0 var(--warning)}
+.dk-agent.failed{box-shadow:inset 2px 0 0 var(--danger)}
+.dk-agent>header{display:flex;align-items:center;gap:var(--space-4);min-width:0;font-size:var(--fs-ui)}
+.dk-agent-name{flex:1;min-width:0;padding:0;font-weight:var(--fw-medium);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-agent-name:hover{background:transparent;text-decoration:underline}
+.dk-agent>header>span:last-of-type{flex:none;color:var(--muted);font-size:var(--fs-meta);font-variant-numeric:tabular-nums}
+.dk-agent>header>.ws-stop{margin:-4px -6px -4px 0}
+.dk-ticker{display:grid;margin:0;padding:0 0 0 calc(var(--icon) + var(--space-4));list-style:none;color:var(--muted);font-size:var(--fs-meta);line-height:1.6}
+.dk-ticker>li{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.6}
+.dk-ticker>li.now{color:var(--text);opacity:1}
+.dk-agent.ask .dk-ticker>li.now{color:var(--warning)}
+/* A finished agent's card holds its result, two lines of it. */
+.dk-result{display:-webkit-box;margin:0;padding-left:calc(var(--icon) + var(--space-4));overflow:hidden;font-size:var(--fs-meta);line-height:1.55;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.dk-result.failed{color:var(--danger)}
+.dk-agent>footer{display:flex;align-items:center;gap:var(--space-4);padding-left:calc(var(--icon) + var(--space-4));color:var(--muted);font-size:var(--fs-meta)}
+.dk-agent>footer>.agent-model.kit-chip{margin-right:0}
+.dk-agent>footer>.sv-check{margin-left:auto}
+.dk-agent>.error{margin:0}
+
+/* Every agent on one time line. */
+.dk-lanes{display:grid;gap:var(--space-1)}
+.dk-lanes>h3>span{margin-left:auto;font-variant-numeric:tabular-nums}
+.dk-lane{display:grid;grid-template-columns:minmax(0,36%) minmax(0,1fr);align-items:center;gap:var(--space-5);min-height:var(--h-sm);padding:0;color:var(--muted);font-size:var(--fs-meta);text-align:left}
+.dk-lane:hover{background:transparent;color:var(--text)}
+.dk-lane-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-lane-track{position:relative;height:10px;border-radius:var(--r-pill);background:var(--raised);overflow:hidden}
+.dk-lane-track>i{position:absolute;top:0;bottom:0;background:var(--focus-line)}
+.dk-lane.running .dk-lane-track>i.run,.dk-lane.ask .dk-lane-track>i.run{background:color-mix(in srgb,var(--green) 60%,var(--raised))}
+.dk-lane.failed .dk-lane-track>i.run{background:color-mix(in srgb,var(--danger) 55%,var(--raised))}
+.dk-lane-track>i.wait{background:var(--warning)}
+.dk-lane-track>b{position:absolute;top:0;bottom:0;width:1px;background:var(--surface);opacity:.8}

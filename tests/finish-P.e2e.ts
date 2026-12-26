@@ -6,7 +6,7 @@ import os from 'node:os';
 import assert from 'node:assert/strict';
 import {PYTHON} from '../app/backend';
 import {allPaneIds,findGroupOfPane} from '../app/pane-tree';
-import {openWorkspace} from './fixtures/chat-bar';
+import {arrangePane,openWorkspace} from './fixtures/chat-bar';
 
 const root=process.cwd(),data=await fs.mkdtemp(path.join(root,'work/finish-P-')),folder=await fs.mkdtemp(path.join(os.tmpdir(),'tris-pane-')),namespace='Trismegistus/Test/'+path.basename(data);
 await fs.writeFile(path.join(folder,'draft.txt'),'Original file');
@@ -23,12 +23,14 @@ try{
  await page.locator('[data-chat-id="'+second+'"] .chat-link').click({button:'right'});await page.getByRole('menuitem',{name:'Open in',exact:true}).hover();await page.getByRole('menuitem',{name:'Split view',exact:true}).click();
  const secondary=page.getByRole('region',{name:'Split chat',exact:true});await secondary.getByLabel('Message',{exact:true}).fill('side draft');
  await openWorkspace(main,'files');const workspace=page.getByRole('complementary',{name:'Workspace',exact:true});await workspace.locator('.workspace-files button').filter({hasText:'draft.txt'}).click();await workspace.locator('.cm-content').fill('Unsaved through pane moves');
- const source=page.getByLabel('Move Workspace',{exact:true}),destination=page.locator('[data-group="main-group"]');
+ // A pane's own bar is its handle: the Workspace is dragged by its bar onto the main chat.
+ assert.equal(await page.locator('.pane-tabs').count(),0,'panes side by side have no strip above them');
+ const source=page.locator('[data-pane-handle="workspace"]'),destination=page.locator('[data-group="main-group"]');
  const a=await source.boundingBox(),b=await destination.boundingBox();assert.ok(a&&b);await page.mouse.move(a.x+a.width/2,a.y+a.height/2);await page.mouse.down();await page.mouse.move(b.x+b.width/2,b.y+b.height-12,{steps:20});await page.mouse.up();
  const moved=await until(s=>s.paneLayout&&findGroupOfPane(s.paneLayout,'workspace')?.id!=='workspace-group');
  assert.deepEqual(new Set(allPaneIds(moved.paneLayout)),new Set(['main','chat:'+second,'workspace']));
  assert.equal(await workspace.locator('.cm-content').innerText(),'Unsaved through pane moves');assert.equal(await main.getByLabel('Message',{exact:true}).inputValue(),'main draft');assert.equal(await secondary.getByLabel('Message',{exact:true}).inputValue(),'side draft');
- await page.getByLabel('Arrange Main chat',{exact:true}).click();const dialog=page.getByRole('dialog',{name:'Arrange pane',exact:true});await dialog.getByLabel('Target pane',{exact:true}).selectOption('chat:'+second);await dialog.getByLabel('Pane position',{exact:true}).selectOption('center');await dialog.getByRole('button',{name:'Move pane',exact:true}).click();
+ await arrangePane(main);const dialog=page.getByRole('dialog',{name:'Arrange pane',exact:true});await dialog.getByLabel('Target pane',{exact:true}).selectOption('chat:'+second);await dialog.getByLabel('Pane position',{exact:true}).selectOption('center');await dialog.getByRole('button',{name:'Move pane',exact:true}).click();
  await until(s=>!!findGroupOfPane(s.paneLayout,'main')?.panes.includes('chat:'+second));assert.equal(await main.getByLabel('Message',{exact:true}).inputValue(),'main draft');
  const tabs=page.getByRole('tablist',{name:'Pane tabs',exact:true});await tabs.getByRole('tab',{name:'Chat · Second pane',exact:true}).click();await secondary.getByLabel('Message',{exact:true}).fill('side draft after tab');
  await tabs.getByRole('tab',{name:'Main chat',exact:true}).focus();await page.keyboard.press('End');assert.equal(await main.getByLabel('Message',{exact:true}).inputValue(),'main draft');

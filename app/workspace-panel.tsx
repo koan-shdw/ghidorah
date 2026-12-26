@@ -2,7 +2,7 @@ import {GitControls,type GitSnapshot} from './git-controls';
 import {ActivityPanel} from './activity-panel';
 import type {ChatActivity} from './activity';
 import {DiffReview,type ReviewDiff} from './diff-review-panel';
-import React,{useContext,useEffect,useLayoutEffect,useRef,useState} from 'react';
+import React,{useContext,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Terminal} from '@xterm/xterm';
 import {FitAddon} from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -12,7 +12,7 @@ import {defaultKeymap,history,historyKeymap,indentWithTab} from '@codemirror/com
 import {LanguageDescription} from '@codemirror/language';
 import {githubEditorTheme} from './upstream/code-editor-theme';
 import {languages} from '@codemirror/language-data';
-import {Icon,fileIcon} from './kit';
+import {Button,Chip,Icon,Menu,fileIcon,type IconName,type MenuItem} from './kit';
 import type {WorkspaceFile} from './workspace-files';
 import type {TerminalInfo} from './terminal';
 import type {FileRequest} from './chat-links';
@@ -21,8 +21,11 @@ import './workspace.css';
 import {createPortal} from 'react-dom';
 import {PaneTargets} from './pane-shell';
 import {workspaceViews,workspaceTitle,type WorkspaceView} from './pane-layout';
-import {WorkspaceOverview} from './workspace-overview';
-import type {Snapshot} from './types';
+import {WorkspaceHome} from './workspace-overview';
+import {AgentCard,AgentLanes,AgentNeeds,AgentView,BackCrumb,agentTask} from './agent-view';
+import {toolsByTurn} from './agent-facts';
+import {PaneMore,PaneScope,usePaneBar} from './pane-controls';
+import type {Snapshot,Turn} from './types';
 export type {WorkspaceView} from './pane-layout';
 
 type Call=(method:string,args?:any)=>Promise<any>;
@@ -61,14 +64,38 @@ function CodeEditor({file,onChange,onSave,theme,location}:{file:FileDraft;onChan
   useEffect(()=>{const view=editor.current;if(!view||!location||location.path!==file.path)return;const line=view.state.doc.line(Math.min(location.line||1,view.state.doc.lines)),anchor=Math.min(line.to,line.from+(location.column||1)-1);view.dispatch({selection:{anchor},effects:EditorView.scrollIntoView(anchor,{y:'center'})});view.focus();},[file.path,file.generation,theme,location?.id]);
   return <div className="code-editor" ref={host}/>;
 }
-// The panel opens on its sections (workspace-overview.tsx, Koan's pick 2026-11-18). A tool (Files, Changes, Terminal,
-// Preview, and the full Plan and Tasks views) takes the sections' place when its row or its title-bar button is
-// used, under a bar with the way back, Detach and Pop out. `sections` says which of the two shows; the chat's window
-// owns it beside `view`. A tool in its own window (`only`) has no sections.
-export function WorkspacePanel({chatId,root,view,setView,visible,onHide,call,terminalRequest,theme,fileRequest,detached=[],detach,popped=[],only,initial,activity={plans:[],tasks:[],agents:[]},openAgent,onCommentDirty,state,sections=false,setSections,openSettings}:{state?:Snapshot;sections?:boolean;setSections?:(sections:boolean)=>void;openSettings?:()=>void;onCommentDirty?:(dirty:boolean)=>void;openAgent?:(id:string)=>void;activity?:ChatActivity;popped?:WorkspaceView[];only?:WorkspaceView;initial?:{directory:string;file?:string;diff?:{file:string;staged:boolean}};detached?:WorkspaceView[];detach?:(view:WorkspaceView,detached:boolean)=>void;chatId:string;root:string|null;view:WorkspaceView;setView:(view:WorkspaceView)=>void;visible:boolean;onHide:()=>void;call:Call;terminalRequest:number;theme:string;fileRequest:FileRequest|null}){
+const railTools:[WorkspaceView,string,IconName][]=[['changes','Changes','changes'],['files','Files','files'],['terminal','Terminal','terminal'],['preview','Preview','preview']];
+const atWork=(turn:Turn)=>['queued','running','waiting','stopping'].includes(turn.status);
+/** Every agent of the chat: one time line, then a card each, the ones at work first. */
+function AgentsPage({state,agents,open,call}:{state:Snapshot;agents:Turn[];open:(id:string)=>void;call:Call}){
+  const [now,setNow]=useState(Date.now()),moving=agents.some(atWork),ids=agents.map(turn=>turn.id).join(' '),tools=useMemo(()=>toolsByTurn(state.tools,ids?ids.split(' '):[]),[state.tools,ids]);
+  useEffect(()=>{if(!moving)return;const timer=setInterval(()=>setNow(Date.now()),5000);return()=>clearInterval(timer);},[moving]);
+  const clock=Math.max(now,Date.now()),lanes=[...agents].sort((a,b)=>a.created-b.created),cards=[...lanes.filter(atWork),...lanes.filter(turn=>!atWork(turn)).sort((a,b)=>(b.finished||b.created)-(a.finished||a.created))];
+  return <div className="dk-scroll" data-page="agents">{agents.length?<><AgentLanes state={state} agents={lanes} tools={tools} now={clock} open={open}/>{cards.map(turn=><AgentCard key={turn.id} state={state} turn={turn} own={tools.get(turn.id)||[]} now={clock} open={open} call={call}/>)}</>:<p className="workspace-empty">No agents yet. One this chat starts shows here, with what it is doing.</p>}</div>;
+}
+/** The bar of a tool that has its own pane: the pane's handle, its menu, Pop out and the way back to the panel. */
+function DetachedBar({title,busy,pop,back}:{title:string;busy:boolean;pop:()=>void;back:()=>void}){
+  const {handle}=usePaneBar();
+  return <header className="workspace-view-title" {...handle}><strong>{title}</strong><span className="sb-end"><PaneMore/><Button iconOnly icon="popout" disabled={busy} aria-label={'Pop out '+title} title="Move this tool to its own window" onClick={pop}/><Button iconOnly icon="close" aria-label={'Return '+title+' to workspace'} title="Close this pane: the tool goes back to the Workspace panel" onClick={back}/></span></header>;
+}
+// The panel is the Deck (Koan's pick 2026-12-25, version 3 of the sidebar mockup): a rail of named tools on its
+// outer edge with the close button in the corner, one bar, and a strip for the agents that wait for the user. Home
+// (workspace-overview.tsx) is the chat's state as cards; Agents is every agent on one time line; an agent opens in
+// place (agent-view.tsx); a tool (Files, Changes, Terminal, Preview, and the full Plan and Tasks views) takes the
+// page's place. `sections` says whether a page or a tool shows; the chat's window owns it beside `view`. A tool in
+// its own window (`only`) has no rail and no pages.
+export function WorkspacePanel({chatId,root,view,setView,visible,onHide,call,terminalRequest,theme,fileRequest,detached=[],detach,popped=[],only,initial,activity={plans:[],tasks:[],agents:[]},agentRequest,requests,onCommentDirty,state,sections=false,setSections,openSettings}:{state?:Snapshot;sections?:boolean;setSections?:(sections:boolean)=>void;openSettings?:()=>void;onCommentDirty?:(dirty:boolean)=>void;
+  /** An agent to show, from its pill or a row of the chat: `n` rises with each ask. */agentRequest?:{id:string;n:number}|null;
+  /** An agent's question, plan or project settings, drawn as the chat draws them. */requests?:(turn:Turn)=>React.ReactNode;
+  activity?:ChatActivity;popped?:WorkspaceView[];only?:WorkspaceView;initial?:{directory:string;file?:string;diff?:{file:string;staged:boolean}};detached?:WorkspaceView[];detach?:(view:WorkspaceView,detached:boolean)=>void;chatId:string;root:string|null;view:WorkspaceView;setView:(view:WorkspaceView)=>void;visible:boolean;onHide:()=>void;call:Call;terminalRequest:number;theme:string;fileRequest:FileRequest|null}){
   const targets=useContext(PaneTargets),home=useRef<HTMLDivElement>(null),hosts=useRef(new Map<WorkspaceView,HTMLDivElement>());
   for(const view of workspaceViews)if(!hosts.current.has(view)){const element=document.createElement('div');element.className='workspace-view-content';hosts.current.set(view,element);}
   const overview=!only&&sections&&!!state,show=(name:WorkspaceView)=>{setView(name);setSections?.(false);};
+  // Which page shows while no tool does, and the agent that is open on it.
+  const [page,setPage]=useState<'home'|'agents'|'agent'>('home'),[agentId,setAgentId]=useState(''),[from,setFrom]=useState<'home'|'agents'>('home'),[menu,setMenu]=useState<{x:number;y:number}|null>(null),pane=usePaneBar();
+  function showAgent(id:string){setFrom(overview&&page==='agents'?'agents':overview&&page==='agent'?from:'home');setAgentId(id);setPage('agent');setSections?.(true);}
+  useEffect(()=>{setPage('home');},[chatId]);
+  useEffect(()=>{if(agentRequest)showAgent(agentRequest.id);},[agentRequest?.n]);
   const active=(name:WorkspaceView)=>!popped.includes(name)&&(only?name===only:detached.includes(name)||visible&&!overview&&view===name);
   useLayoutEffect(()=>{for(const name of workspaceViews){const host=hosts.current.get(name)!,target=detached.includes(name)?targets.get('workspace:'+name):home.current;if(target&&host.parentElement!==target)target.append(host);host.hidden=!active(name);}});
   const [previewRequest,setPreviewRequest]=useState(0);
@@ -119,7 +146,7 @@ export function WorkspacePanel({chatId,root,view,setView,visible,onHide,call,ter
   function resize(event:React.PointerEvent){const start=event.clientX,initial=width;event.currentTarget.setPointerCapture(event.pointerId);const element=event.currentTarget;const move=(e:Event)=>setWidth(Math.max(320,Math.min(window.innerWidth-350,initial+start-(e as PointerEvent).clientX)));const up=()=>{element.removeEventListener('pointermove',move);element.removeEventListener('pointerup',up);element.removeEventListener('pointercancel',up);};element.addEventListener('pointermove',move);element.addEventListener('pointerup',up);element.addEventListener('pointercancel',up);}
   const contents:Record<WorkspaceView,React.ReactNode>={
     plan:<ActivityPanel view="plan" activity={activity} call={call}/>,
-    tasks:<ActivityPanel view="tasks" activity={activity} call={call} openAgent={openAgent}/>,
+    tasks:<ActivityPanel view="tasks" activity={activity} call={call} openAgent={state?showAgent:undefined}/>,
     files:<><div className="workspace-location"><button aria-label="Parent folder" disabled={!directory} onClick={()=>void run(()=>list(directory.replace(/[\\/][^\\/]+$|^[^\\/]+$/,'')))}>↑</button><span title={directory||root||''}>{directory||'Working folder'}</span><button aria-label="Refresh files" onClick={()=>void run(()=>list())}>↻</button></div>
         <div className="workspace-files">{listing?.entries.map((item:any)=><button key={item.path} title={item.name} onClick={()=>void run(()=>item.directory?list(item.path):canPreview(item.path)&&!(/\.html?$/i.test(item.path))?preview(item.path):open(item.path))}><span className="file-kind" aria-hidden="true"><Icon name={item.link?'popout':fileIcon(item.name,item.directory)}/></span>{item.name}</button>)}{listing?.truncated&&<p>Showing the first 1,000 entries.</p>}</div>
         {file&&<><div className="editor-toolbar"><span title={file.path}>{file.name}{changed?' •':''}</span>{canPreview(file.path)&&<><button disabled={changed} title={changed?'Save the file before previewing it':'Preview saved file'} onClick={()=>void run(()=>preview(file.path))}>Preview in app</button><button disabled={changed} title={changed?'Save the file before previewing it':'Open saved file in browser'} onClick={()=>void run(()=>call('previewBrowser',{chatId,file:file.path}))}>Open in browser</button></>}<button disabled={!changed||saving} onClick={()=>void save()}>Save</button><button disabled={saving} onClick={()=>changed?setDiscard(true):void run(reload)}>{changed?'Discard':'Reload'}</button></div>{discard&&<div className="workspace-confirm">Discard your draft and reload this file?<button onClick={()=>void run(reload)}>Discard draft</button><button onClick={()=>setDiscard(false)}>Keep editing</button></div>}<CodeEditor location={location} theme={theme} file={file} onChange={draft=>setFile(current=>current?{...current,draft}:current)} onSave={()=>void save()}/></>}{notice&&<div className="workspace-notice" role="status">{notice}</div>}</>,
@@ -127,19 +154,48 @@ export function WorkspacePanel({chatId,root,view,setView,visible,onHide,call,ter
     terminal:<><div className="terminal-tabs">{terminals.map((item,index)=><div key={item.id} className={item.id===terminalId?'selected':''}><button onClick={()=>setTerminalId(item.id)}>Terminal {index+1}</button><button aria-label={'Close terminal '+(index+1)} title="Close terminal and its processes" onClick={()=>void run(async()=>{await call('terminalClose',{chatId:item.chatId,id:item.id});const rest=terminals.filter(row=>row.id!==item.id);setTerminals(rest);if(terminalId===item.id)setTerminalId(rest.at(-1)?.id||'');})}>×</button></div>)}<button aria-label="New terminal" disabled={!chatId} onClick={()=>void run(newTerminal)}>＋</button></div>{!terminals.length&&<div className="workspace-empty"><p>PowerShell in your working folder.</p><button className="primary" disabled={!chatId} onClick={()=>void run(newTerminal)}>Open terminal</button></div>}<div className="terminal-stack active">{!popped.includes('terminal')&&terminals.map(item=><TerminalPane key={item.id} item={item} active={active('terminal')&&item.id===terminalId} call={call}/>)}</div></>,
     preview:!popped.includes('preview')&&<PreviewPanel chatId={chatId} active={active('preview')} call={call} request={previewRequest}/>,
   };
+  const onAgent=overview&&page==='agent',onRail=railTools.some(([name])=>name===view),title=workspaceTitle(view);
+  const goHome=()=>{setSections?.(true);setPage('home');};
+  const go=(next:WorkspaceView)=>{show(next);if(next==='terminal'&&chatId&&root&&!terminals.length&&!popped.includes('terminal'))void run(newTerminal);};
+  const working=activity.agents.filter(atWork),asking=state?working.filter(turn=>state.approvals.some(row=>row.turnId===turn.id&&row.status==='pending')).length:0;
+  const stoppable=state?working.flatMap(turn=>{const task=agentTask(state,turn);return task&&task.status!=='stopping'?[task.id]:[];}):[];
+  // The agents one click away from the one that is open: those at work, then the last three that ended.
+  const others=[...working,...activity.agents.filter(turn=>!atWork(turn)).sort((a,b)=>(b.finished||b.created)-(a.finished||a.created)).slice(0,3)].filter(turn=>turn.id!==agentId);
+  const pick=(action:()=>void)=>()=>{setMenu(null);action();};
+  const ownItems:MenuItem[]=[
+    ...(!overview&&detach&&!detached.includes(view)&&!popped.includes(view)?[{label:'Detach '+title+' to a pane',icon:'panelRight',title:'Move this tool to its own pane',action:pick(()=>detach(view,true))},{label:'Pop out '+title+' to a window',icon:'popout',title:'Move this tool to its own window',disabled:pending>0||saving,action:pick(()=>void run(()=>pop(view)))}] as MenuItem[]:[]),
+    ...(overview&&stoppable.length>1?[{label:'Stop all agents',icon:'stop',action:pick(()=>{for(const id of stoppable)void run(()=>call('backgroundStop',{id}));})} as MenuItem]:[]),
+  ];
+  const menuItems:MenuItem[]=[...ownItems,...pane.items.map((item,index)=>({...item,separator:index===0&&ownItems.length>0,action:pick(()=>item.action?.())}))];
   return <><aside className={'workspace-panel '+(only?'workspace-window-panel ':'')+(visible?'shown':'hidden')} style={{width}} aria-label="Workspace" aria-hidden={!visible}>
     {!only&&<div className="workspace-resizer" role="separator" aria-label="Resize workspace" aria-orientation="vertical" tabIndex={0} onPointerDown={resize} onKeyDown={event=>{if(event.key==='ArrowLeft')setWidth(Math.min(window.innerWidth-350,width+30));if(event.key==='ArrowRight')setWidth(Math.max(320,width-30));}}/>}
-    {!only&&<header className="workspace-title"><strong>Workspace</strong><button aria-label="Hide workspace" onClick={onHide}>×</button></header>}
-    {/* Terminal's row starts the first terminal, as the title bar's Terminal button did before the Workspace switch
-        took its place (Koan 2026-11-19): the row is then a terminal, not a page asking to open one. */}
-    {overview&&visible&&<WorkspaceOverview state={state!} chatId={chatId} root={root} directory={directory} git={git} changes={changes} terminals={terminals.length} activity={activity} call={call} open={next=>{show(next);if(next==='terminal'&&chatId&&root&&!terminals.length&&!popped.includes('terminal'))void run(newTerminal);}} openAgent={openAgent} openSettings={openSettings} focus={view}/>}
-    {!only&&!overview&&<div className="ws-back">{setSections&&state&&<button type="button" title="Back to the workspace's sections" onClick={()=>setSections(true)}>‹ Workspace</button>}<strong>{workspaceTitle(view)}</strong>
-      {detach&&!detached.includes(view)&&!popped.includes(view)&&<span className="ws-back-end"><button type="button" aria-label={'Detach '+workspaceTitle(view)} title="Move this tool to its own pane" onClick={()=>detach(view,true)}>Detach</button><button type="button" disabled={pending>0||saving} aria-label={'Pop out '+workspaceTitle(view)} title="Move this tool to its own window" onClick={()=>void run(()=>pop(view))}>Pop out</button></span>}</div>}
+    <div className="dk"><div className="dk-main">
+    {!only&&!onAgent&&<header className="sb-bar" {...pane.handle}>
+      {!overview&&!onRail&&setSections&&state&&<BackCrumb label="Workspace" go={goHome}/>}
+      <strong>{overview?(page==='agents'?'Agents':'Workspace'):workspaceTitle(view)}</strong>
+      {overview&&page==='home'&&git?.branch&&<Chip title={'Branch: '+git.branch}><Icon name="fork"/><span>{git.branch}</span></Chip>}
+      {overview&&page==='agents'&&activity.agents.length>0&&<span className="sb-count">{activity.agents.length}</span>}
+      <span className="sb-end">{menuItems.length>0&&<Button iconOnly icon="more" className="sb-more" aria-label="Workspace menu" title={menuItems.map(item=>item.label).join(' · ')} aria-haspopup="menu" aria-expanded={!!menu} onClick={event=>{const box=event.currentTarget.getBoundingClientRect();setMenu(menu?null:{x:box.left,y:box.bottom+4});}}/>}</span>
+      {menu&&<Menu x={menu.x} y={menu.y} label="Workspace menu" items={menuItems} close={()=>setMenu(null)}/>}</header>}
+    {/* An agent that waits for the user is asked for here, whichever page or tool is open. */}
+    {!only&&visible&&state&&<AgentNeeds state={state} agents={activity.agents} except={onAgent?agentId:undefined} open={showAgent} call={call}/>}
+    {overview&&visible&&page==='home'&&<WorkspaceHome state={state!} chatId={chatId} root={root} directory={directory} git={git} changes={changes} activity={activity} call={call} open={go} openAgent={showAgent} openAgents={()=>setPage('agents')} openSettings={openSettings} focus={view}/>}
+    {overview&&visible&&page==='agents'&&<AgentsPage state={state!} agents={activity.agents} open={showAgent} call={call}/>}
+    {onAgent&&visible&&<AgentView state={state!} id={agentId} call={call} back={{label:from==='agents'?'Agents':'Workspace',go:()=>setPage(from)}} others={others} open={showAgent} popOut={()=>void run(()=>call('openJob',{id:agentId}))} items={pane.items} handle={pane.handle} requests={requests}/>}
+    {overview&&error&&<div className="error" role="alert">{error}<button aria-label="Dismiss workspace error" onClick={()=>setError('')}>×</button></div>}
     {!only&&!overview&&popped.includes(view)&&<div className="workspace-empty"><p>{workspaceTitle(view)} is in its own window.</p><button onClick={()=>void run(()=>call('workspaceWindowOpen',{view,chatId}))}>Show window</button><button onClick={()=>void run(()=>call('workspaceWindowReturn',{view}))}>Return to workspace</button></div>}
     {!overview&&detached.includes(view)&&!popped.includes(view)&&<div className="workspace-empty"><p>{workspaceTitle(view)} is in its own pane.</p><button onClick={()=>detach?.(view,false)}>Return to workspace</button></div>}
     <div className="workspace-view-home" ref={home} hidden={overview}/>
+    </div>
+    {/* The rail: the panel's pages and tools by name, and the close button in the panel's corner. Terminal starts
+        the first terminal, so it is then a terminal, not a page asking to open one (Koan 2026-11-19). */}
+    {!only&&<nav className="dk-rail" aria-label="Workspace tools"><Button iconOnly icon="close" aria-label="Hide workspace" title="Hide workspace" onClick={onHide}/><hr/>
+      {state&&setSections&&<><button type="button" className="dk-tool" data-page="home" aria-pressed={overview&&page==='home'} title="The chat's state at a glance" onClick={goHome}><Icon name="home"/><span>Home</span></button>
+       <button type="button" className="dk-tool" data-page="agents" aria-pressed={overview&&page!=='home'} title={working.length?working.length+(working.length===1?' agent':' agents')+' at work'+(asking?' · '+asking+' waiting for you':''):'This chat\'s agents'} onClick={()=>{setSections(true);setPage('agents');}}><Icon name="agent"/><span>Agents</span>{working.length>0&&<span className={'dk-badge'+(asking?' ask':'')}>{working.length}</span>}</button></>}
+      {railTools.map(([name,label,icon])=><button type="button" className="dk-tool" key={name} data-open={name} aria-pressed={!overview&&view===name} title={label} onClick={()=>go(name)}><Icon name={icon}/><span>{label}</span>{name==='changes'&&!!changes?.files.length&&<span className="dk-badge">{changes.files.length}</span>}</button>)}</nav>}
+    </div>
   </aside>{workspaceViews.map(name=>(!only||name===only)&&createPortal(<section className="workspace-view" aria-label={workspaceTitle(name)+' view'}>
-    {detached.includes(name)&&<header className="workspace-view-title"><strong>{workspaceTitle(name)}</strong><button disabled={pending>0||saving} aria-label={'Pop out '+workspaceTitle(name)} onClick={()=>void run(()=>pop(name))}>↗</button><button aria-label={'Return '+workspaceTitle(name)+' to workspace'} onClick={()=>detach?.(name,false)}>↙</button></header>}
+    {detached.includes(name)&&<PaneScope id={'workspace:'+name}><DetachedBar title={workspaceTitle(name)} busy={pending>0||saving} pop={()=>void run(()=>pop(name))} back={()=>detach?.(name,false)}/></PaneScope>}
     {!root&&['files','changes','terminal'].includes(name)?<p className="workspace-notice">Choose the root working folder in Settings to open files and terminals.</p>:contents[name]}
     {error&&<div className="error" role="alert">{error}<button aria-label="Dismiss workspace error" onClick={()=>setError('')}>×</button></div>}
   </section>,hosts.current.get(name)!,name))}</>;

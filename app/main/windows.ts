@@ -113,7 +113,11 @@ export function jobSnapshot(chatId:string,state:ReturnType<typeof snapshot>=snap
 }
 export function agentSnapshot(id:string,state:ReturnType<typeof snapshot>=snapshot({tools:false})){
  const turn=store.get<Turn>('turn',id),chat=store.get<Chat>('chat',turn.chatId);if(turn.automatic?.kind!=='agent')throw Error('This is not a native agent.');
- return {...state,savedApps:[],sidebar:undefined,goals:[],jobChats:[],workReview:[],chats:[chat],projects:state.projects.filter(project=>project.id===chat.projectId),turns:[turn],tools:store.where<ToolCall>('tool','turnId',id),approvals:state.approvals.filter(approval=>approval.turnId===id),background:state.background.filter(row=>row.chatId===chat.id&&row.engine==='claude'&&row.processId===turn.automatic!.taskId&&row.generation===turn.automatic!.runtimeId)};
+ // The agent's window also gets the call that started it, which holds its brief. An agent started before the app
+ // kept that call's id gets the starting reply's agent calls, and agentBrief picks its own by description.
+ const own=turn.automatic.toolId&&turn.automatic.originTurnId+':'+turn.automatic.toolId;
+ const launch=store.where<ToolCall>('tool','turnId',turn.automatic.originTurnId).filter(tool=>own?tool.id===own:/^(agent|task)$/i.test(tool.name||''));
+ return {...state,savedApps:[],sidebar:undefined,goals:[],jobChats:[],workReview:[],chats:[chat],projects:state.projects.filter(project=>project.id===chat.projectId),turns:[turn],tools:[...store.where<ToolCall>('tool','turnId',id),...launch],approvals:state.approvals.filter(approval=>approval.turnId===id),background:state.background.filter(row=>row.chatId===chat.id&&row.engine==='claude'&&row.processId===turn.automatic!.taskId&&row.generation===turn.automatic!.runtimeId)};
 }
 export function turnFilesRequest(turnIds:string[],args:any){
  const allowed=new Set(turnIds),rows=chatFiles(store,args?.chatId).filter(row=>row.turnId&&allowed.has(row.turnId));

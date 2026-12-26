@@ -65,6 +65,15 @@ function commandParts(command:string){
 }
 
 type Row=ReturnType<typeof activityInfo>&{tool:ToolCall};
+const diffLines=(lines:NonNullable<ReturnType<typeof editLines>>)=><div className="activity-diff">{lines.map((line,index)=><div key={index} className={line.sign==='-'?'old':line.sign==='+'?'new':undefined}><i aria-hidden="true">{line.sign==='-'?'−':line.sign}</i>{line.text}</div>)}</div>;
+/** What a call that has not run yet would do, as its row shows it once it has: an edit's lines, a command, or the
+ * call itself. A waiting permission is read this way before it is answered (agent-view.tsx). */
+export function AskedDetail({tool}:{tool:ToolCall}){
+ const {kind,args}=activityInfo(tool),lines=kind==='edit'?editLines(args,null):null,command=String(args.command??args.cmd??'');
+ if(lines)return diffLines(lines);
+ if(kind==='command'&&command)return <div className="activity-term is-asked"><div className="activity-cmd"><span className="activity-ps" aria-hidden="true">$</span>{commandParts(command)}</div></div>;
+ return <div className="activity-io"><span className="hint">{tool.name} · Input</span><pre>{typeof tool.args==='string'?tool.args:JSON.stringify(tool.args,null,2)}</pre></div>;
+}
 function Detail({row,fileLinks}:{row:Row;fileLinks:React.ReactNode}){
  const {tool,kind,state,args,result}=row,output=resultText(result),failed=state==='failed';
  if(kind==='command'||kind==='search'){
@@ -73,10 +82,11 @@ function Detail({row,fileLinks}:{row:Row;fileLinks:React.ReactNode}){
  }
  if(kind==='read')return <>{fileLinks}<pre className="activity-code">{output}</pre></>;
  const lines=kind==='edit'?editLines(args,result):null;
- if(lines)return <>{fileLinks}<div className="activity-diff">{lines.map((line,index)=><div key={index} className={line.sign==='-'?'old':line.sign==='+'?'new':undefined}><i aria-hidden="true">{line.sign==='-'?'−':line.sign}</i>{line.text}</div>)}</div>{failed&&<pre className="failed">{output}</pre>}</>;
+ if(lines)return <>{fileLinks}{diffLines(lines)}{failed&&<pre className="failed">{output}</pre>}</>;
  return <div className="activity-io">{fileLinks}<span className="hint">{tool.name} · Input</span><pre>{typeof tool.args==='string'?tool.args:JSON.stringify(tool.args,null,2)}</pre>{tool.result!=null&&<><span className="hint">Output</span><pre className={failed?'failed':undefined}>{output}</pre></>}</div>;
 }
-function ActionRow({row,open:initial,fileLink}:{row:Row;open:boolean;fileLink:(file:string,tool:ToolCall)=>React.ReactNode}){
+function ActionRow({row,open:initial,fileLink,at}:{row:Row;open:boolean;fileLink:(file:string,tool:ToolCall)=>React.ReactNode;
+ /** When the step started, shown in place of how long it took (a time line). */at?:string}){
  const [open,setOpen]=useState(initial),[whole,setWhole]=useState<{result:any}|null>(null),{tool,state,counts,words,files}=row,time=took(tool);
  // A pushed state carries long results cut; the open row shows the whole one.
  useEffect(()=>{if(open&&tool.resultCut&&!whole)void window.desktop.invoke('toolResult',{turnId:tool.turnId,id:tool.id}).then(result=>setWhole({result}),()=>{});},[open,tool.resultCut,tool.id,whole]);
@@ -84,7 +94,7 @@ function ActionRow({row,open:initial,fileLink}:{row:Row;open:boolean;fileLink:(f
  // The pictures the row read: the first one small on its line, all of them larger when it is open.
  const pictures=resultPictures(row.result),links=files.length?<div className="activity-files">{files.map(file=>fileLink(file,tool))}</div>:null;
  return <details className="activity" open={open} data-tool-id={tool.id} data-status={state} onToggle={event=>setOpen(event.currentTarget.open)}>
-  <summary><span className="activity-words">{words}</span>{!open&&pictures[0]&&<PictureThumb small turnId={tool.turnId} file={pictures[0]}/>}{counts&&<span className="activity-counts" aria-label={`${counts.added} lines added, ${counts.removed} lines removed`}><span>+{counts.added}</span> <span>−{counts.removed}</span></span>}{state==='running'&&<span className="activity-spin" role="status" aria-label="Running"/>}{state==='uncertain'&&<span className="activity-flag">needs checking</span>}{state==='stopped'&&<span className="activity-flag">stopped</span>}<span className="activity-chevron" aria-hidden="true">›</span>{time&&<span className="activity-time">{time}</span>}</summary>
+  <summary><span className="activity-words">{words}</span>{!open&&pictures[0]&&<PictureThumb small turnId={tool.turnId} file={pictures[0]}/>}{counts&&<span className="activity-counts" aria-label={`${counts.added} lines added, ${counts.removed} lines removed`}><span>+{counts.added}</span> <span>−{counts.removed}</span></span>}{state==='running'&&<span className="activity-spin" role="status" aria-label="Running"/>}{state==='uncertain'&&<span className="activity-flag">needs checking</span>}{state==='stopped'&&<span className="activity-flag">stopped</span>}<span className="activity-chevron" aria-hidden="true">›</span>{(at||time)&&<span className="activity-time" title={at&&time?'Took '+time:undefined}>{at||time}</span>}</summary>
   {open&&<div className="activity-body"><Detail row={shown} fileLinks={pictures.length?<>{links}<div className="activity-pictures">{pictures.map(file=><PictureThumb key={file} turnId={tool.turnId} file={file}/>)}</div></>:links}/></div>}
  </details>;
 }
@@ -104,14 +114,25 @@ function PageCard({tool,page}:{tool:ToolCall;page:{link:string;title:string;vers
  </section>;
 }
 
+// A file a row names opens in the app, under the chat's own grant; a refusal is said under the rows.
+function useFileLink(){
+ const [error,setError]=useState('');
+ async function openFile(event:React.MouseEvent,tool:ToolCall,href:string){event.preventDefault();event.stopPropagation();setError('');try{await window.desktop.invoke('chatLink',{turnId:tool.turnId,href});}catch(e){setError(String(e).replace(/^Error invoking remote method 'app': (?:Error: )?/,'').replace(/^Error: /,''));}}
+ const fileLink=(file:string,tool:ToolCall)=><button type="button" className="activity-file" key={file} title={file} aria-label={'Open '+file} onClick={event=>void openFile(event,tool,file)}>{base(file)}</button>;
+ return {fileLink,error};
+}
+/** One step outside a reply's action group, the same row: a step of an agent's time line (agent-view.tsx). */
+export function ToolStep({tool,at}:{tool:ToolCall;at?:string}){
+ const viewMode=useContext(ChatViewContext),{fileLink,error}=useFileLink();
+ return <><ActionRow key={viewMode} row={{tool,...activityInfo(tool)}} open={viewMode==='verbose'} fileLink={fileLink} at={at}/>{error&&<p className="chat-link-error" role="alert">{error}</p>}</>;
+}
+
 export function ToolActivity({tools}:{tools:ToolCall[]}){
- const viewMode=useContext(ChatViewContext),[error,setError]=useState(''),[opened,setOpened]=useState({mode:viewMode,open:viewMode==='verbose'});
+ const viewMode=useContext(ChatViewContext),{fileLink,error}=useFileLink(),[opened,setOpened]=useState({mode:viewMode,open:viewMode==='verbose'});
  const expanded=opened.mode===viewMode?opened.open:viewMode==='verbose';
  const rows=tools.map(tool=>({tool,...activityInfo(tool)})).filter(row=>!row.internal);
  if(!rows.length)return null;
  const failed=rows.filter(row=>row.state==='failed').length,current=rows.findLast(row=>row.state==='running'),count=rows.length+' '+(rows.length===1?'action':'actions');
- async function openFile(event:React.MouseEvent,tool:ToolCall,href:string){event.preventDefault();event.stopPropagation();setError('');try{await window.desktop.invoke('chatLink',{turnId:tool.turnId,href});}catch(e){setError(String(e).replace(/^Error invoking remote method 'app': (?:Error: )?/,'').replace(/^Error: /,''));}}
- const fileLink=(file:string,tool:ToolCall)=><button type="button" className="activity-file" key={file} title={file} aria-label={'Open '+file} onClick={event=>void openFile(event,tool,file)}>{base(file)}</button>;
  return <div className="activity-list"><details className="activity-group" key={viewMode} open={expanded} onToggle={event=>{if(event.target===event.currentTarget)setOpened({mode:viewMode,open:event.currentTarget.open});}} aria-label="Tool activity">
   <summary>{current?<><span className="activity-spin" role="status" aria-label="Working"/><span className="activity-words">{current.words}</span><span className="activity-more">· {count}</span></>:<span className="activity-words">Ran {count}</span>}{failed>0&&<span className="activity-failed">· {failed} failed</span>}<span className="activity-chevron" aria-hidden="true">›</span></summary>
   {expanded&&<div className="activity-group-body">{rows.map(row=><ActionRow key={row.tool.id} row={row} open={viewMode==='verbose'} fileLink={fileLink}/>)}</div>}

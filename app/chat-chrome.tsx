@@ -15,6 +15,7 @@ import {modelLabel,modelEfforts} from './models';
 import {modelStatus} from './availability';
 import {picker} from './pickers';
 import {HandoverChip} from './handover-ui';
+import {usePaneBar} from './pane-controls';
 import {SpeakReplies,SpeakRepliesReader} from './speak-ui';
 import type {Chat,Mode,Snapshot,Turn} from './types';
 
@@ -24,7 +25,7 @@ export const permissionModes:Record<Mode,string>={'manual':'Manual','accept-edit
 /** C1: a caret after the title opens Chat files, Export, Hand off, the artwork command and Keyboard shortcuts. */
 export function ChatActions({chatId,shortcuts=false,artwork,handoff}:{chatId?:string;shortcuts?:boolean;artwork?:{label:string;title:string;disabled:boolean;run:()=>void};handoff?:()=>void}){
  const caret=useRef<HTMLButtonElement>(null),[menu,setMenu]=useState<{x:number;y:number}|null>(null),[dialog,setDialog]=useState<'files'|'export'|'shortcuts'|null>(null),[fromMenu,setFromMenu]=useState(false);
- const show=useCallback((which:'files'|'export'|'shortcuts',viaMenu=false)=>{setMenu(null);setFromMenu(viaMenu);setDialog(which);},[]);
+ const show=useCallback((which:'files'|'export'|'shortcuts',viaMenu=false)=>{setMenu(null);setFromMenu(viaMenu);setDialog(which);},[]),pane=usePaneBar();
  useShortcutKeys(useCallback(()=>show('shortcuts'),[show]),shortcuts);
  const items:MenuItem[]=[
   {label:'Chat files',icon:'files',disabled:!chatId,action:()=>show('files',true)},
@@ -32,6 +33,8 @@ export function ChatActions({chatId,shortcuts=false,artwork,handoff}:{chatId?:st
   ...(handoff?[{label:'Hand off',icon:'fork',disabled:!chatId,action:()=>{setMenu(null);handoff();}} as MenuItem]:[]),
   ...(artwork?[{label:artwork.label,icon:'art',disabled:artwork.disabled,title:artwork.title,action:()=>{setMenu(null);artwork.run();}} as MenuItem]:[]),
   ...(shortcuts?[{label:'Keyboard shortcuts',icon:'more',key:'F1',action:()=>show('shortcuts',true)} as MenuItem]:[]),
+  // In a pane of the main window beside others: the pane's moves (pane-controls.tsx). The bar is its handle.
+  ...pane.items.map((item,index)=>({...item,separator:index===0,action:()=>{setMenu(null);item.action?.();}})),
  ];
  const returnFocus=fromMenu?caret.current:undefined,close=()=>setDialog(null);
  return <>

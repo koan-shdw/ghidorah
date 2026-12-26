@@ -29,18 +29,27 @@ export function chatView(scope:Scope){return scope.locator('.chat-view-tabs [ari
 export async function setChatView(scope:Scope,view:'normal'|'thinking'|'verbose'){await press(scope.locator('.chat-view-tabs button').filter({hasText:new RegExp('^'+view+'$','i')}));}
 
 const tools={files:'Files',changes:'Changes',terminal:'Terminal',preview:'Preview'} as const;
-/** Opens the Workspace panel from the title bar's switch if it is closed. 'plan' and 'tasks' are sections of the
- * panel; the other four are tools, opened by their row in the panel's Tools section. */
+/** Opens the Workspace panel from the title bar's switch if it is closed. 'plan' and 'tasks' are cards of the
+ * panel's first page, Home; the other four are tools, opened by their button on the panel's rail. */
 export async function openWorkspace(scope:Scope,view:'plan'|'tasks'|keyof typeof tools){
  const button=scope.getByRole('button',{name:'Workspace',exact:true}).first();await button.waitFor();
  if(await button.getAttribute('aria-pressed')!=='true')await press(button);
  const page='page' in scope?scope.page():scope,panel=page.getByRole('complementary',{name:'Workspace',exact:true});await panel.waitFor();
- // A tool may be open in the sections' place: go back to them first.
- const back=panel.locator('.ws-back button').filter({hasText:'Workspace'});
- if(await back.count()&&view in tools&&await panel.locator('.ws-back strong').first().textContent()===tools[view as keyof typeof tools])return;
- if(await back.count())await press(back);
- await panel.locator('.ws-sec').first().waitFor();
- if(view in tools)await press(panel.locator('[data-section="tools"] [data-open="'+view+'"]'));
+ const rail=panel.locator('.dk-rail'),at=view in tools?rail.locator('[data-open="'+view+'"]'):rail.locator('[data-page="home"]');await at.waitFor();
+ if(await at.getAttribute('aria-pressed')!=='true')await press(at);
+ if(!(view in tools))await panel.locator('.dk-scroll [data-section="plan"]').waitFor();
+}
+/** Picks a row of the Workspace bar's menu: 'Detach Files to a pane', 'Pop out Files to a window', 'Move this pane…'. */
+export async function workspaceMenu(scope:Scope,row:string){
+ const page='page' in scope?scope.page():scope,panel=page.getByRole('complementary',{name:'Workspace',exact:true});
+ // A row that is off while the tool loads or saves is waited for: a press on it would do nothing.
+ await press(panel.getByRole('button',{name:'Workspace menu',exact:true}));const item=page.getByRole('menuitem',{name:row,exact:true,disabled:false});await item.first().waitFor();await press(item);
+}
+/** Opens a pane's Arrange dialog from its own bar's menu: the main chat's and a chat pane's Chat menu, the
+ * Workspace's menu, or a model's or detached tool's Pane menu. `pane` is the pane's region. */
+export async function arrangePane(pane:Locator){
+ const menu=pane.getByRole('button',{name:/^(Chat menu|Workspace menu|Pane menu)$/}).first();await menu.waitFor();
+ await press(menu);await press(pane.page().getByRole('menuitem',{name:'Move this pane…',exact:true}));
 }
 /** Picks a model for the next message by its chip. */
 export async function pickModel(scope:Scope,label:string){await press(scope.locator('.model-tab').filter({hasText:label}));}

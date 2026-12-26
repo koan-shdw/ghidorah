@@ -57,8 +57,8 @@ try{
   state=await wait(s=>s.turns.some((t:any)=>t.parentTurnId===agentGroup&&t.automatic?.kind==='agent'&&t.status==='waiting'),false);
   const child=state.turns.find((t:any)=>t.parentTurnId===agentGroup&&t.automatic?.kind==='agent'),origin=state.turns.find((t:any)=>t.id===child.automatic.originTurnId);
   assert.equal(origin.status,'completed');assert.equal(state.turns.find((t:any)=>t.id===agentGroup).status,'running');
-  // The agent's window is titled with its description, beside Stop agent and Open parent chat.
-  const childView=await jobWindow(child.id,child.chatId);await childView.getByText('Side agent',{exact:true}).first().waitFor();await childView.getByRole('button',{name:'Stop agent'}).first().waitFor();
+  // The agent's window is titled with its description; Stop agent and Open parent chat are in its Agent menu.
+  const childView=await jobWindow(child.id,child.chatId);await childView.getByText('Side agent',{exact:true}).first().waitFor();await childView.getByRole('button',{name:'Agent menu',exact:true}).click();await childView.getByRole('menuitem',{name:'Stop agent',exact:true}).waitFor();await childView.getByRole('menuitem',{name:'Open parent chat',exact:true}).waitFor();await childView.keyboard.press('Escape');
   // The agent's window refuses another chat's process with the agent window's own message (app/main/windows.ts).
   await assert.rejects(childView.evaluate(id=>window.desktop.invoke('backgroundStop',{id}),betaRow.id),/belongs to another agent/);
   // The agent's window has no message box and refuses corrections (agentWindowRequest, since 10-22); a correction goes

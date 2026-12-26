@@ -7,7 +7,7 @@ import {mainWindow,pollState} from './fixtures/poll-state';
 import {Store} from '../app/store';
 import type {Turn} from '../app/types';
 import {saveChatOutput} from '../app/chat-files';
-import {openWorkspace} from './fixtures/chat-bar';
+import {openWorkspace,workspaceMenu} from './fixtures/chat-bar';
 const root=process.cwd(),data=await fs.mkdtemp(path.join(root,'work/preview-controls-')),folder=await fs.mkdtemp(path.join(os.tmpdir(),'ghidorah-preview-'));
 await fs.writeFile(path.join(folder,'index.html'),'<title>Preview controls</title><link rel="stylesheet" href="/style.css"><h1>Inside preview</h1><input value="kept"><img src="pixel.svg"><button onclick="document.querySelector(\'h1\').textContent=\'Clicked\'">Change</button>');
 await fs.writeFile(path.join(folder,'style.css'),'h1{color:rgb(100,200,150)}');await fs.writeFile(path.join(folder,'pixel.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>');
@@ -50,7 +50,7 @@ try{
  await browserButton(page.locator('.preview-toolbar'));
  assert.match(external.url(),/\/next\.html\?mode=wide#section$/,'browser opens the current local page');
  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1600,1000));await aligned(page);
- const opening=app.waitForEvent('window');await page.getByRole('button',{name:'Pop out Preview',exact:true}).click();const popped=await opening;await popped.getByRole('button',{name:'Return to main window',exact:true}).waitFor();await aligned(popped);await browserButton(popped);
+ const opening=app.waitForEvent('window');await workspaceMenu(page,'Pop out Preview to a window');const popped=await opening;await popped.getByRole('button',{name:'Return to main window',exact:true}).waitFor();await aligned(popped);await browserButton(popped);
  await assert.rejects(popped.evaluate(()=>window.desktop.invoke('previewBrowser',{chatId:'foreign',file:'index.html'})),/another chat/);
  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().includes('#workspace='))!.setSize(950,700));await aligned(popped);
  const closed=popped.waitForEvent('close');await popped.getByRole('button',{name:'Return to main window',exact:true}).click();await closed;await aligned(page);

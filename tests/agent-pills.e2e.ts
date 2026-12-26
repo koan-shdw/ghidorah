@@ -28,6 +28,7 @@ try{
  const first=await agentOf('one.txt');await pills.locator('.agent-pill.ask').waitFor();
  assert.match(await pills.locator('.agent-pills-head').innerText(),/1\s*agent working · 1 needs you/);
  const text=await pills.locator('.agent-pill').innerText();assert.ok(text.includes(first.automatic!.description||'Agent'),text);assert.match(text,/Needs your permission: Write one\.txt[\s\S]*Allow once[\s\S]*Deny/);
+ await pills.locator('.agent-pill .agent-model',{hasText:/^Haiku 4\.5$/}).waitFor();// the pill names the model the agent resolved to
  assert.equal(await pills.locator('.agent-pill-stop').count(),1,'a live agent can be stopped');assert.equal(await pills.getByRole('button',{name:'Stop all'}).count(),0,'Stop all only with more than one');
  const shot=async(name:string)=>{const png=await app.evaluate(async({BrowserWindow})=>{const w=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('index.html'))!;await w.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});await new Promise(r=>setTimeout(r,300));return (await w.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG().toString('base64');});await fs.mkdir(path.join(root,'work','agent-pills-shots'),{recursive:true});await fs.writeFile(path.join(root,'work','agent-pills-shots',name+'.png'),Buffer.from(png,'base64'));};
  const second=await agentOf('two.txt');await pollState(page,s=>s.turns.filter(t=>t.automatic?.kind==='agent'&&t.status==='waiting').length===2);

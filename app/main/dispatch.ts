@@ -370,10 +370,10 @@ export function automaticClaude(chatId:string,runtimeId:string,last:ClaudeRun|un
   return {options,complete:(value:ClaudeResult|Error)=>{if(value instanceof Error)store.update<Turn>('turn',turn.id,{status:controller.signal.aborted?'stopped':'interrupted',error:backend.scrubber.text(value.message)});else finishNative(chat,turn,value,runtimeId,started);cleanupNative(chat,turn);}};
 }
 // An agent Claude starts with its Agent tool runs in its own pane, never holding the chat.
-export async function continueNative(chat:Chat,origin:Turn,task:{id:string;model:string;runtimeId:string;description?:string;agentType?:string},projectSourceGrant?:ProjectSourceGrant){
+export async function continueNative(chat:Chat,origin:Turn,task:{id:string;toolId?:string;model:string;runtimeId:string;description?:string;agentType?:string},projectSourceGrant?:ProjectSourceGrant){
   if(quitting)throw Error('The app is closing.');
   const model='claude-code:'+task.model;if(providerFor(model)!=='claude-code'||!claude.connected||!claudeExecutable||blockedFor(health.rows(),model))throw Error(unavailableMessage(model));
-  const controller=new AbortController(),started=Date.now(),turn:Turn={id:randomUUID(),chatId:chat.id,parentTurnId:origin.parentTurnId,remote:origin.remote,routine:origin.routine,voice:origin.voice,automatic:{originTurnId:origin.id,taskId:task.id,runtimeId:task.runtimeId,kind:'agent' as const,description:task.description,agentType:task.agentType},prompt:'',text:'',reasoning:'',model,status:'running',usage:null,error:null,created:started};
+  const controller=new AbortController(),started=Date.now(),turn:Turn={id:randomUUID(),chatId:chat.id,parentTurnId:origin.parentTurnId,remote:origin.remote,routine:origin.routine,voice:origin.voice,automatic:{originTurnId:origin.id,taskId:task.id,runtimeId:task.runtimeId,kind:'agent' as const,description:task.description,agentType:task.agentType,...(task.toolId?{toolId:task.toolId}:{})},prompt:'',text:'',reasoning:'',model,status:'running',usage:null,error:null,created:started};
   store.transaction(()=>{store.put('turn',turn);if(turn.parentTurnId){const parent=store.get<Turn>('turn',turn.parentTurnId);store.update<Turn>('turn',parent.id,{jobs:[...parent.jobs!,turn.id],status:'running'});}});
   claudeAutomatic.set(turn.id,{chatId:chat.id,controller});
   if(turn.parentTurnId&&chat.parentChatId&&!commandTurns.has(chat.parentChatId))commandTurns.set(chat.parentChatId,turn.parentTurnId);

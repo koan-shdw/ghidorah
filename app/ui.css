@@ -351,7 +351,6 @@ progress.usage-meter.exhausted::-webkit-progress-value{background:var(--danger)}
 .chat-window-shell{display:flex;height:100vh;position:relative}
 .chat-window-shell>.side-job{flex:1;min-width:0}
 .chat-window-shell>.workspace-panel{max-width:calc(100vw - 350px)}
-.chat-window-shell .workspace-title{padding-right:14px}
 @media(max-width:1050px){.chat-window-shell>.workspace-panel{top:40px;width:min(650px,100vw)!important;max-width:100vw}}
 .chat-panes{display:flex;flex:1;min-width:0;min-height:0;position:relative}
 .primary-chat-pane{display:flex;flex:1;min-width:0;min-height:0;overflow:hidden}
@@ -639,6 +638,9 @@ progress.usage-meter.exhausted::-webkit-progress-value{background:var(--danger)}
 .agent-pill-name{padding:0;border-radius:var(--r-sm);color:inherit;font-size:var(--fs-ui);font-weight:var(--fw-medium);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .agent-pill-name:hover{text-decoration:underline}
 .agent-pill-text>small{color:var(--muted);font-size:var(--fs-meta);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The agent's model, a small tag in front of its step: on a pill and on a row of Workspace › Agents. */
+.agent-model.kit-chip{display:inline-block;min-height:0;margin-right:var(--space-3);padding:0 var(--space-3);line-height:1.25}
+.agent-pill.ask .agent-model,.ws-row.ask .agent-model{border-color:color-mix(in srgb,var(--warning) 45%,var(--line))}
 .agent-pill-meta{color:var(--muted);font-size:var(--fs-meta);font-variant-numeric:tabular-nums;white-space:nowrap}
 .agent-pill-ask{display:flex;gap:var(--space-3);margin-top:var(--space-3)}
 .agent-pill-ask>button{min-height:var(--h-sm);padding:0 var(--space-5);border:1px solid var(--line);border-radius:var(--r);background:var(--bg);font-size:var(--fs-meta)}

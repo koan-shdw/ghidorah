@@ -1,4 +1,5 @@
 import {_electron as electron} from 'playwright';
+import {arrangePane} from './fixtures/chat-bar';
 import {execFileSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 import fs from 'node:fs/promises';
@@ -23,7 +24,7 @@ try{
  await open(second);await page.getByRole('region',{name:'Chat pane: Second',exact:true}).getByLabel('Message',{exact:true}).fill('second retained');
  await open(third);await page.getByRole('region',{name:'Chat pane: Third',exact:true}).getByLabel('Message',{exact:true}).fill('third retained');
  await until(async()=>{const ids=allPaneIds((await call('state')).paneLayout);return [second,third].every(id=>ids.includes('chat:'+id));});
- await page.getByLabel('Arrange Chat · Third',{exact:true}).click();const dialog=page.getByRole('dialog',{name:'Arrange pane',exact:true});await dialog.getByLabel('Target pane',{exact:true}).selectOption('chat:'+second);await dialog.getByLabel('Pane position',{exact:true}).selectOption('center');await dialog.getByRole('button',{name:'Move pane',exact:true}).click();
+ await arrangePane(page.getByRole('region',{name:'Chat pane: Third',exact:true}));const dialog=page.getByRole('dialog',{name:'Arrange pane',exact:true});await dialog.getByLabel('Target pane',{exact:true}).selectOption('chat:'+second);await dialog.getByLabel('Pane position',{exact:true}).selectOption('center');await dialog.getByRole('button',{name:'Move pane',exact:true}).click();
  // Quit as soon as the UI action finishes: layout persistence must not need an extra settle delay.
  await restart();assert.ok(findGroupOfPane((await call('state')).paneLayout,'chat:'+second)?.panes.includes('chat:'+third));
  for(const [name,text] of [['Third','third retained'],['Second','second retained']]){await page.getByRole('tab',{name:'Chat · '+name,exact:true}).click();assert.equal(await page.getByRole('region',{name:'Chat pane: '+name,exact:true}).getByLabel('Message',{exact:true}).inputValue(),text);}

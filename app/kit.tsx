@@ -28,6 +28,8 @@ const paths={
  unread:'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7z',apps:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',seat:'M4 4h7v4H4zm9 0h7v4h-7zM4 10h7v4H4zm9 0h7v4h-7zM4 16h7v4H4zm9 0h7v4h-7z',
  // The Room's cards (Koan 2026-12-22): a raised hand for a chat with something to say, and the way back to the wall.
  hand:'M7 11V6.5a1.5 1.5 0 0 1 3 0V11M10 10.5V4.5a1.5 1.5 0 0 1 3 0v6M13 10.5V5.5a1.5 1.5 0 0 1 3 0V12M16 11a1.5 1.5 0 0 1 3 0v3a7 7 0 0 1-7 7h-.6a6 6 0 0 1-4.9-2.6L3.6 14.6a1.6 1.6 0 0 1 2.6-1.8L7 14',left:'M15 5l-7 7 7 7',
+ // The Workspace panel's rail (Koan 2026-12-25): the panel's first page, and the chat's agents.
+ home:'M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1v-8z',minus:'M5 12h14',agent:'M12 3v3M7 6h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM9.5 11v1.5M14.5 11v1.5M3 10.5v3M21 10.5v3M9 20.5h6',
  swap:'M4 8h14l-3-3M20 16H6l3 3',mute:'M4 9h4l5-4v14l-5-4H4V9zm12 .5 5 5m0-5-5 5',globe:'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM3 12h18M12 3c2.5 2.6 3.5 5.6 3.5 9s-1 6.4-3.5 9c-2.5-2.6-3.5-5.6-3.5-9s1-6.4 3.5-9z',
 };
 export type IconName=keyof typeof paths;

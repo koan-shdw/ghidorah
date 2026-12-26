@@ -2,18 +2,18 @@ import React,{createContext,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {allPaneIds,group,split,movePane,setSplitWeights,growShares,type LayoutNode,type SplitNode,type DropPosition} from './pane-tree';
 import {dropPosition} from './pane-layout';
-import {PaneTabs,PaneFocus} from './pane-controls';
+import {PaneTabs,PaneFocus,PaneContext,ArrangeDialog} from './pane-controls';
 import './pane-shell.css';
 
 export const PaneTargets=createContext<ReadonlyMap<string,HTMLDivElement>>(new Map());
 
-export function windowTree(splitId:string,direction:'row'|'column',size:number,jobs:string[],views:string[]=[],extraChats:string[]=[],agents:string[]=[]):LayoutNode{
+export function windowTree(splitId:string,direction:'row'|'column',size:number,jobs:string[],views:string[]=[],extraChats:string[]=[]):LayoutNode{
  const main=group(['main'],{id:'main-group'});
  // Keep this parent even with one pane: replacing it during close detaches a
  // focused composer between focus and input, which can submit its older draft.
  const chats=split(direction,[main,...(splitId?[group(['chat:'+splitId],{id:'split-group'})]:[]),...extraChats.map(id=>group(['chat:'+id],{id:'chat-extra-'+id}))],extraChats.length?undefined:splitId?[size,100-size]:[1],'chat-split');
- const dock=split('row',[...jobs.map(id=>group(['job:'+id],{id:'job-group-'+id})),...agents.map(id=>group(['agent:'+id],{id:'agent-group-'+id}))],undefined,'job-dock');
- return split('row',[split('row',[chats,...(jobs.length||agents.length?[dock]:[])],undefined,'chat-region'),group(['workspace'],{id:'workspace-group'}),...views.map(view=>group(['workspace:'+view],{id:'workspace-'+view+'-group'}))],undefined,'window-layout');
+ const dock=split('row',jobs.map(id=>group(['job:'+id],{id:'job-group-'+id})),undefined,'job-dock');
+ return split('row',[split('row',[chats,...(jobs.length?[dock]:[])],undefined,'chat-region'),group(['workspace'],{id:'workspace-group'}),...views.map(view=>group(['workspace:'+view],{id:'workspace-'+view+'-group'}))],undefined,'window-layout');
 }
 
 type ChatSplit={size:number;direction:'row'|'column';setSize:(value:number)=>void};
@@ -31,7 +31,8 @@ function ChatDivider({control}:{control:ChatSplit}){
 // Portals keep editors, microphone sessions and terminals mounted when their layout parents change.
 export function PaneShell({layout,panes,chatSplit,change,title=id=>id,arranged=false,popOut,hidden=[]}:{layout:LayoutNode;panes:Record<string,React.ReactNode>;chatSplit:ChatSplit;change?:(tree:LayoutNode)=>void;title?:(id:string)=>string;arranged?:boolean;popOut?:(id:string)=>void;hidden?:string[]}){
  const hosts=useRef(new Map<string,HTMLDivElement>()),targets=useRef(new Map<string,HTMLDivElement>());
- const dragging=useRef(''),dragRoot=useRef<HTMLElement|null>(null),[drop,setDrop]=useState<{group:string;position:DropPosition}|null>(null);
+ const dragging=useRef(''),dragRoot=useRef<HTMLElement|null>(null),[drop,setDrop]=useState<{group:string;position:DropPosition}|null>(null),[arranging,setArranging]=useState('');
+ const shown=allPaneIds(layout).filter(id=>!hidden.includes(id)),many=!!change&&shown.length>1;
  for(const id of Object.keys(panes))if(!hosts.current.has(id)){const host=document.createElement('div');host.className='pane-content';host.dataset.pane=id;hosts.current.set(id,host);}
  useLayoutEffect(()=>{
   function place(node:LayoutNode){if(node.type==='split'){node.children.forEach(place);return;}const target=targets.current.get(node.id);if(!target)return;const active=hidden.includes(node.active)?node.panes.find(id=>!hidden.includes(id)):node.active;for(const id of node.panes){const host=hosts.current.get(id);if(host){if(host.parentElement!==target)target.append(host);host.hidden=id!==active;}}}
@@ -60,7 +61,8 @@ export function PaneShell({layout,panes,chatSplit,change,title=id=>id,arranged=f
   if(node.type==='group'){
    const visible=node.panes.filter(id=>!hidden.includes(id)),active=visible.includes(node.active)?node.active:visible[0];
    return <div key={node.id} className={'pane-group '+(!arranged&&node.id==='workspace-group'?'workspace-group':'')+(arranged?' arranged':'')} data-group={node.id} data-drop={drop?.group===node.id?drop.position:undefined} style={{...style,...(!visible.length?{display:'none'}:{})}} ref={element=>groupTarget(element,node.id)}>
-   {change&&visible.length>0&&allPaneIds(layout).filter(id=>!hidden.includes(id)).length>1&&<PaneTabs node={{...node,panes:visible,active}} tree={layout} title={title} change={change} drag={drag} popOut={popOut} hidden={hidden}/>}
+   {/* A pane's own bar is its handle and holds its menu; this strip shows only where panes are stacked as tabs. */}
+   {change&&visible.length>1&&<PaneTabs node={{...node,panes:visible,active}} tree={layout} title={title} change={change} drag={drag} arrange={setArranging} popOut={popOut}/>}
    <div className="pane-slot" ref={element=>{if(element)targets.current.set(node.id,element);else targets.current.delete(node.id);}}/>
   </div>;}
   const chats=!arranged&&node.id==='chat-split'&&node.children.length>1,dock=!arranged&&node.id==='job-dock',shell=!arranged&&node.id==='window-layout',region=!arranged&&node.id==='chat-region';
@@ -69,5 +71,7 @@ export function PaneShell({layout,panes,chatSplit,change,title=id=>id,arranged=f
   const shares=growShares(node.weights,node.children.map((child,index)=>visible(child)&&!(shell&&index===1)&&!(region&&child.id==='job-dock')));
   return <div key={node.id} className={className} data-split={node.id} data-direction={node.orientation} aria-label={dock?'Models working at once':undefined} role={dock?'region':undefined} style={{...style,flexDirection:node.orientation,...(!visible(node)?{display:'none'}:{}),...(dock?{'--dock-panes':node.children.length} as React.CSSProperties:{})}}>{node.children.map((child,index)=>{if(!visible(child))return null;const previous=node.children.slice(0,index).findLastIndex(visible);return <React.Fragment key={child.id}>{previous>=0&&(chats?<ChatDivider control={chatSplit}/>:arranged?divider(node,index,previous):null)}{render(child,shell&&index===1?undefined:region&&child.id==='job-dock'?undefined:{flex:shares[index]+' 1 0px'})}</React.Fragment>;})}</div>;
  }
- return <PaneTargets.Provider value={hosts.current}><PaneFocus>{render(layout)}{Object.entries(panes).map(([id,content])=>createPortal(content,hosts.current.get(id)!,id))}</PaneFocus></PaneTargets.Provider>;
+ const own=(id:string)=>id==='workspace'||id.startsWith('workspace:');
+ return <PaneTargets.Provider value={hosts.current}><PaneFocus>{render(layout)}{Object.entries(panes).map(([id,content])=>createPortal(<PaneContext.Provider value={{id,many,drag,arrange:setArranging,popOut:own(id)?undefined:popOut}}>{content}</PaneContext.Provider>,hosts.current.get(id)!,id))}
+  {arranging&&change&&<ArrangeDialog id={arranging} tree={layout} title={title} change={change} hidden={hidden} close={()=>setArranging('')}/>}</PaneFocus></PaneTargets.Provider>;
 }

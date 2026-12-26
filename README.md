@@ -29,11 +29,19 @@ models. Chats, keys and settings stay where they are across updates.
   Connections › Decision engine.
 - **What it costs.** Settings › Subscriptions lists every connection with what it costs a month, what is left, and
   where the month's tokens went by day, model and app.
-- **Real work.** A Workspace panel beside the chat, opened by the switch at the right of its title bar, shows its
-  folder and branch, context, plan, changed files, saved outputs, agents and background work, and opens Files,
-  Changes, Terminal and Preview; approvals and permission modes (Bypass still asks before Ghidorah's own data and
-  your saved keys); checkpoints. The chat's controls sit in one row inside the message box. Under a reply, each step
-  a model took is a row in plain words; a step that read a picture shows it small, and a click opens it.
+- **Real work.** A Workspace panel beside the chat, opened by the switch at the right of its title bar. Its first
+  page shows as cards what the chat has used (a ring for each account limit and each model's context), its folder,
+  branch and permission mode, the agents at work, the changed files, the plan, saved outputs and background work. A
+  rail down its edge opens Agents, Changes, Files, Terminal and Preview by name. Approvals and permission modes
+  (Bypass still asks before Ghidorah's own data and your saved keys); checkpoints. The chat's controls sit in one row
+  inside the message box. Under a reply, each step a model took is a row in plain words; a step that read a picture
+  shows it small, and a click opens it.
+- **Agents.** Click an agent and it opens in the Workspace panel: its model, how long it has worked, its brief, each
+  step it took (a step opens to what it returned), the files it wrote and its result. One that needs a permission
+  asks in a strip at the top of the panel and in its own foot, where See it shows what it wants to do. The Agents
+  page puts every agent of the chat on one time line. An agent can also have its own window.
+- **Panes.** Chats, models working at once and Workspace tools sit side by side. Each pane has one bar: drag it to
+  split or stack panes, or use Move this pane in its menu. Panes stacked in one place show as tabs.
 - **Apps.** Your projects sit as app tiles above the chat list, and each chat in the list shows its app's icon. Click
   a tile to open its last chat and see only its chats, double-click it for the app's page (Settings › General ›
   Behavior can make a click open the page), or group the list by app. Right-click menus in the sidebar name what you
@@ -56,8 +64,8 @@ models. Chats, keys and settings stay where they are across updates.
 - **Side chats.** Side chat (Ctrl+;) opens a new chat with this one's thread as its context. Send to main chat puts a
   summary in the main chat's message box, Keep as chat keeps it, and Discard asks first.
 - **Long jobs.** Background work, goals and routines that keep running while you do something else. Agents at work
-  show as pills at the top right of the chat, each with its step and a stop square, and one that asks for a
-  permission takes Allow once or Deny right there. A message that Claude's usage limit stops waits and is sent again
+  show as pills at the top right of the chat, each with its model, its step and a stop square, and one that asks for a
+  permission takes Allow once or Deny right there; while the Workspace panel is open they fold to one line. A message that Claude's usage limit stops waits and is sent again
   by itself when the limit resets, and work the limit stopped, agents included, carries on by itself a minute after
   the reset. A button on a waiting message opens the account's own usage page for limit resets and usage credits,
   and the message goes once either is used. Gemini's limits lift by themselves too: a per-minute limit waits inside
