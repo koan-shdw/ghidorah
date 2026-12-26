@@ -398,5 +398,8 @@
   ]},
   {"version":"0.1.75","date":"2026-12-26","notes":[
     "A Claude chat can open a long tool answer. When an answer is too long for the reply, Claude Code saves it to a file, and the chat was refused when it tried to read that file. It can now read and search it."
+  ]},
+  {"version":"0.1.76","date":"2026-12-26","notes":[
+    "A server that was restarted, such as a local editor, gets a new session on the next tool call. In 0.1.74 this failed for a server that still answers a ping on its old session, and the chat kept getting Unknown session id."
   ]}
 ]
