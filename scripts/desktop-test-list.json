@@ -89,6 +89,7 @@
   "native-agents",
   "native-desktop",
   "native-permissions",
+  "native-saved-answers",
   "native-worktrees",
   "nested-skill-trust",
   "parallel",

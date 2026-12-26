@@ -107,11 +107,21 @@ export async function claudeDirectory(candidate:unknown,previous:string,dataRoot
   if(pathKey(common)!==pathKey(origin)||!listed.some(root=>pathKey(root)===pathKey(worktree))||privateRoots.some(root=>insidePath(root,worktree)||insidePath(root,common))||protectedClaudeAction({directory:path.relative(worktree,directory)},dataRoot))throw Error('This directory is not a verified repository worktree.');
   return {directory,worktree};
 }
-export async function protectedClaudeTool(input:any,dataRoot:string,directory:string,worktree?:string,toolName=''){
+// Claude Code saves a long tool answer in its own folder, at projects/<folder>/<session>/tool-results, and hands the model
+// the first lines and that path. A chat may Read and Grep the saved answers of its own session; the rest of the folder
+// stays closed. (2026-12-26: a chat fetched a long tool list and could not open it.)
+function savedToolAnswer(target:string,sessionId?:string){
+  const projects=path.join(os.homedir(),'.claude','projects');
+  if(!sessionId||!/^[0-9a-f-]{36}$/i.test(sessionId)||!insidePath(projects,target))return false;
+  const parts=path.relative(pathKey(projects),pathKey(target)).split(path.sep);
+  return parts.length>=4&&parts[1]===pathKey(sessionId)&&parts[2]==='tool-results';
+}
+export async function protectedClaudeTool(input:any,dataRoot:string,directory:string,worktree?:string,toolName='',sessionId?:string){
   if(['Read','Write','Edit','MultiEdit','NotebookEdit'].includes(toolName))input=Object.fromEntries(Object.entries(input||{}).filter(([key])=>['file_path','path','notebook_path'].includes(key)));
   const visit=async(value:any,key=''):Promise<any>=>{
     if(typeof value==='string'&&value&&!/[\r\n\0]/.test(value)&&(['file_path','path','notebook_path'].includes(key)||worktree&&path.isAbsolute(value)&&insidePath(worktree,path.resolve(value)))){
       const target=await resolveWorkPath(path.resolve(directory,value));
+      if(['Read','Grep'].includes(toolName)&&['file_path','path'].includes(key)&&savedToolAnswer(target,sessionId))return '[saved tool answer]';
       if([dataRoot,path.join(os.homedir(),'.claude'),path.join(os.homedir(),'.codex')].some(root=>insidePath(root,target)))return target;
       let tree=worktree;
       if(!tree||!insidePath(tree,target)){
@@ -126,9 +136,18 @@ export async function protectedClaudeTool(input:any,dataRoot:string,directory:st
   };
   return protectedClaudeAction(await visit(input),dataRoot);
 }
+// The Read rules for Claude Code's own folder: all of it but the saved tool answers (savedToolAnswer above). The hook
+// guards tool calls; these rules guard a file named with @ in a message, which Claude Code attaches with no tool call.
+// Its rule matcher has no "not" ([!p] and [^p] both match p), and on Windows it ignores case. So "every name but this
+// one" is spelled out: another first letter, the same first letter and another second, and so on, then every shorter and
+// longer name. The third level closes every name that is not a session ID. (All proven on 2.1.354, real CLI, scripted model.)
+const nameLetters='abcdefghijklmnopqrstuvwxyz0123456789._~$@#%+='+(process.platform==='win32'?'':'ABCDEFGHIJKLMNOPQRSTUVWXYZ')+'-';
+const letterBut=(skip:string)=>'['+[...nameLetters].filter(letter=>!skip.includes(letter)).join('')+']';
+const namesBut=(name:string)=>[...[...name].map((letter,i)=>name.slice(0,i)+letterBut(letter)+'*'),...[...name].slice(1).map((_,i)=>name.slice(0,i+1)),name+'?*'];
+export const claudeFolderReadRules=()=>[...namesBut('projects').map(name=>'~/.claude/'+name),'~/.claude/projects/*.*','~/.claude/projects/*/*'+letterBut('0123456789abcdef-')+'*',...namesBut('tool-results').map(name=>'~/.claude/projects/*/*/'+name)];
 export function claudeSettings(dataRoot:string,managedTools:string[]=[],planDirectory?:string){
   const directories=['~/.claude/**','~/.codex/**',dataRoot.replaceAll('\\','/')+'/**','**/mcp-tokens/**','**/state-snapshots/**','**/auth.json','**/signal-cli/**'];
-  return {...(planDirectory?{plansDirectory:planDirectory}:{}),permissions:{allow:managedTools,deny:[...directories.flatMap(dir=>['Read','Edit','Write'].map(tool=>`${tool}(${dir})`)),...['cmdkey','security find-generic-password','powershell *CredRead*'].map(command=>`Bash(${command}*)`)]}};
+  return {...(planDirectory?{plansDirectory:planDirectory}:{}),permissions:{allow:managedTools,deny:[...directories.flatMap(dir=>(dir==='~/.claude/**'?['Edit','Write']:['Read','Edit','Write']).map(tool=>`${tool}(${dir})`)),...claudeFolderReadRules().map(rule=>`Read(${rule})`),...['cmdkey','security find-generic-password','powershell *CredRead*'].map(command=>`Bash(${command}*)`)]}};
 }
 export async function nativePlanFile(name:string,input:any,planDirectory?:string){
   if(!planDirectory||!['Write','Edit'].includes(name)||typeof input?.file_path!=='string'||!path.isAbsolute(input.file_path)||path.extname(input.file_path).toLowerCase()!=='.md')return false;
@@ -567,7 +586,7 @@ export class ClaudeSession {
         if(['TaskStop','TaskOutput'].includes(input.tool_name)&&!this.tasks.has(input.tool_input?.task_id||input.tool_input?.shell_id))throw Error('This native task belongs to another session. Use its desktop controls.');
         if(wakeUpTools.has(input.tool_name)&&o.wakeUps&&!o.wakeUps())throw Error('Wake-ups and timers are off in this chat (Let Claude wake itself up).');
         const location=o.hasFolder?await claudeDirectory(input.cwd||scope.directory,scope.directory,o.dataRoot):{directory:scope.directory,worktree:undefined};
-        const denied=await protectedClaudeTool(input.tool_input,o.dataRoot,location.directory,location.worktree,input.tool_name)||(!o.hasFolder&&!['TodoWrite','TaskCreate','TaskUpdate','TaskList','TaskGet','AskUserQuestion','ToolSearch','EnterPlanMode','ExitPlanMode',...(o.mcp?.managedTools||[])].includes(input.tool_name)&&!(connectorsFor(o)&&input.tool_name.startsWith('mcp__claude_ai_')));
+        const denied=await protectedClaudeTool(input.tool_input,o.dataRoot,location.directory,location.worktree,input.tool_name,this.sessionId)||(!o.hasFolder&&!['TodoWrite','TaskCreate','TaskUpdate','TaskList','TaskGet','AskUserQuestion','ToolSearch','EnterPlanMode','ExitPlanMode',...(o.mcp?.managedTools||[])].includes(input.tool_name)&&!(connectorsFor(o)&&input.tool_name.startsWith('mcp__claude_ai_')));
         if(denied){const reason=o.hasFolder?'Protected credential access is denied.':'Choose the root working folder in Settings before using file or command tools.';recordTool('failed',reason);respond({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:reason}});return;}
         Object.assign(scope,location);this.tools.set(toolId,{owner:scope,name:input.tool_name,input:input.tool_input,permissionMode:input.permission_mode,modeRevision:this.modeRevision,...location,check:entry.controller});await o.work?.before(toolId,input.tool_name,input.tool_input,location.directory,entry.controller.signal);if(scope.cancelled)throw Error('This task was stopped.');const tool=this.tools.get(toolId)!;tool.ready=true;
         const planning=this.mode==='plan'||input.permission_mode==='plan',differentShellMode=this.mode==='plan'&&scope.agentId&&input.tool_name==='Bash'&&input.permission_mode!=='plan';
@@ -595,8 +614,8 @@ export class ClaudeSession {
         const deny=async(message:string)=>{if(tool&&!tool.finished){await o.work?.after(r.tool_use_id,message,true,true);tool.finished=true;o.event({type:'runtime.tool',id:r.tool_use_id,name:tool.name,input:o.scrubber.value(tool.input),status:'failed',result:message});}respond({behavior:'deny',message});};
         if(!await planCurrent()){await deny('The saved plan changed. Read it and request approval again.');return;}
         if(await planBlocked()){await deny('Plan mode permits inspection and proposals only. Change the permission mode before editing or running this command.');return;}
-        const allowed=!await protectedClaudeTool(r.input,o.dataRoot,location.directory,location.worktree,r.tool_name)&&(planning()&&await nativePlanFile(r.tool_name,r.input,o.planDirectory)||r.tool_name==='ToolSearch'||o.mcp?.managedTools?.includes(r.tool_name)||await this.approvalWait(toolKey,()=>o.approve(id,r.tool_name,o.scrubber.value(r.input),location.directory)));
-        if(!scope.cancelled&&allowed&&!await planBlocked()&&await planCurrent()&&!await protectedClaudeTool(r.input,o.dataRoot,location.directory,location.worktree,r.tool_name))respond({behavior:'allow',updatedInput:typeof allowed==='object'?allowed.input:r.input});else await deny('The requested action was denied or the saved plan changed.');
+        const allowed=!await protectedClaudeTool(r.input,o.dataRoot,location.directory,location.worktree,r.tool_name,this.sessionId)&&(planning()&&await nativePlanFile(r.tool_name,r.input,o.planDirectory)||r.tool_name==='ToolSearch'||o.mcp?.managedTools?.includes(r.tool_name)||await this.approvalWait(toolKey,()=>o.approve(id,r.tool_name,o.scrubber.value(r.input),location.directory)));
+        if(!scope.cancelled&&allowed&&!await planBlocked()&&await planCurrent()&&!await protectedClaudeTool(r.input,o.dataRoot,location.directory,location.worktree,r.tool_name,this.sessionId))respond({behavior:'allow',updatedInput:typeof allowed==='object'?allowed.input:r.input});else await deny('The requested action was denied or the saved plan changed.');
       }else respond({behavior:'deny',message:'Unsupported app request.'});
     }catch(error){
       if(r.subtype==='hook_callback'&&r.callback_id==='turn-owner')respond({});
