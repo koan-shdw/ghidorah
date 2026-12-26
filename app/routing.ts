@@ -11,6 +11,14 @@ export function chatModel(turns:Pick<Turn,'model'|'created'|'status'|'command'|'
   for(const turn of turns)if(!turn.command&&!turn.contextCommand&&!turn.contextSnapshot&&!turn.automatic&&!unrouted(turn)&&(!last||turn.created>=last.created))last=turn;
   return last?.model||null;
 }
+/** The model a chat talks to now, for work done on its behalf (/compact, the summary dialog's first choice): the one
+ * it always uses, else the one picked for its next message, else the one its latest message went to, else `answers`
+ * (who answers when no one picks). Null when the chat has none of these. A chat's own `model` field is only what it
+ * was made with, and it sent every /compact to DeepSeek Flash (2026-12-26). */
+export function talkingModel(chat:{lockedModel?:string|null;selectedModels?:string[];pool?:string[]},turns:Parameters<typeof chatModel>[0],answers?:string|null):string|null{
+  const pool=chat.pool||[];
+  return [chat.lockedModel,chat.selectedModels?.[0],chatModel(turns),answers].find((model):model is string=>!!model&&pool.includes(model))||null;
+}
 /** Who answers when no one picks, so a message never waits for a pick (Koan 2026-12-24). The chat's own model first:
  * the one its latest message went to, else the one that last answered in it. Then the last model used anywhere, then
  * (first) the first one in the chat that can answer. Null: none of them can. Main decides with it for every chat

@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import type {Chat,Snapshot,Turn} from './types';
 import {modelLabel} from './models';
+import {talkingModel} from './routing';
 import {contextPercent,contextTooltip,usageModels} from './usage';
 import {Button,Dialog,Notice,Switch} from './kit';
 
@@ -21,7 +22,9 @@ export function ContextControls({chat,turns,call,sendNowDefault=false}:{chat:Cha
 
 export function ContextDialog({chat,state,call,close}:{chat:Chat;state:Snapshot;call:(method:string,args?:any)=>Promise<any>;close:()=>void}){
  const [info,setInfo]=useState<any>(null),[draft,setDraft]=useState<any>(null),[summary,setSummary]=useState(''),[instructions,setInstructions]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const models=state.availableModels||[],[model,setModel]=useState(models.includes(chat.model)?chat.model:models[0]||'');
+ // The summary model starts on the chat's "Use for compact" model, else the model it talks to now (routing.ts,
+ // talkingModel), like /compact.
+ const models=state.availableModels||[],[model,setModel]=useState(()=>[(chat.pool||[]).includes(chat.compactModel||'')?chat.compactModel:null,talkingModel(chat,state.turns.filter(turn=>turn.chatId===chat.id),chat.standing),chat.model].find(id=>!!id&&models.includes(id))||models[0]||'');
  const clean=(e:unknown)=>String(e).replace(/^Error invoking remote method 'app': (?:Error: )?/,'');
  async function load(initial=false){const next=await call('contextInfo',{chatId:chat.id});setInfo(next);if(initial){setDraft(next.draft);setSummary(next.draft?.summary||next.current?.summary||'');setInstructions(next.draft?.instructions??next.instructions??next.current?.instructions??'');}return next;}
  useEffect(()=>{void load(true).catch(e=>setError(clean(e)));},[chat.id]);

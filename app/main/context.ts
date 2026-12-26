@@ -13,7 +13,7 @@ import {handoffCommand,handoverRequest} from '../handover';
 import {redactPastedKeys} from '../redaction';
 import {queryChatHistory} from '../rlm-history';
 import type {Routine} from '../routines';
-import {chatModel,route} from '../routing';
+import {chatModel,route,talkingModel} from '../routing';
 import {preferredSideModel,saysMain,sideQuestion,sideRoute,sideState,sideSystem} from '../side-answers';
 import type {Approval,Chat,Project,SideAnswer,ToolCall,Turn} from '../types';
 import {fixtureClaudeArgs} from './accounts';
@@ -143,7 +143,10 @@ export async function submitTurn({id,chatId,text,selected,models,goalRun}:any,so
     if(/^\/compact(?:\s|$)/i.test(text.trim())){
       const chat=sidebar.root(chatId);if(chat.sideSourceId)throw Error('Keep this side chat before compacting.');
       if(chat.attachments?.length)throw Error('Send or remove attachments before /compact.');
-      store.transaction(()=>{store.accept(id,chatId,text,chat.model,source);store.update<Turn>('turn',id,{contextCommand:true});});wake(chatId);emit();return id;
+      // The summary is written by the model the chat was told to use for compaction, else the model it talks to now
+      // (routing.ts, talkingModel), not the one it was made with.
+      const own=store.where<Turn>('turn','chatId',chat.id),choice=compactChoice(chat),talking=(choice&&availableModels().includes(choice)?choice:null)||talkingModel(chat,own,standingFor(chat,own)?.model)||chat.model;
+      store.transaction(()=>{store.accept(id,chatId,text,talking,source);store.update<Turn>('turn',id,{contextCommand:true});});wake(chatId);emit();return id;
     }
     const handler=pluginHandlers.find(row=>row.name===text.trimStart().split(/\s/,1)[0]);
     if(handler){
@@ -284,8 +287,10 @@ export async function applyReadyDraft(chatId:string){
  try{for(const owner of sidebar.owned(chat.id))await native.closeChat(owner.id);saveContext(store,chat.id,draft.revision,draft.summary,draft.instructions);}catch{return false;}
  store.update<Chat>('chat',chat.id,{contextRetryAfter:undefined,compressed:true,contextNotice:compactedBy(draft.model)+' Original messages remain available.'});emit();return true;
 }
+// The chat's own compaction model (the model chip's "Use for compact"), while that model is still in the chat.
+const compactChoice=(chat:Chat)=>chat.compactModel&&(chat.pool||[]).includes(chat.compactModel)?chat.compactModel:null;
 const compactedBy=(model:string)=>'Context compacted by '+modelLabel(model,claude.models)+'.';
-const compactModels=(turn:Turn,chat:Chat)=>summaryModels(turn.model,chat.pool||[],availableModels(),jevSettings().summaryModel);
+const compactModels=(turn:Turn,chat:Chat)=>summaryModels(turn.model,chat.pool||[],availableModels(),jevSettings().summaryModel,compactChoice(chat));
 // Compaction tries the summary models in order (Koan 2026-12-19): a failed model hands the run to the next, which
 // continues from the saved partial draft. Stop (the turn's, or the context dialog's cancel) ends it at once.
 function compactWith(turn:Turn,chat:Chat,options:{beforeTurnId:string;concise:boolean;origin:'automatic'|'command'},focus=''){

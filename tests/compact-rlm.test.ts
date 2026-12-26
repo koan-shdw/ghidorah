@@ -68,6 +68,8 @@ test("compaction summarises with the chat's own model, then Jev's, the chat's ot
  assert.deepEqual(summaryModels('claude-code:opus',['claude-code:opus','gpt-6-astra'],ready,'deepseek-flash'),['claude-code:opus','deepseek-flash','gpt-6-astra','claude-code:haiku'],'chat model, Jev summary model, pool, any ready');
  assert.deepEqual(summaryModels('gpt-6-luna',['gpt-6-luna','gpt-6-astra'],ready,'deepseek-flash'),['deepseek-flash','gpt-6-astra','claude-code:opus','claude-code:haiku'],'an unavailable chat model is skipped');
  assert.deepEqual(summaryModels('claude-code:opus',[],ready,'gemini-off'),['claude-code:opus','deepseek-flash','gpt-6-astra','claude-code:haiku'],'an unavailable Jev model is skipped');
+ assert.deepEqual(summaryModels('claude-code:opus',['claude-code:opus','gpt-6-astra'],ready,'deepseek-flash','gpt-6-astra'),['gpt-6-astra','claude-code:opus','deepseek-flash','claude-code:haiku'],'the chat\'s "Use for compact" model leads');
+ assert.deepEqual(summaryModels('claude-code:opus',['claude-code:opus'],ready,'deepseek-flash','gpt-6-luna'),['claude-code:opus','deepseek-flash','gpt-6-astra','claude-code:haiku'],'an unavailable "Use for compact" model is skipped');
  assert.equal(summaryModel(true,'claude-code:opus',['claude-code:opus'],ready,'deepseek-flash'),'claude-code:opus','automatic runs use the chat model');
  assert.equal(summaryModel(false,'claude-code:opus',[],ready,'deepseek-flash'),'claude-code:opus','/compact keeps the chat model');
  assert.equal(summaryModel(true,'',['gpt-6-astra'],ready,'deepseek-flash'),'deepseek-flash','no chat model (side answers, shares): Jev summary model first');

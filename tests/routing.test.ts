@@ -33,3 +33,15 @@ test('no-key Jev path respects explicit choice and uses only a prior eligible mo
  assert.equal((await route({selected:[],eligible:['a','b'],previous:'a'},picker)).model,'b');assert.equal(calls,1);
  await assert.rejects(route({selected:['a','b'],eligible:['a'],previous:'a'}));
 });
+
+// 2026-12-26: /compact and the summary dialog go to the model the chat talks to, not the one it was made with.
+test('the model a chat talks to: always-used, then picked, then its latest message, then who answers',async()=>{
+ const {talkingModel}=await import('../app/routing');
+ const turn=(model:string,created:number,more:any={})=>({model,created,status:'completed',text:'done',...more}) as any;
+ const pool=['claude-code:opus','gpt-6-astra','deepseek-flash'],turns=[turn('gpt-6-astra',1),turn('claude-code:opus',2),turn('deepseek-flash',3,{contextCommand:true})];
+ assert.equal(talkingModel({pool},turns),'claude-code:opus','the latest message, a /compact row left out');
+ assert.equal(talkingModel({pool,selectedModels:['gpt-6-astra']},turns),'gpt-6-astra','a pick for the next message leads');
+ assert.equal(talkingModel({pool,lockedModel:'deepseek-flash',selectedModels:['gpt-6-astra']},turns),'deepseek-flash','the always-used model leads');
+ assert.equal(talkingModel({pool},[],'gpt-6-astra'),'gpt-6-astra','a chat with no messages: who answers');
+ assert.equal(talkingModel({pool:['gpt-6-astra']},turns),null,'a model no longer in the chat does not count');
+});

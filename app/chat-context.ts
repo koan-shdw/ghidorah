@@ -125,8 +125,9 @@ export const SUMMARY_SOURCE_CAP=180_000;
 // summary model, the chat's other ready models, then any ready model; one that fails hands the run to the next.
 // Automatic runs and /compact share the list. Without a chat model (side answers, share summaries) the fast
 // model leads as before: Jev's summary model, else any Flash/Haiku, then the chat's pool.
-export function summaryModels(chatModel:string,pool:string[],ready:string[],preferred?:string){
- const order=chatModel?[chatModel,preferred,...pool,...ready]:[preferred,...ready.filter(id=>/flash|haiku/i.test(id)),...pool];
+// `chosen`: the model the chat was told to use for compaction (the model chip's "Use for compact"); it leads.
+export function summaryModels(chatModel:string,pool:string[],ready:string[],preferred?:string,chosen?:string|null){
+ const order=[chosen,...(chatModel?[chatModel,preferred,...pool,...ready]:[preferred,...ready.filter(id=>/flash|haiku/i.test(id)),...pool])];
  return [...new Set(order)].filter((id):id is string=>!!id&&ready.includes(id));
 }
 export function summaryModel(_automatic:boolean,chatModel:string,pool:string[],ready:string[],preferred?:string):string|undefined{return summaryModels(chatModel,pool,ready,preferred)[0];}
