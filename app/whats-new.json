@@ -379,5 +379,15 @@
   {"version":"0.1.72","date":"2026-12-24","notes":[
     "The picker's chip is back at the start of each chat's model row. It is unlit while picking is off. Press it to let the picker choose the model, and press it again to switch picking off. A picker that is not connected opens its settings instead.",
     "With the chip back, you can again drop a model on it to put that model on select duty for the chat."
+  ]},
+  {"version":"0.1.73","date":"2026-12-26","notes":[
+    "The Workspace panel has a new layout. Its first page shows as cards what the chat has used, its folder, branch and permission mode, the agents at work, the changed files, the plan, saved outputs and background work. A rail down its edge opens Agents, Changes, Files, Terminal and Preview by name.",
+    "Click an agent and it opens in the Workspace panel or in its own window. It shows the agent's model, how long it has worked, its brief, each step it took, the files it wrote and its result. The Agents page puts every agent of the chat on one time line.",
+    "An agent that needs a permission asks in a strip at the top of the panel. Agent pills name the agent's model, and fold to one line while the panel is open.",
+    "Each pane has one bar. Drag it to split or stack panes, or use Move this pane in its menu. The strip of drag dots above each pane is gone, and panes stacked in one place show as tabs.",
+    "The newest models have their own thinking levels: Gemini 4 Carbon, Neon, Hydrogen and Helium, Gemini 3.1 Pro, GLM 5.3 and 5.4, Mistral Large 4 and Qwen4. The level you pick is the level sent. Gemini 4 Carbon now runs at High until you pick another level.",
+    "GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.1 Terra and Grok 4.7 are read with their own context size, prices and thinking levels.",
+    "The /compact command uses the model the chat talks to. Right-click a model chip and choose Use for compact, and that model writes the chat's summaries.",
+    "Long chats are faster. A reply that streams no longer stalls the window, and sending a message holds it for less time."
   ]}
 ]
