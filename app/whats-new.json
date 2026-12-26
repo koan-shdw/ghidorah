@@ -395,5 +395,8 @@
     "When a server's tools do not load, the chat says so in a line above the message box, with the reason. The model is given the same reason.",
     "A server that was restarted, a local editor for one, gets a new session on the next tool call, with no click on Test connection.",
     "A sign-in that could not be renewed reads Sign-in needed, with its cause."
+  ]},
+  {"version":"0.1.75","date":"2026-12-26","notes":[
+    "A Claude chat can open a long tool answer. When an answer is too long for the reply, Claude Code saves it to a file, and the chat was refused when it tried to read that file. It can now read and search it."
   ]}
 ]
