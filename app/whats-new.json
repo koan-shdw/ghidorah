@@ -405,5 +405,17 @@
   {"version":"0.1.77","date":"2026-12-26","notes":[
     "A connection learns how its own server says it has forgotten a session, and starts a new one on the next tool call. Before, only one kind of server was understood.",
     "A tool answer too long to show whole is saved in the chat's own folder, inside its working folder, where the chat reads and searches it like any file. Before, it went to a Claude Code folder the chat could not always open."
+  ]},
+  {"version":"0.1.78","date":"2026-12-28","notes":[
+    "A chat in its own window does what it does in the main window. Handover works there: START HANDOVER opens the new chat in a window beside it, and the main window keeps its chat.",
+    "In a chat's own window, Manage plugins opens Plugins and the window stays open. An archived chat shows Restore. A chat no model can answer says so, with a button to Connections.",
+    "A checkpoint restore with retry, made from a chat's window, opens the new chat in its own window.",
+    "A chat's window carries the chat's name in the taskbar.",
+    "Page cards open from a job's window.",
+    "A chat's window and a job's window are sent only what changed, as the main window is.",
+    "The Room sorts itself: chats stopped on you first, then the one speaking, hands up, those at work and the rest. A card you move or keep holds its seat.",
+    "A chat at work is always in the Room, and its hand goes up when its reply is done, whichever window shows it.",
+    "A chat you removed comes back from Bring back in the Room's menu, and closing a handover takes the old chat out.",
+    "A chat shows no line above the message box for a connected server that is down. The model still tells you when the work needs that server."
   ]}
 ]
