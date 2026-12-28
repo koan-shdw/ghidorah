@@ -340,12 +340,10 @@ export class ClaudeSession {
   // mcpFailed: the servers whose last tool list failed in this process, each with the reason.
   private mcpFailed=new Map<string,string>();
   private mcpWaits=new Map<string,(()=>void)[]>();
-  private mcpTold=false;
   private listed(server:string,reason:string){
     const before=this.mcpFailed.get(server);
     if(reason)this.mcpFailed.set(server,reason);else this.mcpFailed.delete(server);
-    // The first answer is told too: it clears what an earlier process of this chat left on screen.
-    if(before!==(reason||undefined)||!this.mcpTold){this.mcpTold=true;this.hooks.event?.({type:'runtime.mcp',runtimeId:this.id,failed:Object.fromEntries(this.mcpFailed)});}
+    if(before!==(reason||undefined))this.hooks.event?.({type:'runtime.mcp',runtimeId:this.id,failed:Object.fromEntries(this.mcpFailed)});
     for(const done of this.mcpWaits.get(server)||[])done();this.mcpWaits.delete(server);
   }
   /** Asks Claude Code to list again the servers whose tools failed to load. wait: how long to hold for their answers. */
