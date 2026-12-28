@@ -5,7 +5,7 @@ import type {NativePluginInstall} from '../native-plugins';
 import {picker} from '../pickers';
 import {readReplyEngine} from '../reply-engines';
 import {activeAgents} from '../activity';
-import {NO_PLACES,ROOM_TILES,roomAsk,roomAsked,roomChats,roomDoing,roomLast,roomModels,roomPlaces,roomSaid,roomSince,stillOut,type RoomView} from '../room';
+import {NO_PLACES,ROOM_TILES,roomAsk,roomAsked,roomChats,roomDoing,roomLast,roomModels,roomPlaces,roomSaid,roomSince,roomWriting,stillOut,takeOut,type RoomView} from '../room';
 import {spokenPictures,spokenPieces,spokenText} from '../spoken-text';
 import type {SavedApp} from '../saved-apps';
 import type {Approval,Chat,Snapshot,ToolCall,Turn} from '../types';
@@ -74,7 +74,7 @@ export function roomView(state:Pick<Snapshot,'chats'|'turns'|'jobChats'|'approva
   const turns=byChat.get(chat.id)!,last=roomHead(chat.id,turns),asked=roomAsked(turns);
   if(asked)chat.asked=asked;if(last.head)chat.head=last.head;if(last.face)chat.face=last.face;
   if(chat.state==='quiet')continue;
-  const since=roomSince(turns);if(since)chat.since=since;
+  const since=roomSince(turns),reply=roomWriting(turns);if(since)chat.since=since;if(reply)chat.reply=reply;
   if(chat.state==='working'){chat.doing=roomDoing(turns,stepsOf,approvals);chat.said=roomSaid(turns,spokenText);}
   const agents=activeAgents({...state,approvals},chat.id);
   if(agents.length)chat.agents=agents.slice(0,8).map(agent=>({name:agent.name.replace(/\s+/g,' ').trim().slice(0,80),step:(agent.step||(agent.status==='waiting'?'Waiting for you':'Working')).slice(0,120),since:agent.since,...(agent.status==='waiting'?{waiting:true}:{})}));
@@ -96,6 +96,13 @@ export function roomReturns(){
  // heard, as on the day it was taken out: an old reply is not read aloud the moment he writes to the chat again.
  for(const row of places.out)if(!out.includes(row))line.done(row.id);
  store.put('settings',{...voicesRow(),room:{...places,out}});return true;
+}
+/** A chat leaves the Room until it is used again (Remove from the Room, and the old chat of a handover once that is
+ * closed, Koan 2026-12-28): it gives up its seat, and what of it is in the line counts as heard. */
+export function roomLeave(chatId:string){
+ const places=roomSettings();
+ store.put('settings',{...voicesRow(),room:{...places,out:takeOut(places.out,chatId,Date.now()),kept:places.kept.filter(id=>id!==chatId),held:places.held.filter(row=>row.id!==chatId)}});
+ line.done(chatId);tellQuiet();
 }
 /** Read updates aloud (Koan 2026-12-20): a working chat's update lines are said in the Room; on unless switched off. */
 export function roomUpdates(){return (voicesRow() as {roomUpdates?:unknown}).roomUpdates!==false;}

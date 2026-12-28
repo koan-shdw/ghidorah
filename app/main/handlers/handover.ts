@@ -8,6 +8,7 @@ import {data,emit,goals,managingChats,sidebar,store,win} from '../../main';
 import {configure} from '../backend';
 import {goalHold,settleHold,submitTurn} from '../context';
 import {changeProjectMode,projectFor,requireStableFolder,workingDirectory} from '../projects';
+import {roomLeave} from '../voices';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -82,6 +83,9 @@ export const handoverHandlers:Record<string,(args:any)=>any>={
     const old=live(chatId),handover=old.handover!;
     if(handover.mode&&handover.mode!=='plan'&&projectFor(old).mode==='plan')await changeProjectMode(old.projectId,handover.mode);
     store.update<Chat>('chat',old.id,{handover:undefined,...(handover.stage==='live'?{pinned:false}:{})});
+    // Its work goes on in the new chat, so the old one leaves the Room (Koan 2026-12-28). It is back if he
+    // writes to it again.
+    if(handover.stage==='live')roomLeave(old.id);
     emit();return {oldChatId:old.id,newChatId:handover.newChatId};
   },
   handoverChipHide({chatId}){store.update<Chat>('chat',sidebar.root(chatId).id,{handoverChipHidden:true});emit();},

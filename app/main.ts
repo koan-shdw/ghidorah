@@ -581,7 +581,7 @@ export const voicesMethods=new Set(['voicesState','voicesSave','voicesRemove','v
 // (names, icons, chats) it was last sent.
 export let roomWindow:BrowserWindow|null=null;
 let roomSent='',roomAppsSent='';
-export const roomMethods=new Set(['roomState','roomSend','roomOpenChat','roomPicture','roomReply','roomModel','roomPlay','roomArrange','roomVoice','roomBrowse','roomOpenPreview','roomSay','roomReadUpdates','roomAskSay','roomAskOver','roomAnswer','lineState','lineJoin','lineEnded','lineAt','linePiece','lineRemove','lineHold','lineSkip','linePlay','lineAway','lineOnly','lineDone','lineTurns','lineRate','roomPin','speakStart','speakStop','dictationStart','dictationAudio','dictationFinish','dictationCancel','dictationWarm','window']);
+export const roomMethods=new Set(['roomState','roomSend','roomOpenChat','roomPicture','roomReply','roomModel','roomPlay','roomArrange','roomVoice','roomBrowse','roomOpenPreview','roomSay','roomReadUpdates','roomAskSay','roomHand','roomAskOver','roomAnswer','lineState','lineJoin','lineEnded','lineAt','linePiece','lineRemove','lineHold','lineSkip','linePlay','lineAway','lineOnly','lineDone','lineTurns','lineRate','roomPin','speakStart','speakStop','dictationStart','dictationAudio','dictationFinish','dictationCancel','dictationWarm','window']);
 export function openRoom(parent:BrowserWindow=win){
   if(roomWindow&&!roomWindow.isDestroyed()){if(roomWindow.isMinimized())roomWindow.restore();roomWindow.show();roomWindow.focus();return;}
   const owner=parent.isDestroyed()?win:parent,bounds=owner.getBounds(),area=screen.getDisplayMatching(bounds).workArea;
@@ -1776,7 +1776,9 @@ app.whenReady().then(async()=>{
       if(!speakOwners.has(owner.id)){speakOwners.add(owner.id);const id=owner.id;owner.once('destroyed',()=>{speakOwners.delete(id);speaker.release(id);zonosSpeaker.release(id);line.release(id);});owner.on('did-start-navigation',()=>{speaker.release(id);zonosSpeaker.release(id);line.release(id);});}
       return handlers[method]({...args,owner:owner.id});
     };
-    const spoken=method==='speakStart'||method==='speakStop'||method.startsWith('line')||method==='roomPlay'||method==='roomSay';
+    // (roomAskSay was missing here until 2026-12-28, so it reached joinLine with no window and was refused as
+    // "Invalid speech", which the Room swallows: a chat stopped on him never said so.)
+    const spoken=method==='speakStart'||method==='speakStop'||method.startsWith('line')||method==='roomPlay'||method==='roomSay'||method==='roomAskSay'||method==='roomHand';
     // Dictation belongs to the window that started it; a window that closes or navigates takes its dictation along.
     const dictate=async()=>{
       const owner=event.sender.id,id=String(args?.id);

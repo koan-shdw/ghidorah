@@ -41,11 +41,11 @@ type Last={chatId:string;turnId:string;pieces:string[];pictures:LinePicture[];te
 type TileMenu={x:number;y:number;chatId:string;reply:{text:string;links:string[]}|null};
 const failure=(error:unknown)=>errorText(error);
 const call=(method:string,args?:any)=>api.invoke(method,args);
-const STAND:Record<RoomTile['stand'],string>={speaking:'Speaking',waiting:'Hand up',aside:'Half heard',heard:'Heard',working:'Working',needs:'Needs you',quiet:'Quiet'};
-const IDLE:Record<RoomTile['stand'],string>={speaking:'Its reply is being read.',waiting:'It has something to say. Press it to hear it now.',aside:'You left its reply part-way through. Press it to carry on from there.',heard:'You have heard its last reply.',working:'Writing its reply. Its hand goes up when it is done.',needs:'It is waiting for you. Answer in its chat, or talk to it here.',quiet:'Nothing new from this chat.'};
+const STAND:Record<RoomTile['stand'],string>={speaking:'Speaking',waiting:'Hand up',aside:'Half heard',heard:'Heard',working:'Working',needs:'Needs you',news:'New reply',quiet:'Quiet'};
+const IDLE:Record<RoomTile['stand'],string>={speaking:'Its reply is being read.',waiting:'It has something to say. Press it to hear it now.',aside:'You left its reply part-way through. Press it to carry on from there.',heard:'You have heard its last reply.',working:'Writing its reply. Its hand goes up when it is done.',needs:'It is waiting for you. Answer in its chat, or talk to it here.',news:'It has a reply you have not read.',quiet:'Nothing new from this chat.'};
 const HOLD_WORDS:ButtonWord[]=[{label:'Hold the line',icon:'pause'},{label:'Carry on',icon:'play'}];
 const PLAY_WORDS:ButtonWord[]=[{label:'Skip',icon:'skip'},{label:'Play again',icon:'restart'},{label:'Play',icon:'play'}];
-const PRESS:Record<RoomTile['stand'],string>={speaking:'Speaking now',waiting:'Hear it now',aside:'Carry on from where you left it',heard:'Turn to it to talk to it',working:'Turn to it to talk to it',needs:'Turn to it to talk to it',quiet:'Turn to it to talk to it'};
+const PRESS:Record<RoomTile['stand'],string>={speaking:'Speaking now',waiting:'Hear it now',aside:'Carry on from where you left it',heard:'Turn to it to talk to it',working:'Turn to it to talk to it',needs:'Turn to it to talk to it',news:'Turn to it to talk to it',quiet:'Turn to it to talk to it'};
 // A press of Talk let go sooner than this was a tap (it keeps listening); held longer it was a hold (letting go sends).
 // The same length as Video Dancer's Co-Director.
 const TALK_HOLD=350;
@@ -100,10 +100,10 @@ export function RoomWindow(){
  // it does not open it again.
  const [models,setModels]=useState<{x:number;y:number}|null>(null),shutAt=useRef(0),shutModels=useRef(()=>{shutAt.current=performance.now();setModels(null);}).current;
  // menu: the card menu; links: the open chat's list of links, open under its button; settings: the Room's own menu.
- const [menu,setMenu]=useState<TileMenu|null>(null),[links,setLinks]=useState<{x:number;y:number}|null>(null),[settings,setSettings]=useState<{x:number;y:number}|null>(null),[moved,setMoved]=useState(0);
+ const [menu,setMenu]=useState<TileMenu|null>(null),[links,setLinks]=useState<{x:number;y:number}|null>(null),[settings,setSettings]=useState<{x:number;y:number}|null>(null);
  // micMenu: the Talk bar's own menu (a right-click): the microphone and the language it listens in.
  const [micMenu,setMicMenu]=useState<{x:number;y:number;mics:MediaDeviceInfo[]}|null>(null);
- const seats=useRef<string[]>([]),spoken=useRef(''),box=useRef<HTMLTextAreaElement>(null),asked=useRef(new Set<string>()),root=useRef<HTMLElement>(null);
+ const spoken=useRef(''),box=useRef<HTMLTextAreaElement>(null),asked=useRef(new Set<string>()),root=useRef<HTMLElement>(null);
  // The open chat's words scroll: they follow the piece being read until the owner scrolls away himself (hand: when he
  // last moved them; own: he has scrolled the piece being read out of sight).
  // lit: where the piece being read is drawn, in a reply drawn as its chat draws it (room-words.tsx).
@@ -126,10 +126,16 @@ export function RoomWindow(){
  },[]);
  useEffect(()=>{if(!note)return;const timer=setTimeout(()=>setNote(''),3600);return()=>clearTimeout(timer);},[note]);
 
- // The seats start as they were last left; while the window is open they are held as they are.
- if(room&&!seats.current.length)seats.current=room.places?.seats||[];
- const tiles=useMemo(()=>room?roomTiles(room,line,seats.current):[],[room,line,moved]);
- seats.current=tiles.map(tile=>tile.id);
+ // The cards are sorted as they change (roomTiles; Koan 2026-12-28). While he drags one, has a card's menu open or is
+ // talking they stay where they are, so nothing moves under his hand; a card that comes meanwhile sits last till then.
+ const sorted=useMemo(()=>room?roomTiles(room,line):[],[room,line]),order=useRef<string[]>([]),still=!!drag||!!menu||!!talk;
+ const tiles=useMemo(()=>{
+  if(!still)return sorted;
+  const at=(id:string)=>{const index=order.current.indexOf(id);return index<0?order.current.length:index;};
+  return [...sorted].sort((a,b)=>at(a.id)-at(b.id));
+ },[sorted,still]);
+ order.current=tiles.map(tile=>tile.id);
+ const holds=(tile:RoomTile)=>!!room?.places?.held?.some(row=>row.id===tile.id);
  // onFloor: the reply the line is reading, or holding part-way while the line is held or a window records.
  const onFloor:LineSpoken|null=line.speaking||line.paused,floorTile=tiles.find(tile=>tile.id===onFloor?.chatId);
  // subject: the chat open beside the wall. picked: the chat the Talk bar talks to: the open one, else the one pressed
@@ -162,9 +168,21 @@ export function RoomWindow(){
  // (main checks the rest, and says each line once): the open chat's, or on the wall any working chat's.
  const updates=(subject?[subject]:tiles).filter(tile=>tile.state==='working'&&tile.said).map(tile=>({chatId:tile.id,turnId:tile.said!.turnId,key:tile.id+' '+tile.said!.text}));
  useEffect(()=>{
-  if(room?.updates===false||talk||unsent||line.speaking||line.paused||line.waiting.length)return;
+  // (line.next, not everyone waiting: a muted chat's reply waits for a press and holds no one up.)
+  if(room?.updates===false||talk||unsent||line.speaking||line.paused||line.next)return;
   for(const update of updates)if(!said.current.has(update.key)){said.current.add(update.key);void call('roomSay',{chatId:update.chatId,turnId:update.turnId}).catch(()=>{});break;}
- },[updates.map(update=>update.key).join('\n'),!!line.speaking,line.waiting.length]);
+ },[updates.map(update=>update.key).join('\n'),!!line.speaking,line.next]);
+ // A seated chat's reply is done: its hand goes up, whichever window shows the chat (roomHand; Koan 2026-12-28).
+ // writing: the replies seen being written, each by its message. One main still calls live is asked about again.
+ const writing=useRef(new Map<string,string>()),replies=tiles.map(tile=>tile.id+' '+(tile.reply||'')).join('\n');
+ useEffect(()=>{
+  const now=new Map(tiles.map(tile=>[tile.id,tile.reply||'']));
+  for(const [turnId,chatId] of [...writing.current])if(now.get(chatId)!==turnId){
+   writing.current.delete(turnId);
+   void call('roomHand',{chatId,turnId}).then((result:{live?:boolean})=>{if(result?.live)writing.current.set(turnId,chatId);},()=>{});
+  }
+  for(const [chatId,turnId] of now)if(turnId)writing.current.set(turnId,chatId);
+ },[replies]);
  // A chat stopped until he answers says so, ahead of those that only have news (main says each once); one answered
  // elsewhere leaves the line unread.
  const asks=tiles.filter(tile=>tile.ask).map(tile=>tile.id+' '+tile.ask!.id).join('\n'),askedFor=useRef(new Map<string,string>());
@@ -288,7 +306,8 @@ export function RoomWindow(){
   const reads=tile.stand==='speaking'||!!tile.entry;following.current=reads;
   if(tile.stand==='speaking')return;
   if(tile.entry){turned.current=false;void call('linePlay',{id:tile.entry}).catch(fail);}
-  else if(line.speaking||line.waiting.length){turned.current=true;void call('lineAway',{hold:true}).catch(fail);}
+  // (Only when somebody speaks or is about to: a muted chat's waiting reply is no reason to hold the line.)
+  else if(line.speaking||line.next){turned.current=true;void call('lineAway',{hold:true}).catch(fail);}
  }
  const openChat=(tile:RoomTile)=>{if(talk)return;setError('');setLarge(null);setTarget(tile.id);setOpen(tile.id);};
  // An answer picked on a card or in the open chat: the same approval or question its chat shows.
@@ -331,15 +350,15 @@ export function RoomWindow(){
   void call('roomReply',{chatId:tile.id}).then((value:Omit<Last,'chatId'>)=>setMenu(open=>open?.chatId===tile.id?{...open,reply:{text:value.text||'',links:replyLinks(value.text||'')}}:open)).catch(()=>{});
  }
  function arrange(args:Record<string,unknown>,done:string){void call('roomArrange',args).then(()=>setNote(done),fail);}
- // Move to seat: the two chats change seats, so the number keys stay where the owner wants them.
+ // Move to seat: the card takes that seat and holds it while the others are sorted round it; a card that held that
+ // seat takes this one's.
  function seat(tile:RoomTile,to:number){
-  const order=[...seats.current],from=order.indexOf(tile.id);if(from<0||from===to||!order[to])return;
-  [order[from],order[to]]=[order[to],order[from]];seats.current=order;setMoved(count=>count+1);arrange({action:'seats',seats:order},name(tile)+' is now on '+(to+1)+'.');
+  const from=tiles.indexOf(tile);if(from<0||!tiles[to]||from===to&&holds(tile))return;
+  arrange({action:'seat',chatId:tile.id,seat:to,from},name(tile)+' holds seat '+(to+1)+'.');
  }
- // Swap for: another chat takes this seat; this one leaves until it is used again, or comes back by Swap for.
+ // Swap for: another chat takes this one's place; this one leaves until it is used again, or is brought back.
  function swap(tile:RoomTile,other:{id:string;app:string;title:string}){
-  seats.current=seats.current.map(id=>id===tile.id?other.id:id);setMoved(count=>count+1);
-  arrange({action:'swap',chatId:tile.id,other:other.id},(other.app||other.title)+' took seat '+(tiles.indexOf(tile)+1)+'. '+name(tile)+' is back when it is next used.');
+  arrange({action:'swap',chatId:tile.id,other:other.id},(other.app||other.title)+' took '+name(tile)+'\'s place. '+name(tile)+' is back when it is next used.');
  }
  const menuTile=menu?tiles.find(tile=>tile.id===menu.chatId):undefined;
  const tileMenu=((tile:RoomTile|undefined,shownMenu:TileMenu|null):{head:MenuHead;quick:MenuItem[];items:MenuItem[]}|null=>{
@@ -350,7 +369,7 @@ export function RoomWindow(){
    head:{mark:<LineTile chatId={tile.id} name={name(tile)} apps={apps} size={18}/>,title:name(tile),detail:[tile.app?tile.title:'',tile.ask?'Waiting for you':STAND[tile.stand]].filter(Boolean).join(' · ')},
    quick:[
     tile.stand==='speaking'?{label:'Skip',icon:'skip',key:'P',title:'End its reply. It counts as heard.',action:act(()=>skipReply(tile))}:{label:playWord(tile),icon:tile.again&&!tile.entry?'restart':'play',key:'P',disabled:!room.engine,title:room.engine?undefined:'Install the voice in Voices to hear replies',action:act(()=>play(tile))},
-    {label:keeps?'Let it leave its seat':'Keep in the Room',short:'Keep',icon:'pin',key:'K',on:keeps,title:keeps?'Newer chats may take its seat again':'It keeps its seat, however long it is quiet',action:act(()=>arrange({action:'keep',chatId:tile.id},keeps?name(tile)+' may leave its seat again.':name(tile)+' keeps seat '+(tiles.indexOf(tile)+1)+'.'))},
+    {label:keeps?'Let it leave its seat':'Keep in the Room',short:'Keep',icon:'pin',key:'K',on:keeps,title:keeps?'Newer chats may take its seat again':'It keeps its seat, however long it is quiet',action:act(()=>arrange({action:'keep',chatId:tile.id,seat:tiles.indexOf(tile)},keeps?name(tile)+' may leave its seat again.':name(tile)+' keeps seat '+(tiles.indexOf(tile)+1)+'.'))},
     {label:mute?'Unmute':'Mute',short:mute?'Unmute':'Mute',icon:'mute',key:'M',on:mute,title:mute?'It speaks by itself again when its hand is up':'Its hand goes up, but it waits until you press it',action:act(()=>arrange({action:'mute',chatId:tile.id},mute?name(tile)+' speaks by itself again.':name(tile)+' is muted. Press it to hear it.'))},
    ],
    items:bands(
@@ -361,7 +380,9 @@ export function RoomWindow(){
      {label:'Copy last reply',icon:'copy',key:'C',disabled:!reply?.text,title:reply?(reply.text?undefined:'It has no reply yet'):'Reading its reply…',action:act(()=>void navigator.clipboard.writeText(reply!.text).then(()=>setNote('Copied '+name(tile)+'\'s last reply.'),fail))},
      reply?.links.length===1&&{label:'Preview link in browser',icon:'globe',key:'B',title:reply.links[0],action:act(()=>browse(tile.id,reply.links[0]))},
      !!reply&&reply.links.length>1&&{label:'Preview link in browser',icon:'globe',key:'B',children:reply.links.map((url,index):MenuItem=>({label:url.replace(/^https?:\/\//,''),icon:'globe',key:index<9?String(index+1):undefined,title:url,action:act(()=>browse(tile.id,url))}))}],
-    [{label:'Move to seat',icon:'seat',children:tiles.map((other,index):MenuItem=>({label:'Seat '+(index+1),hint:other.id===tile.id?undefined:name(other),icon:'seat',key:index<9?String(index+1):undefined,checked:other.id===tile.id,action:act(()=>seat(tile,index))}))},
+    [{label:'Move to seat',icon:'seat',children:[
+      {label:'Sorted with the others',icon:'seat',checked:!holds(tile),disabled:!holds(tile),title:holds(tile)?'It gives up its seat and goes where its news puts it':'It goes where its news puts it. Pick a seat for it to hold.',action:act(()=>arrange({action:'free',chatId:tile.id},name(tile)+' is sorted with the others again.'))},
+      ...tiles.map((other,index):MenuItem=>({label:'Seat '+(index+1),hint:other.id===tile.id?undefined:name(other),icon:'seat',key:index<9?String(index+1):undefined,checked:other.id===tile.id&&holds(tile),separator:index===0,action:act(()=>seat(tile,index))}))]},
      !!(room.spare?.length||room.removed?.length)&&{label:'Swap for',icon:'swap',children:[...(room.spare||[]).map(chat=>others(chat)),...(room.removed?.length?[{label:'Removed from the Room',icon:'swap',info:true,separator:!!room.spare?.length} as MenuItem,...room.removed.map(chat=>others(chat,true))]:[])]}],
     [{label:'Remove from the Room',icon:'close',key:'Del',danger:true,title:'It leaves the Room until you next use it, or Swap for brings it back. The chat itself is not touched.',action:act(()=>arrange({action:'remove',chatId:tile.id},name(tile)+' left the Room. It is back when it is next used.'))}],
    ),
@@ -392,9 +413,9 @@ export function RoomWindow(){
  function dropped(at:Drag){
   const from=tiles.find(tile=>tile.id===at.id),to=tiles.find(tile=>tile.id===at.over);if(!from||!to||!at.where)return;
   if(at.where==='on'){setAttach({from:from.id,to:to.id});setTarget(to.id);following.current=false;setNote(name(to)+' will read “'+(from.app?from.title:name(from))+'”. Say what for.');return;}
-  const order=seats.current.filter(id=>id!==from.id),place=order.indexOf(to.id)+(at.where==='after'?1:0);order.splice(place,0,from.id);
-  if(order.join()===seats.current.join())return;
-  seats.current=order;setMoved(count=>count+1);arrange({action:'seats',seats:order},name(from)+' is now on '+(place+1)+'.');
+  const stood=tiles.indexOf(from),place=tiles.filter(tile=>tile.id!==from.id).indexOf(to)+(at.where==='after'?1:0);
+  if(place===stood&&holds(from))return;
+  arrange({action:'seat',chatId:from.id,seat:place,from:stood},name(from)+' holds seat '+(place+1)+'.');
  }
  function dragFrom(event:React.PointerEvent,tile:RoomTile){
   if(event.button!==0||open||talk||unsent||(event.target as HTMLElement).closest('button,a'))return;
@@ -440,7 +461,7 @@ export function RoomWindow(){
  if(!room)return <p className="room-opening" role={error?'alert':'status'}>{error||'Opening the Room…'}</p>;
  // live: somebody is speaking. stageLive: it is the open chat.
  const live=!!line.speaking,stageLive=!!reading&&reading===line.speaking;
- const stopped=tiles.filter(tile=>tile.ask||tile.stand==='needs').length,news=tiles.filter(tile=>!tile.ask&&(tile.stand==='waiting'||tile.stand==='aside')).length;
+ const stopped=tiles.filter(tile=>tile.ask||tile.stand==='needs').length,news=tiles.filter(tile=>!tile.ask&&(tile.stand==='waiting'||tile.stand==='aside'||tile.stand==='news')).length;
  const summary=[news?news+' with news':'',onFloor?(floorTile?name(floorTile):onFloor.app||onFloor.title)+(live?' speaking':' paused'):'',line.held&&!onFloor?'line held':''].filter(Boolean).join(' · ');
  const rate=RATES[(RATES.indexOf(line.rate)+1)%RATES.length];
  const openLarge=pictures.findIndex(row=>row.href===large),largeShown=openLarge>=0?picture(openLarge):null;
@@ -458,7 +479,7 @@ export function RoomWindow(){
   if(tile.stand==='speaking')return 'Speaking';
   if(line.paused?.chatId===tile.id)return 'Paused';
   if(tile.ask)return 'Waiting for your answer';
-  if(tile.stand==='waiting')return muted(tile)?'Muted · press to hear':tile.order===1&&line.turns&&!line.held&&(!open||open===tile.id)?'Speaks next':'Hand up';
+  if(tile.stand==='waiting')return muted(tile)?'Muted · press to hear':tile.entry===line.next?'Speaks next':'Hand up';
   if(tile.stand==='aside')return 'Half heard · press to carry on';
   return STAND[tile.stand];
  };
@@ -467,11 +488,12 @@ export function RoomWindow(){
   :tile.ask||tile.stand==='needs'?<span className="room-pill is-ask"><Icon name="hand"/>{tile.ask?.since?since(tile.ask.since,now):''}</span>
   :tile.stand==='waiting'?<span className="room-pill"><Icon name="hand"/>{tile.at?since(tile.at,now):''}</span>
   :tile.stand==='aside'?<span className="room-pill"><Icon name="pause"/></span>
+  :tile.stand==='news'?<span className="room-pill"><Icon name="hand"/></span>
   :tile.stand==='working'?<><span className="kit-spinner"/>{tile.since&&now-tile.since>=60000?since(tile.since,now):''}</>
   :null;
  const answers=(tile:RoomTile,ask:RoomAsk|undefined,className:string)=>ask?.options.length?<div className={className}>{ask.options.map((option,index)=><Button key={option.value} variant={index?'outline':'primary'} className="room-button room-answer" title={option.label} onClick={event=>{event.stopPropagation();answer(tile,ask,option);}} onDoubleClick={event=>event.stopPropagation()}>{option.label}</Button>)}</div>:null;
  const command=(ask?:RoomAsk)=>ask?.command?<pre className="room-command">{ask.command}{ask.directory?'\nin '+ask.directory:''}</pre>:null;
- const lookOf=(tile:RoomTile)=>'is-'+(talking===tile.id?'talk':tile.stand)+(talking!==tile.id&&tile.stand!=='speaking'?tile.ask||tile.stand==='needs'?' is-ask':tile.stand==='waiting'||tile.stand==='aside'?' is-hand':'':'');
+ const lookOf=(tile:RoomTile)=>'is-'+(talking===tile.id?'talk':tile.stand)+(talking!==tile.id&&tile.stand!=='speaking'?tile.ask||tile.stand==='needs'?' is-ask':tile.stand==='waiting'||tile.stand==='aside'||tile.stand==='news'?' is-hand':'':'');
  const dragTile=drag?tiles.find(tile=>tile.id===drag.id):undefined;
  const attached=attach&&picked&&attach.to===picked.id?tiles.find(tile=>tile.id===attach.from):undefined;
  // The chat the selected one is to read, on the Talk bar: also beside words kept unsent, which go with it.
@@ -485,7 +507,7 @@ export function RoomWindow(){
    <div className="window-actions"><button type="button" className="room-more" aria-label="Room settings" aria-haspopup="menu" aria-expanded={!!settings} title="Room settings" onClick={event=>{const edge=event.currentTarget.getBoundingClientRect();setMenu(null);setMicMenu(null);setSettings(settings?null:{x:edge.left,y:edge.bottom+4});}}><Icon name="more"/></button><button aria-label="Minimize" onClick={()=>void call('window',{action:'minimize'}).catch(fail)}>—</button><button aria-label="Close window" onClick={()=>void call('window',{action:'close'}).catch(fail)}>×</button></div>
   </header>
   <div className="room-call">
-   {subject&&<section className={'room-stage'+(talking===subject.id?' is-talk':stageLive?' is-speaking':reading?' is-paused':subject.ask?' is-ask':subject.stand==='waiting'||subject.stand==='aside'?' is-hand':'')+(menu&&menu.chatId===subject.id?' is-menu':'')} aria-live="polite" onContextMenu={event=>{if(talk||(event.target as HTMLElement).closest('a,.room-pic,.room-large'))return;event.preventDefault();openMenu(subject,event.clientX,event.clientY);}}>
+   {subject&&<section className={'room-stage'+(talking===subject.id?' is-talk':stageLive?' is-speaking':reading?' is-paused':subject.ask?' is-ask':subject.stand==='waiting'||subject.stand==='aside'||subject.stand==='news'?' is-hand':'')+(menu&&menu.chatId===subject.id?' is-menu':'')} aria-live="polite" onContextMenu={event=>{if(talk||(event.target as HTMLElement).closest('a,.room-pic,.room-large'))return;event.preventDefault();openMenu(subject,event.clientX,event.clientY);}}>
     <div className="room-stage-top">
      <LineTile chatId={subject.id} name={name(subject)} apps={apps} size={72}/>
      <div className="room-who"><small>{subjectWords}{(talking===subject.id&&!!talk||stageLive)&&<LineWave/>}</small><h2>{name(subject)}</h2>
@@ -552,7 +574,7 @@ export function RoomWindow(){
         {tile.stand==='working'&&!ask&&!view&&!!tile.asked&&<p className="room-asked">You asked: “{tile.asked.text}”</p>}
        </>}
       </div>
-      <div className="room-card-foot"><span>{footWords(tile)}</span>{speaks?<span className="room-bar"><i style={{width:progress+'%'}}/></span>:<span className="room-gap"/>}{(!!room.places?.kept.includes(tile.id)||muted(tile))&&<span className="room-card-pics">{!!room.places?.kept.includes(tile.id)&&<span title="Kept in the Room"><Icon name="pin"/></span>}{muted(tile)&&<span title="Muted: it waits until you press it"><Icon name="mute"/></span>}</span>}<kbd>{index+1}</kbd></div>
+      <div className="room-card-foot"><span>{footWords(tile)}</span>{speaks?<span className="room-bar"><i style={{width:progress+'%'}}/></span>:<span className="room-gap"/>}{(!!room.places?.kept.includes(tile.id)||holds(tile)||muted(tile))&&<span className="room-card-pics">{!!room.places?.kept.includes(tile.id)&&<span title="Kept in the Room"><Icon name="pin"/></span>}{holds(tile)&&!room.places?.kept.includes(tile.id)&&<span title="Holds this seat"><Icon name="seat"/></span>}{muted(tile)&&<span title="Muted: it waits until you press it"><Icon name="mute"/></span>}</span>}<kbd>{index+1}</kbd></div>
      </>}
      {drag?.over===tile.id&&drag.where==='on'&&!!dragTile&&<div className="room-drop"><Icon name="attach"/><span>Let {name(tile)} read {dragTile.app?dragTile.title:name(dragTile)}</span><small>Drop it, then say what for</small></div>}
     </div>;
@@ -592,6 +614,8 @@ export function RoomWindow(){
   {settings&&<Menu x={settings.x} y={settings.y} label="Room settings" close={()=>setSettings(null)} items={[
    {label:'Hands speak by themselves',icon:'voice',checked:line.turns,title:'On: chats with their hand up speak one after another by themselves. Off: each waits until you press it.',action:()=>{setSettings(null);void call('lineTurns',{on:!line.turns}).catch(fail);}},
    {label:'Working chats say their updates',icon:'speaker',checked:room.updates!==false,title:'On: a working chat says its update lines when nobody else is speaking. Off: they are only shown.',action:()=>{setSettings(null);void call('roomReadUpdates',{on:room.updates===false}).catch(fail);}},
+   // A chat taken out comes back here without another leaving for it (Koan 2026-12-28: Swap for was the only way).
+   ...(room.removed?.length?[{label:'Bring back',icon:'restart',separator:true,title:'Chats you removed from the Room',children:room.removed.map((chat):MenuItem=>({label:chat.app||chat.title,hint:chat.app?chat.title:undefined,icon:'restart',action:()=>{setSettings(null);arrange({action:'return',chatId:chat.id},(chat.app||chat.title)+' is back, and kept in the Room.');}}))} as MenuItem]:[]),
    {label:'Keep on top',icon:'pin',checked:room.onTop,separator:true,title:'The Room stays above your other windows',action:()=>{setSettings(null);void call('roomPin',{on:!room.onTop}).catch(fail);}},
   ]}/>}
   <textarea ref={box} className="room-box" aria-hidden="true" tabIndex={-1} readOnly value={words}/>

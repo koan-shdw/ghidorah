@@ -12,8 +12,8 @@ import {checkZyphraKey} from '../../zonos-speaker';
 import {submitTurn} from '../context';
 import {projectFor,workingDirectory} from '../projects';
 import {snapshot} from '../snapshot';
-import {replyEngine,roomApps,roomQuiet,roomSettings,roomUpdates,roomView,tellQuiet,voiceKey,voicesInstalled,voicesRow,voicesView,zyphraEndpoint} from '../voices';
-import {askWords,roomLast,roomSaid,takeOut} from '../../room';
+import {replyEngine,roomApps,roomLeave,roomQuiet,roomSettings,roomUpdates,roomView,tellQuiet,voiceKey,voicesInstalled,voicesRow,voicesView,zyphraEndpoint} from '../voices';
+import {askWords,holdSeat,roomLast,roomSaid,takeOut} from '../../room';
 
 // A chat's last reply as the Room shows it: the newest message that answered with words (a parallel group's answers
 // together). turnId is '' when there is none.
@@ -42,9 +42,13 @@ function joinLine({id,key,pieces,voice,chatId,turnId,pictures,label,now,owner}:a
     const checked=checkVoice(voice),request=speakRequest(pieces,checked);
     // The reply's pictures, each with the piece it comes after; the Room asks for them by the message they belong to.
     const shown=(Array.isArray(pictures)?pictures:[]).slice(0,24).filter(row=>typeof row?.href==='string'&&row.href.length<=600&&Number.isInteger(row.piece)&&row.piece>=0&&row.piece<request.pieces.length).map(row=>({href:row.href as string,piece:row.piece as number}));
-    if(now!==true){if(autoSpoken.has(id))return {joined:false};autoSpoken.add(id);}
     // What the line calls it: its chat and that chat's app, or the label of a voice sample.
     const chat=typeof chatId==='string'&&chatId?store.all<Chat>('chat').find(row=>row.id===chatId):undefined,root=chat?.parentChatId||chat?.id;
+    // A chat taken out of the Room is not read aloud, so its reply does not join (Koan 2026-12-28): it used to wait in
+    // the line on no card, where it held up the update lines and made a press on any quiet card hold the line. One
+    // asked for by hand still plays.
+    if(now!==true&&chat&&roomSettings().out.some(row=>row.id===chat.id))return {joined:false};
+    if(now!==true){if(autoSpoken.has(id))return {joined:false};autoSpoken.add(id);}
     const app=root?store.all<SavedApp>('saved-app').find(row=>row.chatIds.includes(root))?.name||'':'';
     const title=chat?.title||(typeof label==='string'&&label.trim()?label.trim().slice(0,60):'Voice sample');
     return {joined:line.join({id,chatId:chat?.id||'',turnId:chat&&typeof turnId==='string'&&/^[-a-f0-9]{36}$/.test(turnId)?turnId:'',key,owner,pieces:request.pieces,pictures:chat?shown:[],voice:checked,now:now===true,title,app,at:Date.now(),...(urgent?{urgent:true}:{})})};
@@ -144,6 +148,19 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
     const known=line.entryOf(chat.id,turnId);if(known&&line.play(known,owner))return {joined:true};
     return joinLine({id:'room-'+crypto.randomUUID(),key:'room:'+turnId,pieces:spokenPieces(text),voice:voiceForChat(voicesView(),chat),chatId:chat.id,turnId,pictures:spokenPictures(text),now:true,owner});
   },
+  // A seated chat's reply is done, so its hand goes up (Koan 2026-12-28). Until now only the Speak replies reader put
+  // a reply in the line, for a chat open in a window, so every other card went from Working to Quiet with its reply
+  // unheard. turnId: the message whose reply the Room saw being written. It joins under the name that reader uses, so
+  // whichever of the two comes first reads it, once. live: that reply is still being written, so ask again.
+  roomHand({chatId,turnId,owner}){
+    if(!replyEngine().engine)return {joined:false};
+    const chat=roomChat(chatId),turns=store.where<Turn>('turn','chatId',chat.id),turn=turns.find(row=>row.id===turnId&&!row.parentTurnId&&!row.automatic);
+    if(!turn)return {joined:false};
+    if(['queued','dispatching','running','waiting','stopping','needs-model'].includes(turn.status))return {joined:false,live:true};
+    const {text}=roomLast(turns.filter(row=>row.id===turn.id||turn.jobs?.includes(row.id)),value=>spokenPieces(value).length>0);
+    if(!text)return {joined:false};
+    return joinLine({id:turn.id,key:'room:'+turn.id,pieces:spokenPieces(text),voice:voiceForChat(voicesView(),chat),chatId:chat.id,turnId:turn.id,pictures:spokenPictures(text),owner});
+  },
   // A chat stopped until the owner answers says so in the Room (Koan 2026-12-22: chats put their hand up, those
   // stopped on him first): its question, or what it needs allowed, joins the line ahead of those that only have news.
   // Each approval is said once; a muted chat's waits until it is pressed, like its replies.
@@ -167,23 +184,35 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
     else{if(option.value!=='once'&&option.value!=='deny')throw Error('Choose one of the answers.');await handlers.approve({id:ask.id,choice:option.value});}
     line.gone(askEntry(ask.id));return {answered:true};
   },
-  // The tile menu's seating (Koan 2026-12-19, his pick: V3 of the mockup; room.ts RoomPlaces). keep and mute switch;
-  // remove takes a chat out until it is used again or brought back, and what of it is in the line counts as heard; swap
-  // puts other in chatId's seat and takes chatId out the same way; seats is the seats' order after Move to seat.
-  roomArrange({action,chatId,other,seats}){
+  // The tile menu's seating (Koan 2026-12-19, his pick: V3 of the mockup; room.ts RoomPlaces). mute switches; keep
+  // switches too, and a kept card holds the seat it is on (seat); seat puts a card on a seat, which it then holds
+  // (from: the seat it stood on, which a card that held the new one takes); free lets it be sorted with the others
+  // again; remove takes a chat out until it is used again or brought back, and what of it is in the line counts as
+  // heard; swap puts other in chatId's place and takes chatId out the same way; return brings back a chat that was
+  // taken out, kept, so it is there however long ago it was used.
+  roomArrange({action,chatId,other,seat,from}){
     const known=(id:unknown):id is string=>typeof id==='string'&&store.all<Chat>('chat').some(row=>row.id===id&&!row.archived&&!row.parentChatId);
-    const places=roomSettings(),flip=(list:string[],id:string)=>list.includes(id)?list.filter(row=>row!==id):[...list,id],without=(list:string[],...ids:string[])=>list.filter(row=>!ids.includes(row));
-    if(action==='seats'){if(!Array.isArray(seats)||!seats.every(known))throw Error('Choose chats in the Room.');places.seats=seats.slice(0,12);}
-    else if(!known(chatId))throw Error('Choose a chat in the Room.');
-    else if(action==='keep')places.kept=flip(places.kept,chatId);
+    const flip=(list:string[],id:string)=>list.includes(id)?list.filter(row=>row!==id):[...list,id],without=(list:string[],...ids:string[])=>list.filter(row=>!ids.includes(row));
+    const spot=(value:unknown):value is number=>Number.isInteger(value)&&(value as number)>=0&&(value as number)<60;
+    if(!known(chatId))throw Error('Choose a chat in the Room.');
+    if(action==='remove'){roomLeave(chatId);emit();return;}
+    const places=roomSettings(),loose=places.held.filter(row=>row.id!==chatId);
+    if(action==='seat'){if(!spot(seat))throw Error('Choose a seat.');places.held=holdSeat(places.held,chatId,seat,spot(from)?from:-1);}
+    else if(action==='free')places.held=loose;
+    else if(action==='keep'){const on=!places.kept.includes(chatId);places.kept=flip(places.kept,chatId);places.held=on&&spot(seat)?holdSeat(places.held,chatId,seat):loose;}
     else if(action==='mute')places.muted=flip(places.muted,chatId);
-    else if(action==='remove'){places.out=takeOut(places.out,chatId,Date.now());places.kept=without(places.kept,chatId);line.done(chatId);}
+    else if(action==='return'){
+      if(!places.out.some(row=>row.id===chatId))throw Error('This chat is in the Room already.');
+      places.out=places.out.filter(row=>row.id!==chatId);places.kept=[...without(places.kept,chatId),chatId];
+    }
     else if(action==='swap'){
       if(!known(other)||other===chatId)throw Error('Choose another chat.');
       places.out=takeOut(places.out,chatId,Date.now(),other);places.kept=without(places.kept,chatId);
-      places.seats=places.seats.map(id=>id===chatId?other:id);line.done(chatId);
+      places.held=places.held.filter(row=>row.id!==other).map(row=>row.id===chatId?{id:other,seat:row.seat}:row);line.done(chatId);
     }
     else throw Error('Choose what to do with the chat.');
+    // A seat held for a chat that has gone is free again.
+    places.held=places.held.filter(row=>known(row.id));
     store.put('settings',{...voicesRow(),room:places});tellQuiet();emit();
   },
   // Voice from the tile menu: a chat speaks in its app's voice, so this changes it for every chat in that app.
@@ -215,7 +244,8 @@ export const voicesHandlers:Record<string,(args:any)=>any>={
     if(!roomUpdates()||!replyEngine().engine)return {said:false};
     const chat=typeof chatId==='string'?store.all<Chat>('chat').find(row=>row.id===chatId&&!row.archived):undefined;if(!chat)throw Error('Choose a chat in the Room.');
     const turn=typeof turnId==='string'?store.where<Turn>('turn','chatId',chat.id).find(row=>row.id===turnId):undefined,now=line.view();
-    if(!turn||roomQuiet().includes(chat.id)||now.speaking||now.paused||now.waiting.length||now.held||now.quiet||!now.turns)return {said:false};
+    // (now.next, not everyone waiting: a muted chat's reply waits for a press, and is nobody about to speak.)
+    if(!turn||roomQuiet().includes(chat.id)||now.speaking||now.paused||now.next||now.held||now.quiet||!now.turns)return {said:false};
     const said=roomSaid([turn],spokenText),pieces=said?spokenPieces(said.text):[];if(!said||!pieces.length)return {said:false};
     const id='upd-'+[...turn.id+said.text].reduce((hash,char)=>(hash*33+char.charCodeAt(0))>>>0,5381).toString(36)+'-'+turn.id.slice(0,8);
     return joinLine({id,key:'room:update',pieces,voice:voiceForChat(voicesView(),chat),chatId:chat.id,turnId:'',pictures:[],owner});

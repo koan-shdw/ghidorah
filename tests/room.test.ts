@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {askWords,modelSummary,NO_PLACES,pickRoomModel,roomAsk,roomAsked,roomChats,roomDoing,roomLast,roomModels,roomPlaces,roomSaid,roomSince,roomTiles,stillOut,takeOut,type RoomPlaces,type RoomView} from '../app/room';
+import {askWords,holdSeat,modelSummary,NO_PLACES,pickRoomModel,roomActive,roomAsk,roomAsked,roomChats,roomDoing,roomLast,roomModels,roomPlaces,roomSaid,roomSince,roomTiles,roomWriting,stillOut,takeOut,type RoomPlaces,type RoomView} from '../app/room';
 import {pieceSpans,replyLinks} from '../app/room-words';
 import {spokenPictures,spokenPieces} from '../app/spoken-text';
 import type {Chat,Turn} from '../app/types';
@@ -14,16 +14,24 @@ const chat=(id:string,updated:number,extra:Partial<Chat>={})=>({id,title:'Chat '
 const turn=(chatId:string,status:string,created=5)=>({id:chatId+'-'+status,chatId,status,created,prompt:'',text:''}) as unknown as Turn;
 const row=(id:string,chatId:string):LineRow=>({id,chatId,title:'Chat '+chatId,app:'',pieces:2,pictures:0});
 const spoken=(id:string,chatId:string):LineSpoken=>({...row(id,chatId),turnId:'',text:['One.','Two.'],piece:0,shown:[]});
-const line=(patch:Partial<LineView>={}):LineView=>({speaking:null,paused:null,waiting:[],aside:[],heard:[],held:false,quiet:false,turns:true,rate:1,...patch});
+const line=(patch:Partial<LineView>={}):LineView=>({speaking:null,paused:null,waiting:[],aside:[],heard:[],held:false,quiet:false,turns:true,rate:1,next:'',...patch});
 
-test('the Room is offered the eight most recently used chats, each with its state, its app and its voice',()=>{
+test('the Room is offered the chats at work and the ones something last happened in, eight in all, each with its state, its app and its voice',()=>{
  const chats=[chat('a',10),chat('b',30),chat('c',99,{archived:true}),chat('d',98,{parentChatId:'a'}),chat('s',97,{sideSourceId:'a'}),chat('e',20),...['f','g','h','i','j','k','l'].map((id,index)=>chat(id,index+1))];
  const turns=[turn('b','running',40),turn('e','waiting',21),turn('a','completed',11),turn('f','needs-model',1)];
  const offered=roomChats(chats,turns,[{name:'Frame Studio',chatIds:['b']}],own=>own.id==='b'?'Ring machine':'Heart');
- assert.deepEqual(offered.map(own=>own.id),['b','e','a','l','k','j','i','h'],'newest first, as the list of chats has them: archived chats, a parallel model\'s own and side chats not yet kept are left out');
+ assert.deepEqual(offered.map(own=>own.id),['b','e','f','a','l','k','j','i'],'those at work or stopped on him first, then the newest: archived chats, a parallel model\'s own and side chats not yet kept are left out');
  assert.deepEqual(offered[0],{id:'b',title:'Chat b',app:'Frame Studio',voice:'Ring machine',state:'working',models:[],picker:''});
- assert.deepEqual(offered.slice(1,3).map(own=>[own.id,own.app,own.voice,own.state]),[['e','','Heart','needs'],['a','','Heart','quiet']]);
- assert.equal(roomChats(chats,turns,[],()=>'',2).length,2);
+ assert.deepEqual(offered.slice(1,4).map(own=>[own.id,own.app,own.voice,own.state]),[['e','','Heart','needs'],['f','','Heart','needs'],['a','','Heart','quiet']]);
+ // Koan 2026-12-28: a chat at work or stopped on him is always there, however many were written to since.
+ assert.deepEqual(roomChats(chats,turns,[],()=>'',2).map(own=>own.id),['b','e','f']);
+ assert.deepEqual(roomChats(chats,[turn('g','queued',50)],[],()=>'',2).map(own=>own.id),['g','b'],'a message that only waits its turn is no work: its chat is seated by when it was sent, like any other');
+ // A reply that ended is something that happened: its chat stands before those written to since it began.
+ const ended={...turn('l','completed',2),finished:500} as Turn;
+ assert.equal(roomActive(chats.find(own=>own.id==='l')!,[ended]),500);
+ assert.deepEqual(roomChats(chats,[...turns,ended],[],()=>'',5).map(own=>own.id),['b','e','f','l','a']);
+ // What the list of chats marks unread is news on a quiet card.
+ assert.deepEqual(roomChats([chat('a',10,{unread:true}),chat('b',9)],[],[],()=>'').map(own=>own.news),[true,undefined]);
  const withModels=roomChats(chats,turns,[],()=>'',1,own=>({models:[{id:'m',label:'Model of '+own.id,on:true,usable:true}],picker:'Jev'}))[0];
  assert.deepEqual([withModels.models[0].label,withModels.picker],['Model of b','Jev'],'each chat comes with its models and who picks among them');
 });
@@ -55,26 +63,48 @@ test('the model box: a chat\'s models as its message box shows them, and what pi
  assert.deepEqual(pickRoomModel({},null),{selectedModels:[],selected:false});
 });
 
-test('a tile says where its chat stands in the line, and keeps its place while the Room is open',()=>{
+// Koan 2026-12-28: what waits to be heard stands first. The cards used to keep
+// the places they had when the Room opened, and a new chat sat last.
+test('a tile says where its chat stands in the line, and the cards are sorted by that',()=>{
  const room:RoomView={chats:['a','b','c'].map(id=>({id,title:'Chat '+id,app:'',voice:'Heart',state:id==='c'?'working' as const:'quiet' as const,models:[],picker:''})),engine:'kokoro',listening:true,onTop:false,places:NO_PLACES,spare:[],removed:[],voices:[]};
- const first=roomTiles(room,line(),[]);
- assert.deepEqual(first.map(tile=>[tile.id,tile.stand]),[['a','quiet'],['b','quiet'],['c','working']]);
+ assert.deepEqual(roomTiles(room,line()).map(tile=>[tile.id,tile.stand]),[['c','working'],['a','quiet'],['b','quiet']],'the one at work before the quiet ones, which stay as they were offered');
  // b speaks, a and a chat the Room was not offered (x) wait, c was heard but is working again. entry is what a press
  // reads on; again is what Play again reads from its start.
  const busy=line({speaking:spoken('s1','b'),waiting:[row('w1','x'),{...row('w2','a'),at:700}],heard:[row('h1','c')]});
- const tiles=roomTiles(room,busy,first.map(tile=>tile.id));
- assert.deepEqual(tiles.map(tile=>[tile.id,tile.stand,tile.order,tile.entry,tile.again]),[['a','waiting',2,'w2',''],['b','speaking',0,'','s1'],['c','working',0,'','h1'],['x','waiting',1,'w1','']],'known chats keep their seats; a newcomer sits after them');
- assert.equal(tiles[3].title,'Chat x');
- assert.deepEqual(tiles.map(tile=>tile.at),[700,0,0,0],'a card knows since when its hand is up, when the line does');
+ const tiles=roomTiles(room,busy);
+ assert.deepEqual(tiles.map(tile=>[tile.id,tile.stand,tile.order,tile.entry,tile.again]),[['b','speaking',0,'','s1'],['x','waiting',1,'w1',''],['a','waiting',2,'w2',''],['c','working',0,'','h1']],'the one speaking, the hands up in the line\'s order, then the one at work');
+ assert.equal(tiles[1].title,'Chat x');
+ assert.deepEqual(tiles.map(tile=>tile.at),[0,0,700,0],'a card knows since when its hand is up, when the line does');
  // b was left half heard for a: a press on b reads on, a press on c (heard) reads nothing, Play again reads either.
- const left=roomTiles({...room,chats:room.chats.map(own=>({...own,state:'quiet' as const}))},line({speaking:spoken('w2','a'),aside:[row('s1','b')],heard:[row('h1','c')]}),tiles.map(tile=>tile.id));
+ const quiet={...room,chats:room.chats.map(own=>({...own,state:'quiet' as const}))};
+ const left=roomTiles(quiet,line({speaking:spoken('w2','a'),aside:[row('s1','b')],heard:[row('h1','c')]}));
  assert.deepEqual(left.map(tile=>[tile.id,tile.stand,tile.entry,tile.again]),[['a','speaking','','w2'],['b','aside','s1','s1'],['c','heard','','h1']]);
- // The line empties: the heard ones say so, and nobody moves.
- const after=roomTiles({...room,chats:room.chats.map(own=>({...own,state:'quiet' as const}))},line({heard:[row('s1','b'),row('h1','c')]}),tiles.map(tile=>tile.id));
- assert.deepEqual(after.map(tile=>[tile.id,tile.stand,tile.entry,tile.again]),[['a','quiet','',''],['b','heard','','s1'],['c','heard','','h1']],'a chat that is neither offered nor in the line leaves');
- // Older chats in the line get tiles of their own after the latest chats, and never take a seat from one of them.
+ // The line empties: the heard ones say so, and a chat that is neither offered nor in the line leaves.
+ const after=roomTiles(quiet,line({heard:[row('s1','b'),row('h1','c')]}));
+ assert.deepEqual(after.map(tile=>[tile.id,tile.stand,tile.entry,tile.again]),[['a','quiet','',''],['b','heard','','s1'],['c','heard','','h1']]);
+ // Older chats in the line get tiles of their own, and stand where their hands put them.
  const many=line({waiting:['x','y'].map((id,index)=>row('w'+index,id)),aside:[row('s2','z')]});
- assert.deepEqual(roomTiles(room,many,[]).map(tile=>tile.id),['a','b','c','x','y','z']);
+ assert.deepEqual(roomTiles(room,many).map(tile=>tile.id),['x','y','z','c','a','b']);
+ // A chat stopped on him comes before everyone, the one that has waited longest first.
+ const ask=(since:number)=>({id:'ap'+since,kind:'command' as const,text:'It asks to run a command.',options:[],since});
+ const stopped={...room,chats:[room.chats[0],{...room.chats[1],state:'needs' as const,ask:ask(9)},{...room.chats[2],ask:ask(4)}]};
+ assert.deepEqual(roomTiles(stopped,busy).map(tile=>tile.id),['c','b','x','a'],'even before the one speaking');
+ // A card he kept or moved holds its seat, and the others are sorted round it.
+ const held={...room,places:{...NO_PLACES,held:[{id:'a',seat:2},{id:'b',seat:0},{id:'gone',seat:1}]}};
+ assert.deepEqual(roomTiles(held,many).map(tile=>tile.id),['b','x','a','y','z','c']);
+ assert.deepEqual(roomTiles({...room,places:{...NO_PLACES,held:[{id:'a',seat:40}]}},line()).map(tile=>tile.id),['c','b','a'],'a seat past the last card is the last one');
+ // With no voice set up nothing joins the line, so a quiet chat he has not read stands as having news.
+ const unread={...quiet,chats:quiet.chats.map(own=>({...own,news:own.id==='b'}))};
+ assert.deepEqual(roomTiles({...unread,engine:''},line()).map(tile=>[tile.id,tile.stand]),[['b','news'],['a','quiet'],['c','quiet']]);
+ assert.deepEqual(roomTiles(unread,line()).map(tile=>tile.stand),['quiet','quiet','quiet'],'with a voice its hand goes up in the line instead');
+});
+
+test('a card takes a seat and holds it; one that held that seat takes the seat it came from',()=>{
+ assert.deepEqual(holdSeat([],'a',3),[{id:'a',seat:3}]);
+ assert.deepEqual(holdSeat([{id:'a',seat:3}],'a',1,3),[{id:'a',seat:1}],'moved again, it holds only the new seat');
+ assert.deepEqual(holdSeat([{id:'a',seat:3},{id:'b',seat:1}],'a',1,3),[{id:'a',seat:1},{id:'b',seat:3}],'the two change seats');
+ assert.deepEqual(holdSeat([{id:'b',seat:1}],'a',1),[{id:'a',seat:1}],'with nowhere to go, the other is sorted again');
+ assert.deepEqual(holdSeat([{id:'b',seat:1},{id:'c',seat:4}],'a',1,4),[{id:'c',seat:4},{id:'a',seat:1}],'nor does it take a seat somebody holds');
 });
 
 test('a reply\'s pictures are not read aloud; each knows the piece it comes after',()=>{
@@ -89,19 +119,21 @@ test('a reply\'s pictures are not read aloud; each knows the piece it comes afte
  assert.deepEqual(spokenPictures('No pictures here.'),[]);
 });
 
-// Koan 2026-12-19: the tile menu sets out the Room. Kept chats are seated first; a removed one stays out, even while a
-// reply of its own waits in the line, until it is used again (Koan 2026-12-24: the latest eight are always there).
-test('the Room seats kept chats first and leaves removed ones out',()=>{
+// Koan 2026-12-19: the tile menu sets out the Room. A kept chat is always among those seated; a removed one stays out,
+// even while a reply of its own waits in the line, until it is used again (Koan 2026-12-24: the latest eight are
+// always there).
+test('the Room seats kept chats, however stale, and leaves removed ones out',()=>{
  const chats=['a','b','c','d','e','f','g','h','i','j'].map((id,index)=>chat(id,100-index)),turns:Turn[]=[];
- const places=roomPlaces({kept:['h'],out:[{id:'a',at:200},{id:'zz',at:200,for:7},{id:'b'},{at:200}],muted:['b'],seats:['c',7]});
- assert.deepEqual(places,{kept:['h'],out:[{id:'a',at:200},{id:'zz',at:200}],muted:['b'],seats:['c']},'only chat ids are kept');
+ const places=roomPlaces({kept:['h'],out:[{id:'a',at:200},{id:'zz',at:200,for:7},{id:'b'},{at:200}],muted:['b'],seats:['c',7],held:[{id:'c',seat:1},{id:'d',seat:1},{id:'c',seat:2},{id:'e',seat:-1},{seat:3},{id:'f',seat:1.5}]});
+ assert.deepEqual(places,{kept:['h'],out:[{id:'a',at:200},{id:'zz',at:200}],muted:['b'],held:[{id:'c',seat:1}]},'only chat ids are kept, each chat and each seat once; the order of seats an older version saved is not read');
  assert.deepEqual(roomPlaces({out:['a','b'],invited:['g']}),NO_PLACES,'chats an older version left out for good are back');
- assert.deepEqual(roomChats(chats,turns,[],()=>'',6,undefined,places).map(own=>own.id),['h','b','c','d','e','f']);
+ assert.deepEqual(roomChats(chats,turns,[],()=>'',6,undefined,places).map(own=>own.id),['b','c','d','e','f','h'],'the kept one has a seat, and stands where its last use puts it');
  assert.deepEqual(roomChats(chats,turns,[],()=>'').map(own=>own.id),['a','b','c','d','e','f','g','h'],'with nothing set out, the eight most recent');
  const room:RoomView={chats:roomChats(chats,turns,[],()=>'',6,undefined,places),engine:'kokoro',listening:true,onTop:false,places,spare:[],removed:[],voices:[]};
- const tiles=roomTiles(room,line({waiting:[row('w1','a'),row('w2','g')]}),[]);
+ const tiles=roomTiles(room,line({waiting:[row('w1','a'),row('w2','g')]}));
  assert.ok(!tiles.some(tile=>tile.id==='a'),'a removed chat is not seated for a reply of its own');
  assert.equal(tiles.find(tile=>tile.id==='g')?.stand,'waiting','a chat with a waiting reply is seated');
+ assert.deepEqual(tiles.map(tile=>tile.id),['g','c','b','d','e','f','h'],'the hand up first, and the card that holds seat 2 on it');
 });
 
 test('a chat taken out of the Room is back once it is used again, and a swap lasts no longer',()=>{
@@ -168,6 +200,25 @@ test('a working chat says the step it is on, in its chat\'s words, or what its r
  const steps=[tool('1','completed',1,'Read',{file_path:'app/room.ts'}),tool('2','running',2),tool('3','completed',3,'TodoWrite',{})];
  assert.equal(roomDoing([live('running')],id=>id==='t'?steps:[],[]),'Review final compaction code','the step running, in the words the chat shows');
  assert.equal(roomDoing([live('running')],()=>[tool('1','completed',1,'Read',{file_path:'app/room.ts'})],[]),'Read room.ts','between steps, the last one');
+});
+
+// Koan 2026-12-28: a card stalled on a model it waited for. The card read the chat's newest turn at work, so a
+// message he sent while the reply ran, or the turn of one of its agents, took the card over: it said "Waiting for
+// model" or the agent's step, lost its update line and counted from nought.
+test('a working card reads the chat\'s own reply, not a message that waits behind it nor an agent\'s turn',()=>{
+ const own=(id:string,created:number,extra:Partial<Turn>={})=>({id,chatId:'a',status:'running',created,prompt:'',text:'',...extra}) as unknown as Turn;
+ const say=(text:string)=>spokenPieces(text).join(' '),tool=(turnId:string,description:string)=>({id:turnId+'-tool',turnId,name:'Bash',args:{description},result:null,status:'running',started:1}) as any;
+ const steps=(id:string)=>id==='reply'?[tool('reply','Run the unit tests')]:id==='agent'?[tool('agent','Open the site')]:[];
+ const reply=own('reply',10,{text:'Reading the Room\'s code.',activity:'Running tools'});
+ const sent=own('sent',20,{delivery:'sent',activity:'Sent, it reads it after the current step'}),read=own('read',30,{answeredIn:'reply'});
+ const agent=own('agent',40,{automatic:{originTurnId:'reply',taskId:'task',kind:'agent'},text:'Visiting the site.',activity:'Waiting for model'});
+ for(const turns of [[reply],[reply,sent],[reply,read],[reply,sent,read,agent]]){
+  assert.equal(roomDoing(turns,steps,[]),'Run the unit tests');assert.equal(roomSaid(turns,say)?.text,'Reading the Room\'s code.');
+  assert.equal(roomSince(turns),10);assert.equal(roomWriting(turns),'reply');
+ }
+ // Nothing of its own at work: an agent's turn that the chat is answering is what it writes.
+ assert.equal(roomWriting([{...reply,status:'completed'} as Turn,agent]),'agent');assert.equal(roomDoing([{...reply,status:'completed'} as Turn,agent],steps,[]),'Open the site');
+ assert.equal(roomWriting([{...reply,status:'completed'} as Turn]),'');
 });
 
 test('a working chat\'s newest update line, as the voice would say it (Koan 2026-12-20)',()=>{

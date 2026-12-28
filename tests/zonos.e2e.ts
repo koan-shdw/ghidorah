@@ -505,7 +505,8 @@ try{
   await room.keyboard.press('Escape');await room.locator('.room-note',{hasText:'Cancelled. Nothing was sent.'}).waitFor();await room.locator('.room-talk.is-on').waitFor({state:'detached'});
  }
  assert.equal(await room.locator('.room-stage').count(),1);await until(now=>!now.quiet,'the line carrying on after the words were thrown away');await toTable();
- // Dragging a card (Koan 2026-12-22). Dropped at another card's edge it takes that seat, and the seats are kept.
+ // Dragging a card (Koan 2026-12-22). Dropped at another card's edge it takes that seat and holds it, while the other
+ // cards are sorted round it (Koan 2026-12-28).
  const order=()=>room.locator('.room-card').evaluateAll(cards=>cards.map(each=>each.getAttribute('data-chat-id')));
  const drag=(from:string,to:string,part:number)=>room.evaluate(async([from,to,part])=>{
   const start=document.querySelector(from as string)!,a=start.getBoundingClientRect(),b=document.querySelector(to as string)!.getBoundingClientRect(),x0=a.left+a.width/2,y0=a.top+20,x1=b.left+b.width*(part as number),y1=b.top+b.height/2;
@@ -517,7 +518,7 @@ try{
  const [firstSeat,secondSeat]=await order(),seatOf=(id:string|null)=>'.room-card[data-chat-id="'+id+'"]';
  const moved=await drag(seatOf(firstSeat),seatOf(secondSeat),.9);assert.ok(moved.ghost&&/is-drop-after/.test(moved.over)&&!moved.words,JSON.stringify(moved));
  for(let n=0;n<100&&(await order())[0]!==secondSeat;n++)await page.waitForTimeout(50);assert.deepEqual(await order(),[secondSeat,firstSeat]);
- for(let n=0;n<100&&(await places()).places.seats[0]!==secondSeat;n++)await page.waitForTimeout(50);assert.deepEqual((await places()).places.seats.slice(0,2),[secondSeat,firstSeat],'the seats are kept');
+ for(let n=0;n<100&&!(await places()).places.held.length;n++)await page.waitForTimeout(50);assert.deepEqual((await places()).places.held,[{id:firstSeat,seat:1}],'the card that was moved holds its seat');
  assert.deepEqual(await room.locator('.room-card kbd').allInnerTexts(),['1','2'],'the keys follow the seats');
  // Dropped on a card, that chat is to read the dragged one: the Talk bar says so until he has said what for, and what
  // he says goes with a line that names the other chat. It can be taken off again.
@@ -529,6 +530,33 @@ try{
  await assert.rejects(room.evaluate(([chatId,read])=>window.desktop.invoke('roomSend',{id:crypto.randomUUID(),chatId,text:'Use what it found.',read}),[chat.id,other.id]),/Connect an available model in Settings to send a message/,'with a chat to read it goes the same way');
  await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomSend',{id:crypto.randomUUID(),chatId,text:'Use what it found.',read:chatId}),chat.id),/Choose another chat to read/);
  await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomSend',{id:crypto.randomUUID(),chatId,text:'Use what it found.',read:'nobody'}),chat.id),/Choose a chat in the Room/);
+ // A seated chat's finished reply puts its hand up from the Room, whichever window shows the chat (Koan 2026-12-28:
+ // only a chat open in a window, with Speak replies on, ever did), and once. The line is held meanwhile, so nothing
+ // is read here.
+ const wasHeld=(await lineNow()).held;await call('lineHold',{on:true});
+ const hand=(chatId:string,turnId:string)=>room.evaluate(([chatId,turnId])=>window.desktop.invoke('roomHand',{chatId,turnId}),[chatId,turnId]);
+ assert.deepEqual(await hand(other.id,turn.id),{joined:false},'a message of another chat');
+ assert.deepEqual(await hand(other.id,otherTurn.id),{joined:true});assert.ok((await lineNow()).waiting.includes(otherTurn.id),JSON.stringify(await lineNow()));
+ await room.locator(theirs+'.is-waiting').waitFor();assert.equal(await stands(theirs),'Hand up');
+ assert.deepEqual(await hand(other.id,otherTurn.id),{joined:false},'a reply puts its hand up once');
+ await assert.rejects(hand('nobody',otherTurn.id),/Choose a chat in the Room/);
+ // A removed chat is not read aloud, so its reply does not wait in the line on no card (it held the line up there).
+ // Bring back, in the Room's own menu, returns it, kept, without another chat leaving for it.
+ assert.deepEqual((await places()).removed.map((row:any)=>row.id),[spare]);
+ assert.deepEqual(await call('lineJoin',{id:'line-out',key:'test:out',pieces:['Hello.'],voice,chatId:spare}),{joined:false},'the reply of a chat taken out');
+ assert.ok(!(await lineNow()).waiting.includes('line-out'));
+ await tap('.room-more');await roomMenu.locator('button[aria-label="Bring back"]').waitFor();await room.keyboard.press('Escape');await roomMenu.waitFor({state:'detached'});
+ await room.evaluate(chatId=>window.desktop.invoke('roomArrange',{action:'return',chatId}),spare);await room.locator(spareCard).waitFor();
+ assert.deepEqual([(await places()).removed.length,(await places()).places.kept],[0,[spare]]);
+ await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomArrange',{action:'return',chatId}),spare),/in the Room already/);
+ // A seat is held until the card is let go; then it is sorted with the others again.
+ await room.evaluate(chatId=>window.desktop.invoke('roomArrange',{action:'seat',chatId,seat:0,from:2}),spare);
+ for(let n=0;n<100&&(await order())[0]!==spare;n++)await page.waitForTimeout(50);assert.equal((await order())[0],spare,'a card that holds seat 1 stands before the one with its hand up');
+ await assert.rejects(room.evaluate(chatId=>window.desktop.invoke('roomArrange',{action:'seat',chatId,seat:-1}),spare),/Choose a seat/);
+ await room.evaluate(chatId=>window.desktop.invoke('roomArrange',{action:'free',chatId}),spare);
+ for(let n=0;n<100&&(await places()).places.held.some((row:any)=>row.id===spare);n++)await page.waitForTimeout(50);
+ assert.deepEqual((await places()).places.held,[{id:firstSeat,seat:1}],'let go, it holds no seat; the card that was dragged still holds its own');
+ await room.evaluate(chatId=>window.desktop.invoke('lineDone',{chatId}),other.id);if(!wasHeld)await call('lineHold',{on:false});
  // A look at a full wall (made-up chats, shown to this window only): every way a card can stand, dark and light, then
  // a chat stopped on him open beside the wall. A card the Room was not given by main cannot answer anything.
  const show=(channel:string,payload:any)=>instance.evaluate(({BrowserWindow},[channel,payload])=>{BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('#room'))!.webContents.send(channel as string,payload);},[channel,payload]);
@@ -551,6 +579,11 @@ try{
  assert.deepEqual(Object.fromEntries(await room.locator('.room-card').evaluateAll(cards=>cards.map(each=>[each.getAttribute('data-chat-id')!.replace(/^(?!made-).*$/,'real'),each.className.replace(/room-card|is-picked/g,'').trim().replace(/\s+/g,' ')]))),
   {'made-ask':'is-needs is-ask','made-question':'is-needs is-ask','made-working':'is-working','made-speaking':'is-speaking','made-hand':'is-waiting is-hand','made-busy':'is-working',real:'is-quiet','made-quiet':'is-quiet'});
  assert.equal((await room.locator('.room-summary').innerText()).trim(),'2 waiting on you · 1 with news · Frame Studio speaking');
+ // The cards are sorted (Koan 2026-12-28): those stopped on him, the longest first; the one speaking; the hand up;
+ // those at work; then the rest. A card he moved holds its seat among them.
+ const sortedWall=['made-ask','made-question','made-speaking','made-hand','made-working','made-busy',chat.id,'made-quiet'].filter(id=>!real.places.held.some((row:any)=>row.id===id));
+ for(const row of [...real.places.held].sort((a:any,b:any)=>a.seat-b.seat))if(wall.some(each=>each.id===row.id))sortedWall.splice(row.seat,0,row.id);
+ assert.deepEqual(await order(),sortedWall);
  assert.deepEqual(await room.locator(seatOf('made-ask')+' .room-answer').allInnerTexts(),['Allow once','Deny']);assert.match(await room.locator(seatOf('made-ask')+' .room-command').innerText(),/^npm run release -- --sign\s+in C:\/work\/packager$/);
  assert.deepEqual(await room.locator(seatOf('made-working')+' .room-agents li').evaluateAll(rows=>rows.map(row=>[row.querySelector('b')!.textContent,row.className])),[['Layout reviewer',''],['Test runner','is-waiting']]);
  // Two ways to set a sentence: a short one stands in the middle as a quote, all quotes one size; a long one is

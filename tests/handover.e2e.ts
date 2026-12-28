@@ -64,6 +64,9 @@ try{
  const closed=state.chats.find((c:any)=>c.id===old);assert.equal(closed.pinned,false);assert.equal(closed.title,'Handover work 1');
  await wait(s=>s.projects.find((p:any)=>p.id===oldProject).mode==='accept-edits');
  await side.waitFor({state:'detached'});
+ // Its work goes on in the new chat, so the old one has left the Room (2026-12-28); the new one is there.
+ const roomNow=(await call('roomState')).room;
+ assert.deepEqual(roomNow.places.out.map((row:any)=>row.id),[old]);assert.ok(!roomNow.chats.some((c:any)=>c.id===old)&&roomNow.chats.some((c:any)=>c.id===fresh.id),JSON.stringify(roomNow.chats.map((c:any)=>c.title)));
 
  // The same from a chat's own window: every handover button works there, the new chat opens in a window beside it,
  // each window's bar names the other chat, and the main window keeps the chat it shows.

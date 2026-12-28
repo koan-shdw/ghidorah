@@ -18,8 +18,10 @@ export interface LineSpoken extends LineRow {turnId:string;text:string[];piece:n
 // paused: the reply the floor was taken back from, while the line is held or a window records. aside: the replies set
 // aside half heard, each waiting for its chat to be pressed. held: Hold the line is on. quiet: a window is recording.
 // turns: Read in turn (off, a reply waits until its chat is pressed). rate: how much faster than its own speed each
-// voice reads.
-export interface LineView {speaking:LineSpoken|null;paused:LineSpoken|null;waiting:LineRow[];aside:LineRow[];heard:LineRow[];held:boolean;quiet:boolean;turns:boolean;rate:number}
+// voice reads. next: the waiting reply that speaks by itself once the floor is free ('' when none will: nobody waits,
+// or those who do are muted, wait for the chat open in the Room to close, or the line does not go on by itself). A
+// muted chat's reply waits for a press and is nobody's turn, so it must not count as somebody about to speak.
+export interface LineView {speaking:LineSpoken|null;paused:LineSpoken|null;waiting:LineRow[];aside:LineRow[];heard:LineRow[];held:boolean;quiet:boolean;turns:boolean;rate:number;next:string}
 export const RATES=[1,1.2,1.4];
 /** What main tells the window that plays an entry (on the `speech` channel, beside the sound itself). */
 // rate: the line's reading speed, on top of the voice's own.
@@ -49,8 +51,11 @@ export class VoiceLine {
  view():LineView{
   const front=this.waiting[0];
   return {speaking:this.floor&&this.spoken(this.floor,this.floor.piece),paused:!this.floor&&front?.stopped&&(this.held||this.quiet)?this.spoken(front,front.from):null,
-   waiting:this.waiting.map(this.row),aside:this.aside.map(this.row),heard:this.heard.map(this.row),held:this.held,quiet:this.quiet,turns:this.turns,rate:this.rate};
+   waiting:this.waiting.map(this.row),aside:this.aside.map(this.row),heard:this.heard.map(this.row),held:this.held,quiet:this.quiet,turns:this.turns,rate:this.rate,
+   next:this.held||this.quiet||!this.turns?'':this.waiting.find(this.free)?.id||''};
  }
+ // A waiting reply that may speak by itself: its chat is not muted, and it is the chat open in the Room when one is.
+ private free=(entry:LineEntry)=>!this.muted.has(entry.chatId)&&(!this.sole||entry.chatId===this.sole)&&this.alive(entry.owner);
  /** Read in turn: on, replies are read one after another by themselves; off, each waits until it is pressed (play). */
  inTurn(on:boolean){if(this.turns===on)return;this.turns=on;this.advance();this.out.changed();}
  /** Chats muted in the Room (Koan 2026-12-19): their replies join the line and wait there, never read by themselves;
@@ -84,6 +89,7 @@ export class VoiceLine {
  private advance(){
   if(this.floor||this.held||this.quiet||!this.turns||this.resting)return;
   for(let index=0;index<this.waiting.length;){const next=this.waiting[index];if(this.muted.has(next.chatId)||this.sole&&next.chatId!==this.sole){index++;continue;}this.waiting.splice(index,1);if(this.alive(next.owner)){this.give(next);return;}}
+  // (An entry whose window has gone is dropped here, as it always was; `free` only tells who is next.)
  }
  // After a reply read to its end the line rests a moment before the next one starts; with nobody waiting there is
  // nothing to rest before. A rest that something else ended (a reply heard by hand) does not end a later one.

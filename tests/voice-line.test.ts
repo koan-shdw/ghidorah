@@ -169,6 +169,20 @@ test('a muted chat waits in the line until it is pressed; the others go on past 
  line.ended('a',1);line.join(entry('c',1));line.mute(['chat-a','chat-c']);take();line.mute([]);assert.deepEqual(take(),[],'c was already speaking before it was muted');
 });
 
+// Koan 2026-12-28: a muted chat's waiting reply counted as somebody about to speak, so the Room held the line when a
+// quiet card was pressed and said no update lines for as long as it waited.
+test('the line says who speaks next by itself, and a reply that waits for a press is not it',()=>{
+ const {line,entry,names}=setup();
+ line.join(entry('a',1));line.join(entry('b',1));line.join(entry('c',1));
+ assert.equal(line.view().next,'b');
+ line.mute(['chat-b']);assert.equal(line.view().next,'c','a muted chat is passed over');
+ line.only('chat-a');assert.equal(line.view().next,'','with a chat open in the Room the others wait until it is closed');
+ line.only('');line.inTurn(false);assert.equal(line.view().next,'','off Read in turn nobody speaks by himself');
+ line.inTurn(true);line.hold(true);assert.equal(line.view().next,'','nor while the line is held');
+ line.hold(false);line.mute(['chat-a','chat-b','chat-c']);line.ended('a',1);
+ assert.deepEqual(names(),{speaking:'',waiting:['b','c'],heard:['a']});assert.equal(line.view().next,'','two wait, both for a press: nobody is about to speak');
+});
+
 // Koan 2026-12-22, his pick: version 2 of the Room mockup. Chats put their hand up and speak by themselves in turn:
 // those stopped on him first, then those with news.
 test('a chat stopped on the owner speaks before those that only have news',()=>{
