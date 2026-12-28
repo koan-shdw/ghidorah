@@ -1,11 +1,12 @@
 import React from 'react';
+import {errorText} from './error-text';
 import type {ChatActivity} from './activity';
 import {Markdown} from './chat-content';
 import {modelLabel} from './models';
 
 export function ActivityPanel({view,activity,call,openAgent}:{openAgent?:(id:string)=>void;view:'plan'|'tasks';activity:ChatActivity;call:(method:string,args?:any)=>Promise<any>}){
  const [error,setError]=React.useState('');
- const run=(method:string,args:any)=>{setError('');void call(method,args).catch(error=>setError(String(error).replace(/^Error invoking remote method 'app': (?:Error: )?/,'')));};
+ const run=(method:string,args:any)=>{setError('');void call(method,args).catch(error=>setError(errorText(error)));};
  return <div className="activity-pane">
   {view==='plan'?activity.plans.length?activity.plans.map(({approval,model})=><section key={approval.id} className="activity-plan"><p className="hint">{modelLabel(model)} · {({pending:'Waiting for review',once:'Approved',deny:'Declined',expired:'Expired'} as Record<string,string>)[approval.status]||approval.status}</p><Markdown text={approval.params.plan} turnId={approval.turnId}/>{approval.status==='pending'&&<div className="actions"><button onClick={()=>run('approve',{id:approval.id,choice:'once'})}>Approve plan</button><button onClick={()=>run('approve',{id:approval.id,choice:'deny'})}>Keep planning</button></div>}</section>):<p className="workspace-notice">No plan has been recorded for this chat.</p>:<>
    {!activity.tasks.length&&!activity.agents.length&&<p className="workspace-notice">No tasks have been recorded for this chat.</p>}

@@ -26,7 +26,9 @@ export const handoverHandlers:Record<string,(args:any)=>any>={
     return checkHandover(turn.text,workingDirectory(projectFor(chat)));
   },
   // START HANDOVER: the next chat in the series with every setting the same; the handover is its only message.
-  async handoverStart({chatId,turnId,model}){
+  // ownWindow: the old chat is in its own window, so the new chat opens in one too (main.ts) and the main window
+  // keeps the chat it shows.
+  async handoverStart({chatId,turnId,model,ownWindow}){
     requireStableFolder();
     const old=sidebar.root(chatId),turn=store.get<Turn>('turn',turnId);
     if(old.handover?.stage!=='writing')throw Error('Ask this chat for a handover first.');
@@ -56,7 +58,7 @@ export const handoverHandlers:Record<string,(args:any)=>any>={
       // The old chat reads but does not change files until Close brings its own mode back.
       if(oldProject.mode!=='plan')await changeProjectMode(oldProject.id,'plan').catch(error=>store.update<Chat>('chat',old.id,{engineNotice:'Could not switch this chat to Plan mode: '+String(error).replace(/^Error: /,'')}));
       await submitTurn({id:randomUUID(),chatId:id,text:handoverStart(titles.old,turn.text),models:[pick]},{handoff:{id:'handover-'+turn.id,sourceChatId:old.id,sourceTurnId:turn.id,title:titles.old,push:true}});
-      emit();win.webContents.send('select-chat',id);return id;
+      emit();if(!ownWindow)win.webContents.send('select-chat',id);return id;
     }finally{managingChats.delete(old.id);}
   },
   // Show old chat / Send to new chat: what is new since the last push in that direction, as one message.

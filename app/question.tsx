@@ -1,4 +1,5 @@
 import React,{useId,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import {readQuestions,questionResult} from './questions';
 
 export function Question({item,call,review}:{item:any;call:(method:string,args:any)=>Promise<any>;review?:React.ReactNode}){
@@ -14,7 +15,7 @@ export function Question({item,call,review}:{item:any;call:(method:string,args:a
   event.preventDefault();if(!ready||sending.current)return;
   sending.current=true;setBusy(true);setError('');
   try{questionResult(item.params,answers);await call('answer',{id:item.id,answers});}
-  catch(error){setError(String(error).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}
+  catch(error){setError(errorText(error));}
   finally{sending.current=false;setBusy(false);}
  };
  return <div className="approval question-card"><form aria-label="Questions waiting for your answer" onSubmit={event=>void submit(event)} onKeyDown={event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();event.currentTarget.requestSubmit();}}}>

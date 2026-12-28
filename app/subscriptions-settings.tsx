@@ -6,6 +6,7 @@
 // The rows are built here from the window's own state (subscriptions.ts); the `subscriptions` command adds the typed
 // prices, the ElevenLabs account and a month's token sums.
 import React,{useEffect,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import type {ElevenLabsAccount} from './elevenlabs-account';
 import {Tabs,Tip} from './kit';
 import {modelLabel} from './models';
@@ -49,7 +50,7 @@ function Row({row,used,month,now,typed,call,saved}:{row:SubscriptionRow;used:str
   if(value===null&&typed===undefined){leave();return;}
   saving.current=true;
   try{saved(await call('subscriptionPrice',{id:row.id,usd:value}));leave();}
-  catch(problem){setError(String(problem).replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}
+  catch(problem){setError(errorText(problem));}
   finally{saving.current=false;}
  }
  function blurred(){
@@ -99,7 +100,7 @@ function Usage({view,state,model,setModel}:{view:View;state:Snapshot;model:strin
 }
 export function SubscriptionsSettings({state,call,openConnections}:{state:Snapshot;call:Call;openConnections:()=>void}){
  const [view,setView]=useState<View|null>(null),[model,setModel]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[now,setNow]=useState(Date.now());
- async function load(month?:string,fresh=false){setBusy(true);try{setView(await call('subscriptions',{month,fresh}));setError('');}catch(problem){setError(String(problem).replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}finally{setBusy(false);}}
+ async function load(month?:string,fresh=false){setBusy(true);try{setView(await call('subscriptions',{month,fresh}));setError('');}catch(problem){setError(errorText(problem));}finally{setBusy(false);}}
  useEffect(()=>{void load();const timer=setInterval(()=>setNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
  const {rows,free}=subscriptionRows(state,{prices:view?.prices||{},elevenlabs:view?.elevenlabs,elevenlabsNote:view?.elevenlabsNote}),totals=subscriptionTotals(rows);
  const used=(row:SubscriptionRow)=>{if(row.id==='elevenlabs'&&view?.elevenlabs)return compact(view.elevenlabs.used)+' credits';const tokens=view?usedBy(row,view.usage.models):null;return tokens===null?'—':tokens?compact(tokens)+' tok':'None';};

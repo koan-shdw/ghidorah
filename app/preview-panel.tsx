@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import type {PreviewState} from './previews';
 export const canPreview=(file:string)=>/\.(html?|pdf|svg|png|jpe?g|gif|webp|avif|mp4|webm|ogg|mp3|wav)$/i.test(file);
 type Call=(method:string,args?:any)=>Promise<any>;
@@ -6,8 +7,8 @@ export function PreviewPanel({chatId,active,call,request}:{chatId:string;active:
  const host=useRef<HTMLDivElement>(null),addressFocused=useRef(false),[state,setState]=useState<PreviewState|null>(null),[address,setAddress]=useState(''),[error,setError]=useState(''),[published,setPublished]=useState<{url:string;live:boolean}|null>(null),[publishing,setPublishing]=useState(false);
  // An HTML file previewed from Files can be published (4c); its link shows here once the address answers.
  const page=!state?.savedCopy&&!!state?.url&&!/^https?:/i.test(state.url)&&/\.html?$/i.test(state.url);
- async function publish(){setPublishing(true);setPublished(null);setError('');try{setPublished(await call('publishPreview',{chatId}));}catch(problem){setError(String(problem).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}finally{setPublishing(false);}}
- async function run(action:()=>Promise<PreviewState>){try{setError('');const result=await action();setState(result);setAddress(result.url);}catch(error){setError(String(error).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}}
+ async function publish(){setPublishing(true);setPublished(null);setError('');try{setPublished(await call('publishPreview',{chatId}));}catch(problem){setError(errorText(problem));}finally{setPublishing(false);}}
+ async function run(action:()=>Promise<PreviewState>){try{setError('');const result=await action();setState(result);setAddress(result.url);}catch(error){setError(errorText(error));}}
  useEffect(()=>{
   let live=true,busy=false;
   const layout=()=>{const rect=host.current?.getBoundingClientRect(),covered=!!document.querySelector('dialog[open],.modal-backdrop,[role="menu"],[data-pane-dragging]');void call('previewLayout',{chatId,bounds:active&&!covered&&rect?.width&&rect.height?{x:rect.x,y:rect.y,width:rect.width,height:rect.height}:null}).catch(()=>{});};

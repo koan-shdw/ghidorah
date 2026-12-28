@@ -1,5 +1,6 @@
 // Settings pages added by the finish plan: Always on, Security, and the Claude Code connection. The wizard reuses them.
 import React from 'react';
+import {errorText} from './error-text';
 import type {Snapshot} from './types';
 import {ChoiceMenu,Switch} from './kit';
 import {SettingsCard} from './settings-dialog';
@@ -44,7 +45,7 @@ function ClaudeSignIn({state,call,fail}:{state:Snapshot;call:Call;fail:(problem:
 // Anthropic, also the wizard's Claude Code step. Plan and usage read like the OpenAI panel.
 export function ClaudeConnection({state,call}:{state:Snapshot;call:Call}){
  const claude=state.claude,missing=claude?.status==='Claude Code not installed',[error,setError]=React.useState('');
- const fail=(problem:unknown)=>setError(String(problem).replace(/^Error invoking remote method 'app': (?:Error: )?/,''));
+ const fail=(problem:unknown)=>setError(errorText(problem));
  return <div className="claude-connection"><p>Uses your installed Claude Code and its subscription sign-in.</p>
   {missing&&<p>Install Claude Code, then sign in with your Claude subscription.</p>}
   <div className="actions">{missing&&<button className="primary" onClick={()=>void call('link',{kind:'claude-install'}).catch(()=>{})}>Install Claude Code ↗</button>}<ClaudeSignIn state={state} call={(method,args)=>{setError('');return call(method,args);}} fail={fail}/><button onClick={()=>void call('claudeCheck').catch(()=>{})}>{missing?'Check again':'Check connection'}</button></div>
@@ -80,7 +81,7 @@ export function PublishingSettings({state,call}:{state:Snapshot;call:Call}){
   </SettingsCard><SettingsCard title="Repository"><label>Repository<input aria-label="Publish repository" value={repository} placeholder="https://github.com/you/pages.git" onChange={event=>setRepository(event.target.value)}/></label>
   <div className="settings-form-grid"><label>Branch<input aria-label="Publish branch" value={branch} onChange={event=>setBranch(event.target.value)}/></label>
   <label>Site address<input aria-label="Site address" value={site} placeholder={destination==='github'?'https://you.github.io/pages':'https://pages-1a2.pages.dev'} onChange={event=>setSite(event.target.value)}/></label></div>
-  <div className="actions"><button className="primary" onClick={()=>{setError('');void call('publishingSave',{repository,branch,site}).catch(problem=>setError(String(problem).replace(/^Error invoking remote method 'app': (?:Error: )?/,'')));}}>Save publishing</button></div>
+  <div className="actions"><button className="primary" onClick={()=>{setError('');void call('publishingSave',{repository,branch,site}).catch(problem=>setError(errorText(problem)));}}>Save publishing</button></div>
   {error&&<p className="error" role="alert">{error}</p>}
   <p className="hint">Pages on pages.dev and github.io are public: anyone with the link can open them.</p></SettingsCard>
  </section>;
@@ -90,7 +91,7 @@ export function PublishingSettings({state,call}:{state:Snapshot;call:Call}){
 // with the app. Koan approves each app the first time a model touches it; the apps he allowed always are listed here.
 export function BrowserSettings({state,call}:{state:Snapshot;call:Call}){
  const tools=state.browserTools,[error,setError]=React.useState('');
- const run=(method:string,args:any)=>{setError('');void call(method,args).catch(problem=>setError(String(problem).replace(/^Error invoking remote method 'app': (?:Error: )?/,'')));};
+ const run=(method:string,args:any)=>{setError('');void call(method,args).catch(problem=>setError(errorText(problem)));};
  const missing=Object.values(tools?.programs||{}).some(row=>!row.installed);
  return <section className="browser-settings"><h3>Browser and computer</h3><SettingsCard title="Web research"><p>Every connected model can search and read public pages through Exa. Queries and requested URLs are sent to Exa; fetched text stays with the chat for citations and later reading.</p><p className="hint">Included without sign-in · rate limits apply.</p></SettingsCard>
   <SettingsCard title="Screen control"><div className="connection-field"><span>Screen control</span><Switch checked={!!tools?.screen} ariaLabel="Screen control" label={tools?.screen?'On':'Off'} onChange={()=>run('screenSettingsSave',{screen:!tools?.screen})}/></div>
@@ -109,7 +110,7 @@ export function BrowserSettings({state,call}:{state:Snapshot;call:Call}){
 // comes back to this window.
 export function RemoteSettings({state,call}:{state:Snapshot;call:Call}){
  const remote=state.remote,[pairing,setPairing]=React.useState<{secret:string;qr:string}|null>(null),[token,setToken]=React.useState(''),[owner,setOwner]=React.useState(remote?.owner||''),[error,setError]=React.useState(''),[rebuild,setRebuild]=React.useState(false);
- const run=(method:string,args?:any)=>void call(method,args).then(()=>setError(''),failure=>setError(String(failure).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,'')));
+ const run=(method:string,args?:any)=>void call(method,args).then(()=>setError(''),failure=>setError(errorText(failure)));
  const status=remote?.status==='running'?'Connected to Telegram.':remote?.status==='starting'?'Connecting to Telegram…':remote?.status==='failed'?remote.message:'Off.';
  return <section className="remote-settings"><h3>Remote</h3>
   <p className="hint">Message your own Telegram bot to give the app tasks while you are away. Only your user ID is listened to.</p>
@@ -151,7 +152,7 @@ function scheduleText(schedule:Schedule){
 export function RoutinesSettings({state,call}:{state:Snapshot;call:Call}){
  const chats=state.chats.filter(chat=>!chat.archived&&!chat.parentChatId);
  const [name,setName]=React.useState(''),[how,setHow]=React.useState<'hourly'|'daily'|'weekdays'|'weekly'|'cron'>('daily'),[time,setTime]=React.useState('09:00'),[day,setDay]=React.useState(1),[line,setLine]=React.useState('0 9 * * 1-5'),[chatId,setChatId]=React.useState(chats.at(-1)?.id||''),[prompt,setPrompt]=React.useState(''),[error,setError]=React.useState('');
- const save=()=>void call('routineSave',{name,chatId,prompt,schedule:how==='cron'?{kind:'cron',line}:{kind:'preset',preset:how,time,...(how==='weekly'?{day}:{})}}).then(()=>{setName('');setPrompt('');setError('');},failure=>setError(String(failure).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,'')));
+ const save=()=>void call('routineSave',{name,chatId,prompt,schedule:how==='cron'?{kind:'cron',line}:{kind:'preset',preset:how,time,...(how==='weekly'?{day}:{})}}).then(()=>{setName('');setPrompt('');setError('');},failure=>setError(errorText(failure)));
  return <section className="routines-settings"><h3>Routines</h3>
   <p className="hint">The app sends a prompt to a chat on a schedule, as if you typed it. A run missed while the app was closed runs once when it starts.</p>
   {(state.routines||[]).length?<ul className="routine-list" aria-label="Routines">{state.routines!.map(routine=><li key={routine.id}>
@@ -178,7 +179,7 @@ import {ListeningSettings,ReplyVoiceSettings} from './listening-ui';
 // the wake word and the microphone follow.
 export function VoiceSettings({state,call}:{state:Snapshot;call:Call}){
  const voice=state.voice,[error,setError]=React.useState(''),[key,setKey]=React.useState(''),[free,setFree]=React.useState(false),[saving,setSaving]=React.useState(false);
- const fail=(failure:unknown)=>setError(String(failure).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,''));
+ const fail=(failure:unknown)=>setError(errorText(failure));
  const save=(useGemini=false)=>{setError('');setSaving(true);void call('voiceFreeKey',{key,useGemini,freeTierConfirmed:free}).then(()=>{setKey('');setFree(false);}).catch(fail).finally(()=>setSaving(false));};
  return <section className="voice-settings"><ListeningSettings state={state} call={call}/><ReplyVoiceSettings state={state} call={call}/><SettingsCard title="Google voice · free tier">
   <div className="connection-field"><span>Gemini Live</span><span className="settings-status">{voice?.freeKeySaved?'Key saved · free tier confirmed by you':'Set up free voice'}</span></div>

@@ -1,4 +1,5 @@
 import {ExportChatDialog} from './export-dialog';
+import {errorText} from './error-text';
 import {SavedAppsPanel} from './saved-apps-panel';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import type {Chat,Snapshot,Turn} from './types';
@@ -45,7 +46,7 @@ export function SidebarPanel({state,selected,choose,call,create,terminal,split,p
  // Rows always show their app, the picked app's first when the list shows one app.
  const apps=state.savedApps||[],appGroups=state.savedAppGroups||[],chatApps=useMemo(()=>appsByChat(apps,appGroups),[state.savedApps,state.savedAppGroups]);
  const marks=apps.length>0,byApp=!activity&&!appFilter&&preferences.groupBy==='app';
- async function run(action:()=>Promise<any>){try{setError('');await action();}catch(error){setError(String(error).replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}}
+ async function run(action:()=>Promise<any>){try{setError('');await action();}catch(error){setError(errorText(error));}}
  function closeMenu(){setMenu(null);returnFocus.current?.focus();}
  const change=(action:string,args:any)=>run(async()=>{closeMenu();await call('sidebarChat',{action,...args});});
  const groupChange=(action:string,args:any)=>run(async()=>{closeMenu();await call('sidebarGroup',{action,...args});});
@@ -104,7 +105,7 @@ export function SidebarPanel({state,selected,choose,call,create,terminal,split,p
  async function batch(action:string,args:any={},ids=picked){
   if(batchLock.current)return;batchLock.current=true;setBusy(true);closeMenu();clearHover();
   const failed:string[]=[],messages:string[]=[],kept:string[]=[];
-  try{for(const chatId of [...new Set(ids)]){try{const result=action==='link-app'?await call('savedAppLink',{id:args.id,chatId,linked:true}):await call('sidebarChat',{action,...args,chatId});if(result?.worktree)kept.push(result.worktree);}catch(error){failed.push(chatId);messages.push((state.chats.find(c=>c.id===chatId)?.title||'Chat')+': '+String(error).replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}}
+  try{for(const chatId of [...new Set(ids)]){try{const result=action==='link-app'?await call('savedAppLink',{id:args.id,chatId,linked:true}):await call('sidebarChat',{action,...args,chatId});if(result?.worktree)kept.push(result.worktree);}catch(error){failed.push(chatId);messages.push((state.chats.find(c=>c.id===chatId)?.title||'Chat')+': '+errorText(error));}}
    if(kept.length)worktreeKept(kept);setPicked(failed);
    if(failed.length){if(action==='delete')setEdit(value=>value?.kind==='delete-chats'?{...value,ids:failed,value:failed.length+' chats'}:value);throw Error(messages.join('\n'));}
   }finally{batchLock.current=false;setBusy(false);}

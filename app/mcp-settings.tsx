@@ -1,4 +1,5 @@
 import React,{useRef,useState} from 'react';
+import {errorText} from './error-text';
 import {Switch,Tabs} from './kit';
 import type {Snapshot} from './types';
 import {parseMcpImport,type McpImportEntry} from './upstream/mcp-import';
@@ -58,7 +59,7 @@ export function ImportedServer({entry,call,saved}:{entry:McpImportEntry;call:Cal
 export function McpSettings({state,call}:{state:Snapshot;call:Call}){
  const [kind,setKind]=useState('http'),[name,setName]=useState(''),[address,setAddress]=useState(''),[oauth,setOauth]=useState(true),[args,setArgs]=useState('[]'),[values,setValues]=useState('{}'),[paste,setPaste]=useState(''),[imports,setImports]=useState<McpImportEntry[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState<string[]>([]),[tab,setTab]=useState<'yours'|'discover'>('yours');
  const locks=useRef(new Set<string>());
- async function run(key:string,action:()=>Promise<any>){if(locks.current.has(key))return;locks.current.add(key);setBusy([...locks.current]);setError('');try{await action();}catch(error){setError(String(error).replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}finally{locks.current.delete(key);setBusy([...locks.current]);}}
+ async function run(key:string,action:()=>Promise<any>){if(locks.current.has(key))return;locks.current.add(key);setBusy([...locks.current]);setError('');try{await action();}catch(error){setError(errorText(error));}finally{locks.current.delete(key);setBusy([...locks.current]);}}
  function json(text:string,label:string){try{return JSON.parse(text);}catch{throw Error('Enter valid JSON for '+label+'.');}}
  async function add(){
   const config=kind==='http'?{url:address.trim(),...(oauth?{auth:'oauth'}:{}),headers:json(values,'headers')}:{command:address.trim(),args:json(args,'arguments'),env:json(values,'environment values')};

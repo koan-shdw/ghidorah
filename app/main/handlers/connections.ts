@@ -108,7 +108,9 @@ export const connectionsHandlers:Record<string,(args:any)=>any>={
   glinerCancel(){gliner.cancelInstall();},
   async glinerCheck(){return await gliner.check();},
   imageSettings(args:any={}){return imageSettings(store,backend,args.selection);},
-  openConnections(){win.show();win.focus();win.webContents.send('open-connections');},
+  // From any window: the main window comes forward on that page of Settings; the asking window stays as it is.
+  openConnections(){win.show();win.focus();win.webContents.send('open-settings','connections');},
+  openPlugins(){win.show();win.focus();win.webContents.send('open-settings','plugins');},
   async refreshUsage(){await Promise.allSettled([...apiProviders.rows().filter(row=>row.connected).map(row=>apiProviders.check(row.provider)),...(connected?[handlers.checkAccount({})]:[]),checkCodex(),...(!process.env.TRISMEGISTUS_TEST_DATA||fixtureClaude()?[checkClaude()]:[])]);},
   apiCheck:({provider})=>apiProviders.check(provider),
   apiRetry({provider}){if(!isApiProvider(provider))throw Error('Unknown supplier.');health.clear(provider,['billing','limit','model'],Date.now());const row=apiProviders.rows().find(row=>row.provider===provider);if(row?.connected)row.status='Unverified · ready to retry';emit();},

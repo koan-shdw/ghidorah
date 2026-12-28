@@ -2,6 +2,7 @@
 // Settings. A step can be skipped; what is finished stays finished if a later step fails; finishing stops it coming
 // back. The live state decides what the Summary says, so it cannot claim a connection that is not there.
 import React,{useState,useEffect,useRef} from 'react';
+import {errorText} from './error-text';
 import type {Snapshot} from './types';
 import {ClaudeConnection,AlwaysOnSettings,RemoteSettings} from './settings-pages';
 import {apiSuppliers,type ApiProvider} from './api-catalog';
@@ -55,7 +56,7 @@ export function Wizard({state,call,suppliers,jev,openSettings,appError}:{state:S
  const step=STEPS[index],dialog=useRef<HTMLDialogElement>(null),[busy,setBusy]=useState(false),visibleError=error||(step?.id==='remote'?'':appError);
  useEffect(()=>{const view=dialog.current!;view.showModal();return ()=>view.close();},[]);
  useEffect(()=>{dialog.current?.querySelector('h2')?.focus();},[index]);
- const fail=(failure:unknown)=>setError(String(failure).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,''));
+ const fail=(failure:unknown)=>setError(errorText(failure));
  const [about,setAbout]=useState<AboutYou>(()=>state.aboutYou||{name:'',work:'',styles:[]});
  // Next on About you saves its lines first; a refused line keeps the step open with the reason.
  const save=(status:'done'|'skipped')=>step.id==='about-you'&&status==='done'?call('aboutYouSave',about).then(result=>{if(!result.success)throw Error(result.error);}):Promise.resolve();

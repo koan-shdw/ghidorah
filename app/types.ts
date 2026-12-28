@@ -38,7 +38,7 @@ export interface DesktopApi {
   onDictation(handler:(event:{id?:string;type:'partial'|'final'|'error';text?:string})=>void):()=>void;
   onSpeech(handler:(event:import('./voice-worker').SpokenEvent|import('./voice-line').LineEvent)=>void):()=>void;
   onLine(handler:(view:import('./voice-line').LineView)=>void):()=>void;
-  onOpenConnections(handler:()=>void):()=>void;
+  onOpenSettings(handler:(page:'connections'|'plugins')=>void):()=>void;
   onOpenFile(handler:(request:import('./chat-links').FileRequest)=>void):()=>void;
   invoke(method:string,args?:any):Promise<any>;
   subscribe(handler:(state:Snapshot)=>void,stream?:(updates:import('./turn-stream').TurnStream[])=>void):()=>void;

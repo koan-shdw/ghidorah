@@ -130,6 +130,7 @@
   "welcome-ui",
   "window-goals",
   "window-layout",
+  "window-parity",
   "pane-fill",
   "window-side-chat",
   "window-workspace",

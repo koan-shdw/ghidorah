@@ -25,7 +25,7 @@ import {discoverySettings,hermesPin,updateSettings} from './updates';
 import {listeningView,speechGpuInstalled,speechInstalled,speechReady,voiceSettings,wakeSettings} from './voice';
 import {voicesView} from './voices';
 import {timing} from '../timing';
-import {buildDelta,emptyChanges,type SentState,type StateDelta} from '../state-delta';
+import {buildDelta,emptyChanges,type Changes,type SentState,type StateDelta} from '../state-delta';
 import {BrowserWindow,app} from 'electron';
 
 // Shows an approval. Its action steps out of the work lock until the user answers, so other chats' work goes on
@@ -81,7 +81,41 @@ export function sendMainState(window:BrowserWindow,state:ReturnType<typeof snaps
  streamWindows.set(window,new Set(state.turns.map(turn=>turn.id)));
  if(timing.on)timing.log(`state ${'delta' in message?`delta turns=${message.turnChanges.changed.length} tools=${message.toolChanges.changed.length}`:`whole turns=${state.turns.length} tools=${message.tools.length}`} bytes=${JSON.stringify(message).length}`);
  timing.time('send',()=>window.webContents.send('state',message));
- store.forgetChangesBefore(mainSent!.rev);
+}
+// A chat's own window and a model job's window the same way (2026-12-28): each gets the changes since the state it
+// holds. Before, every refresh sent each of them its whole chat, its tools read again from the store, whatever had
+// changed anywhere in the app.
+/** What such a window shows: its state without tools, and the turns whose tools it holds. */
+export interface WindowView {state:Record<string,any>&{turns:Turn[]};toolTurnIds:Set<string>}
+// held: the revision the window's state stands at. rev: the revision its changes were last looked for. Nothing of the
+// window's changed between the two, so the next changes are counted from rev and sent against held.
+const windowSent=new WeakMap<BrowserWindow,SentState&{held:number;rest:string;turns:Set<string>}>();
+export function windowState(window:BrowserWindow,view:WindowView,since:number|undefined,skipUnchanged:boolean){
+ const rev=store.revision,sent=windowSent.get(window),{turns,tools:_tools,...rest}=view.state,restText=JSON.stringify(rest),shown=new Set(turns.map(turn=>turn.id));
+ const changes=since!==undefined&&sent&&since===sent.held?buildDelta(store,sent,view.toolTurnIds):null;
+ streamWindows.set(window,shown);
+ if(!changes||!sent){windowSent.set(window,{rev,held:rev,turnIds:view.toolTurnIds,rest:restText,turns:shown});return windowTools({...rest,turns,tools:toolsOfTurns(view.toolTurnIds),rev});}
+ // The store's changes are every chat's. This window gets its own turns that changed or are newly shown, as it shows
+ // them, and the ids of turns it showed and no longer does.
+ const touched=new Set(changes.turnChanges.changed.map(turn=>turn.id));
+ const own:Changes={turnChanges:{changed:turns.filter(turn=>touched.has(turn.id)||!sent.turns.has(turn.id)),removed:[...sent.turns].filter(id=>!shown.has(id))},toolChanges:changes.toolChanges};
+ if(skipUnchanged&&emptyChanges(own)&&restText===sent.rest){windowSent.set(window,{...sent,rev,turnIds:view.toolTurnIds,turns:shown});return null;}
+ windowSent.set(window,{rev,held:rev,turnIds:view.toolTurnIds,rest:restText,turns:shown});
+ return {...rest,delta:true,base:since!,rev,turnChanges:own.turnChanges,toolChanges:{...own.toolChanges,changed:windowTools({tools:own.toolChanges.changed}).tools}};
+}
+// A bare 'state' request (the window's own requests name `window`): everything, and what the window holds stays as
+// it was counted, as with the main window's (handlers/windows.ts, state).
+export function wholeWindowState(view:WindowView){const {tools:_tools,...state}=view.state;return windowTools({...state,tools:toolsOfTurns(view.toolTurnIds)});}
+export function sendWindowState(window:BrowserWindow,view:WindowView){
+ const message=windowState(window,view,windowSent.get(window)?.held,true);if(!message)return;
+ if(timing.on)timing.log(`window state ${'delta' in message?`delta turns=${message.turnChanges.changed.length} tools=${message.toolChanges.changed.length}`:`whole turns=${view.state.turns.length}`} bytes=${JSON.stringify(message).length}`);
+ timing.time('send',()=>window.webContents.send('state',message));
+}
+// After every window has had its changes: the log is kept back to the oldest state a window still stands on.
+export function forgetSentChanges(){
+ if(!mainSent)return;
+ let through=mainSent.rev;for(const window of BrowserWindow.getAllWindows()){const sent=window.isDestroyed()?undefined:windowSent.get(window);if(sent)through=Math.min(through,sent.rev);}
+ store.forgetChangesBefore(through);
 }
 export function cutLong(value:any,depth=0):{value:any;cut:boolean}{
   if(typeof value==='string')return value.length>RESULT_CUT?{value:value.slice(0,RESULT_CUT)+'\n… [cut here: open the row for the whole result]',cut:true}:{value,cut:false};
@@ -100,4 +134,11 @@ export function sendState(window:BrowserWindow,state:any){
   const cut=timing.time('windowTools',()=>windowTools(state));
   if(timing.on)timing.log(`state turns=${state.turns?.length||0} tools=${state.tools?.length||0} bytes=${JSON.stringify(cut).length}`);
   timing.time('send',()=>window.webContents.send('state',cut));
+}
+// A window whose state is small and comes whole (an agent's, a Workspace tool's): sent when it differs from the last
+// one sent. Before, each of them got its state again on every refresh.
+const wholeSent=new WeakMap<BrowserWindow,string>();
+export function sendChangedState(window:BrowserWindow,state:any){
+  const text=JSON.stringify(state);if(wholeSent.get(window)===text)return;
+  wholeSent.set(window,text);sendState(window,state);
 }

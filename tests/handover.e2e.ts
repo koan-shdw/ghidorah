@@ -64,5 +64,33 @@ try{
  const closed=state.chats.find((c:any)=>c.id===old);assert.equal(closed.pinned,false);assert.equal(closed.title,'Handover work 1');
  await wait(s=>s.projects.find((p:any)=>p.id===oldProject).mode==='accept-edits');
  await side.waitFor({state:'detached'});
- console.log('Handover mode: hand off, START, both pushes and close passed.');
+
+ // The same from a chat's own window: every handover button works there, the new chat opens in a window beside it,
+ // each window's bar names the other chat, and the main window keeps the chat it shows.
+ const invoke=(view:any,method:string,args:any={})=>view.evaluate(({method,args}:any)=>window.desktop.invoke(method,args),{method,args});
+ const stay=await call('newChat');await page.locator('[data-chat-id="'+stay+'"] .chat-link').dispatchEvent('click');
+ let opening=app.waitForEvent('window');await call('openChatWindow',{chatId:fresh.id});const oldWindow=await opening;oldWindow.setDefaultTimeout(15000);await oldWindow.waitForLoadState();
+ await page.waitForFunction(()=>!document.querySelector('.primary-chat-pane .chat-title')?.textContent?.includes('Handover work'));
+ const own=(await invoke(oldWindow,'state')).chats.find((c:any)=>c.id===fresh.id),standing=(await call('state')).chats.find((c:any)=>c.id===fresh.id).standing;
+ assert.ok(standing,'the chat stands on a model');assert.equal(own.standing,standing,'the window gets the model its chat stands on');
+ await assert.rejects(invoke(oldWindow,'handoverClose',{chatId:old}),/another chat/);await invoke(oldWindow,'decisionEngine',{on:false});
+ await oldWindow.getByRole('button',{name:'Chat menu',exact:true}).dispatchEvent('click');await oldWindow.getByRole('menuitem',{name:'Hand off'}).dispatchEvent('click');
+ await wait(s=>s.turns.some((t:any)=>t.chatId===fresh.id&&t.prompt.startsWith('Write a handover')&&t.status==='completed'));
+ await oldWindow.getByRole('region',{name:'Start handover'}).getByText('Ghidorah’s check').waitFor();
+ const shown=await main.locator('.chat-title').innerText();
+ opening=app.waitForEvent('window');await oldWindow.getByRole('button',{name:'START HANDOVER',exact:true}).dispatchEvent('click');const newWindow=await opening;newWindow.setDefaultTimeout(15000);await newWindow.waitForLoadState();
+ state=await wait(s=>s.chats.some((c:any)=>c.handoverFrom===fresh.id));const third=state.chats.find((c:any)=>c.handoverFrom===fresh.id);
+ assert.equal(third.title,'Handover work 3');assert.ok(state.chatWindows.includes(third.id),'the new chat has its own window');
+ await wait(s=>s.turns.some((t:any)=>t.chatId===third.id&&t.status==='completed'));
+ await oldWindow.getByText('This chat wrote the handover for “Handover work 3”').waitFor();await newWindow.getByText('Started from the handover of “Handover work 2”').waitFor();
+ assert.equal(await main.locator('.chat-title').innerText(),shown,'the main window keeps its chat');
+ await newWindow.getByRole('button',{name:'Show old chat (1 new)'}).dispatchEvent('click');
+ state=await wait(s=>s.turns.some((t:any)=>t.chatId===fresh.id&&t.prompt.startsWith('Update from the new chat')&&t.status==='completed'));
+ const reply=state.turns.find((t:any)=>t.chatId===fresh.id&&t.prompt.startsWith('Update from the new chat'));
+ await oldWindow.locator('[data-turn-id="'+reply.id+'"]').getByRole('button',{name:'Send to new chat'}).dispatchEvent('click');
+ await wait(s=>s.turns.some((t:any)=>t.chatId===third.id&&t.prompt.startsWith('Comments from the old chat')&&t.status==='completed'));
+ await newWindow.getByRole('button',{name:'Close handover'}).dispatchEvent('click');
+ await wait(s=>!s.chats.find((c:any)=>c.id===fresh.id).handover);
+ await oldWindow.getByText('This chat wrote the handover for').waitFor({state:'detached'});await newWindow.getByText('Started from the handover of').waitFor({state:'detached'});
+ console.log('Handover mode: hand off, START, both pushes and close passed, in the main window and in chat windows.');
 }catch(error){console.log('Handover evidence: '+data);throw error;}finally{await app.evaluate(({app})=>app.quit()).catch(()=>{});await app.close().catch(()=>{});fake.stdin.end();lines.close();await host.host('delete_key');}

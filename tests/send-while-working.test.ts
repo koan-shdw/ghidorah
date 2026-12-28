@@ -12,7 +12,7 @@ function handler(name:string,environment:Record<string,unknown>){
  assert.ok(code,name);
  return new Function(...Object.keys(environment),ts.transpile(code,{target:ts.ScriptTarget.ES2022})+'\nreturn '+name)(...Object.values(environment));
 }
-const world=(extra:Record<string,unknown>={})=>{const sent:{method:string;args:any}[]=[];return {sent,env:{sending:{current:false},otherEditor:false,chat:{attachments:[] as object[]},draft:'Additional direction',busy:false,state:{availableModels:['gpt-6-astra']},working:true,ordinary:true,chatId:'chat',editorRevision:{current:0},draftEdits:{current:0},drafts:{flush:()=>{}},setBusy:()=>{},setDraft:()=>{},sendsNow,sendNowOn:false,call:async(method:string,args:any)=>{sent.push({method,args});},...extra}};};
+const world=(extra:Record<string,unknown>={})=>{const sent:{method:string;args:any}[]=[];return {sent,env:{sending:{current:false},otherEditor:false,chat:{attachments:[] as object[]},draft:'Additional direction',busy:false,state:{availableModels:['gpt-6-astra']},modelsWait:()=>false,working:true,ordinary:true,chatId:'chat',editorRevision:{current:0},draftEdits:{current:0},drafts:{flush:()=>{}},setBusy:()=>{},setDraft:()=>{},sendsNow,sendNowOn:false,call:async(method:string,args:any)=>{sent.push({method,args});},...extra}};};
 
 test('with the chat\'s Send now switch off, a send waits its turn during work; the other action stops and sends',async()=>{
  for(const name of ['submit','correct']){

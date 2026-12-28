@@ -1,4 +1,5 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {errorText} from './error-text';
 
 import type {Snapshot} from './types';
 
@@ -38,7 +39,7 @@ export function SavedAppsPanel({state,selected,select,choose,newChat,call,chatDr
 
  function restoreFocus(){if(returnFocus.current?.isConnected)returnFocus.current.focus();else panel.current?.querySelector<HTMLButtonElement>('[aria-label="Add saved app"]')?.focus();}
 
- async function resetIcon(id:string){closeMenu();setBusy(true);setError('');try{await call('savedAppSave',{id,icon:''});}catch(e){setError(String(e).replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}finally{setBusy(false);}}
+ async function resetIcon(id:string){closeMenu();setBusy(true);setError('');try{await call('savedAppSave',{id,icon:''});}catch(e){setError(errorText(e));}finally{setBusy(false);}}
  function closeMenu(){hide();setMenu(null);restoreFocus();}
 
  function openMenu(id:string,element:HTMLElement,x?:number,y?:number,kind:'app'|'folder'|'section'='app'){if(busy)return;hide();setError('');returnFocus.current=element;const box=element.getBoundingClientRect();setMenu({id,kind,x:x??box.left,y:y??box.bottom+4});}
@@ -47,7 +48,7 @@ export function SavedAppsPanel({state,selected,select,choose,newChat,call,chatDr
 
  function cancelFolder(){if(busy)return;setFolderEdit(null);setError('');restoreFocus();}
 
- async function folderAction(args:any){if(busy)return false;hide();setMenu(null);setBusy(true);setError('');try{await call('savedAppGroup',args);return true;}catch(e){setError(String(e).replace(/^Error invoking remote method 'app': (?:Error: )?/,''));return false;}finally{setBusy(false);}}
+ async function folderAction(args:any){if(busy)return false;hide();setMenu(null);setBusy(true);setError('');try{await call('savedAppGroup',args);return true;}catch(e){setError(errorText(e));return false;}finally{setBusy(false);}}
 
  async function saveFolder(event:React.FormEvent){event.preventDefault();if(folderEdit&&await folderAction(folderEdit)){setFolderEdit(null);setCollapsed(false);requestAnimationFrame(restoreFocus);}}
 
@@ -73,7 +74,7 @@ export function SavedAppsPanel({state,selected,select,choose,newChat,call,chatDr
 
  function cancelRemove(){if(busy)return;setRemoving(null);setError('');restoreFocus();}
 
- async function remove(){if(!removing||busy)return;setBusy(true);setError('');try{await call('savedAppRemove',{id:removing});if(selected===removing)select(null);setRemoving(null);requestAnimationFrame(restoreFocus);}catch(e){setError(String(e).replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}finally{setBusy(false);}}
+ async function remove(){if(!removing||busy)return;setBusy(true);setError('');try{await call('savedAppRemove',{id:removing});if(selected===removing)select(null);setRemoving(null);requestAnimationFrame(restoreFocus);}catch(e){setError(errorText(e));}finally{setBusy(false);}}
 
 
  useEffect(()=>{if(menu&&menu.kind!=='section'&&!(menu.kind==='app'?apps:groups).some(row=>row.id===menu.id))closeMenu();if(removing&&!apps.some(app=>app.id===removing))setRemoving(null);},[apps,groups,menu?.id,removing]);

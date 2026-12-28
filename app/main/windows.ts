@@ -11,14 +11,22 @@ import {WindowBounds,visibleWindowBounds} from '../window-layout';
 import {readWorkspaceFile,workspacePath} from '../workspace-files';
 import {defaultFolder} from './apps';
 import {openChatLink,withOwner} from './sharing';
-import {snapshot,toolsForChats} from './snapshot';
+import {snapshot,toolsForChats,type WindowView} from './snapshot';
+import {agentWindowActions,workspaceWindowActions} from './window-actions';
 import {BrowserWindow,app,dialog,nativeImage,screen} from 'electron';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 
-export function chatSnapshot(chatId:string,state:ReturnType<typeof snapshot>=snapshot({tools:false})){
- const chats=sidebar.owned(chatId),owners=new Set(chats.map(c=>c.id)),turns=state.turns.filter(t=>owners.has(t.chatId)),ids=new Set(turns.map(t=>t.id));
- return {...state,savedApps:[],sidebar:undefined,chats,projects:state.projects.filter(p=>chats.some(c=>c.projectId===p.id)),turns,tools:store.whereIn<ToolCall>('tool','turnId',[...ids]),approvals:state.approvals.filter(a=>owners.has(a.chatId)),background:state.background.filter(row=>owners.has(row.chatId)),goals:state.goals.filter(goal=>goal.id===chatId),sideAnswers:state.sideAnswers.filter(row=>owners.has(row.chatId)),workReview:[]};
+// What a chat's own window shows (snapshot.ts, windowState): its state without tools, and the turns whose tools it holds.
+export function chatSnapshot(chatId:string,state:ReturnType<typeof snapshot>=snapshot({tools:false})):WindowView{
+ // The chat as the main window gets it (snapshot() adds the model it stands on and its compaction), then its jobs.
+ const chats=sidebar.owned(chatId).map(chat=>state.chats.find(shown=>shown.id===chat.id)||chat),owners=new Set(chats.map(c=>c.id)),turns=state.turns.filter(t=>owners.has(t.chatId)),ids=new Set(turns.map(t=>t.id));
+ // The other chat of a running handover, for the bar both chats show: its title and what has been pushed, and no
+ // more (its draft came too, so typing in one window redrew the other).
+ const own=chats.find(c=>c.id===chatId),other=state.chats.find(c=>c.id===own?.handover?.newChatId||c.handover?.newChatId===chatId);
+ const beside=other&&{id:other.id,projectId:other.projectId,title:other.title,handover:other.handover,handoverFrom:other.handoverFrom,draft:'',model:other.model,effort:other.effort,runtimeId:null,storedId:null};
+ // savedApps: each app's name, icon and chats, which the line of voices draws its tiles from.
+ return {state:{...state,savedApps:state.savedApps.map(({id,name,icon,chatIds})=>({id,name,icon,chatIds})),sidebar:undefined,chats:beside?[...chats,beside]:chats,projects:state.projects.filter(p=>chats.some(c=>c.projectId===p.id)),turns,approvals:state.approvals.filter(a=>owners.has(a.chatId)),background:state.background.filter(row=>owners.has(row.chatId)),goals:state.goals.filter(goal=>goal.id===chatId),sideAnswers:state.sideAnswers.filter(row=>owners.has(row.chatId)),workReview:[]},toolTurnIds:ids};
 }
 export function workspaceWindowState(entry:WorkspaceWindow,state:ReturnType<typeof snapshot>=snapshot({tools:false})){return {workspaceWindow:entry.info,...(['plan','tasks'].includes(entry.info.view)?{activity:chatActivity({...state,tools:toolsForChats(state,new Set([entry.info.chatId]))},entry.info.chatId)}:{}),defaultFolder:defaultFolder(),title:store.all<Chat>('chat').find(chat=>chat.id===entry.info.chatId)?.title||'Workspace'};}
 export function saveWorkspaceWindows(){if(!quitting)store.put('settings',{id:'workspace-windows',windows:[...workspaceWindows.values()].filter(({window})=>!window.isDestroyed()&&!closingWindows.has(window)).map(({info,window})=>({...info,bounds:window.getNormalBounds(),maximized:window.isMaximized()||hiddenMaximizedChats.has(window)}))});}
@@ -46,6 +54,7 @@ export function openWorkspaceWindow(args:SavedWorkspaceWindow,hidden=false){
 }
 export async function workspaceWindowRequest(entry:WorkspaceWindow,method:string,args:any){
  const {info,window,preview}=entry;
+ if(!workspaceWindowActions.has(method))throw Error('This action is unavailable in a workspace window.');
  if(method==='state')return workspaceWindowState(entry);
  // The chat's own tools only (OUTPUTS 2026-11-09): snapshot() read every tool row for these checks.
  const own=()=>{const state=snapshot({tools:false});return {...state,tools:toolsForChats(state,new Set([info.chatId]))};};
@@ -107,9 +116,10 @@ export function openChatWindow(chatId:string,saved?:SavedChatWindow,hidden=false
  if(saved?.maximized){if(hidden){hiddenMaximizedChats.add(view);view.once('show',()=>{hiddenMaximizedChats.delete(view);view.maximize();});}else view.maximize();}
  saveChatWindows();emit();view.once('ready-to-show',()=>{if(!hidden)view.show();});void view.loadFile(path.join(__dirname,'index.html'),{hash:'chat='+chatId});
 }
-export function jobSnapshot(chatId:string,state:ReturnType<typeof snapshot>=snapshot({tools:false})){
+// What a model job's window shows, the same way: the job's turns and the group message it answers; tools of its own turns.
+export function jobSnapshot(chatId:string,state:ReturnType<typeof snapshot>=snapshot({tools:false})):WindowView{
   const chat=store.get<Chat>('chat',chatId),turns=state.turns.filter(t=>t.chatId===chatId),ids=new Set(turns.map(t=>t.id));
-  return {...state,sidebar:undefined,goals:[],background:state.background.filter(row=>row.chatId===chatId),workReview:[],chats:[{...chat,pool:store.get<Chat>('chat',chat.parentChatId!).pool}],projects:state.projects.filter(p=>p.id===chat.projectId),turns:[...turns,store.get<Turn>('turn',chat.groupTurnId!)],tools:store.whereIn<ToolCall>('tool','turnId',[...ids]),approvals:state.approvals.filter(a=>a.chatId===chatId)};
+  return {state:{...state,sidebar:undefined,goals:[],background:state.background.filter(row=>row.chatId===chatId),workReview:[],chats:[{...chat,pool:store.get<Chat>('chat',chat.parentChatId!).pool}],projects:state.projects.filter(p=>p.id===chat.projectId),turns:[...turns,store.get<Turn>('turn',chat.groupTurnId!)],approvals:state.approvals.filter(a=>a.chatId===chatId)},toolTurnIds:ids};
 }
 export function agentSnapshot(id:string,state:ReturnType<typeof snapshot>=snapshot({tools:false})){
  const turn=store.get<Turn>('turn',id),chat=store.get<Chat>('chat',turn.chatId);if(turn.automatic?.kind!=='agent')throw Error('This is not a native agent.');
@@ -126,12 +136,13 @@ export function turnFilesRequest(turnIds:string[],args:any){
  return handlers.chatFiles(args);
 }
 export function agentWindowRequest(id:string,method:string,args:any){
+ if(!agentWindowActions.has(method))throw Error('This action is unavailable in an agent window.');
  const state=agentSnapshot(id),view=jobWindows.get('agent:'+id)!;
  if(method==='state')return state;
  if(method==='chatFiles')return turnFilesRequest([id],args);
  if(method==='window'){if(args?.action==='close')view.close();else if(args?.action==='minimize')view.minimize();else if(args?.action==='maximize')view.isMaximized()?view.unmaximize():view.maximize();return;}
  if(['approve','answer'].includes(method)){if(!state.approvals.some(row=>row.id===args?.id))throw Error('This approval belongs to another agent.');}
- else if(['chatLink','toolResult','openParent'].includes(method)){if(args?.turnId!==id)throw Error('This action belongs to another agent.');}
+ else if(['chatLink','toolResult','openParent','pageOpen'].includes(method)){if(args?.turnId!==id)throw Error('This action belongs to another agent.');}
  else if(method==='backgroundStop'){if(!state.background.some(row=>row.id===args?.id))throw Error('This task belongs to another agent.');}
  else throw Error('This action is unavailable in an agent window.');
  return handlers[method](args);

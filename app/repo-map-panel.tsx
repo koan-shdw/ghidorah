@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import {mountGraph} from '../hermes/skills/software-development/repo-map/scripts/view.mjs';
 import type {SavedApp} from './saved-apps';
 import type {RepositoryMap} from './repo-map-service';
@@ -15,7 +16,7 @@ export function RepoMapPanel({app,call}:{app:SavedApp;call:Call}){
   // Opening reuses the saved map unless the repo has a new commit; the button (revision>0) forces a rebuild.
   call('savedAppMap',{id:app.id,repository,force:revision>0})
    .then(next=>{if(live)setMap(next);})
-   .catch(e=>{if(live)setError(String(e).replace(/^Error invoking remote method 'app': (?:Error: )?/,''));})
+   .catch(e=>{if(live)setError(errorText(e));})
    .finally(()=>{if(live)setBusy(false);});
   return()=>{live=false;};
  },[app.id,repository,revision]);

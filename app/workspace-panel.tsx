@@ -1,4 +1,5 @@
 import {GitControls,type GitSnapshot} from './git-controls';
+import {errorText} from './error-text';
 import {ActivityPanel} from './activity-panel';
 import type {ChatActivity} from './activity';
 import {DiffReview,type ReviewDiff} from './diff-review-panel';
@@ -109,7 +110,7 @@ export function WorkspacePanel({chatId,root,view,setView,visible,onHide,call,ter
   function requireSavedComment(){if(commentDraft.current)throw Error('Save or cancel the line comment before changing its diff, folder or chat.');}
   useEffect(()=>{void call('workspaceDraft',{dirty:changed||commentDirty}).catch(()=>{});},[changed,commentDirty]);
   async function pop(name:WorkspaceView){if((name==='files'&&changed)||(name==='changes'&&commentDirty))throw Error('Save or discard these edits before moving to a window.');await call('workspaceWindowOpen',{view:name,chatId,directory,...(file?{file:file.path}:{}),...(diff?{diff:{file:diff.path,staged:diff.staged}}:{})});}
-  async function run<T,>(action:()=>Promise<T>):Promise<T|undefined>{setError('');setPending(value=>value+1);try{return await action();}catch(e){setError(String(e).replace(/^(?:Error:\s*)?(?:Error invoking remote method 'app':\s*)?(?:Error:\s*)?/,''));}finally{setPending(value=>value-1);}}
+  async function run<T,>(action:()=>Promise<T>):Promise<T|undefined>{setError('');setPending(value=>value+1);try{return await action();}catch(e){setError(errorText(e));}finally{setPending(value=>value-1);}}
   async function list(folder=directory){if(folder!==directory)requireSavedComment();const result=await call('workspaceList',{directory:folder});if(folder!==directory)requireSavedComment();setListing(result);setDirectory(folder);}
   // A refresh closes the diff it found open, since that diff may be stale. One opened while the refresh was still
   // reading is newer than the refresh and stays (found 2026-11-19: from the sections the file list is already drawn,

@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import {SummaryControls,SummaryFindings} from './app-summary-panel';
 import type {Snapshot} from './types';
 import {appTurnOwners,type SavedApp} from './saved-apps';
@@ -13,7 +14,7 @@ type Call=(method:string,args?:any)=>Promise<any>;
 export function Field({label,value,save,multiline=false,maxLength=2000,placeholder,autoFocus=false}:{label:string;value:string;save:(value:string)=>Promise<any>;multiline?:boolean;maxLength?:number;placeholder?:string;autoFocus?:boolean}){
  const [draft,setDraft]=useState(value),[error,setError]=useState(''),[busy,setBusy]=useState(false),editing=useRef(false),cancelled=useRef(false);
  useEffect(()=>{if(!editing.current)setDraft(value);},[value]);
- async function commit(){editing.current=false;if(cancelled.current){cancelled.current=false;return;}if(draft===value)return;setBusy(true);setError('');try{await save(draft);}catch(e){setError(String(e).replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}finally{setBusy(false);}}
+ async function commit(){editing.current=false;if(cancelled.current){cancelled.current=false;return;}if(draft===value)return;setBusy(true);setError('');try{await save(draft);}catch(e){setError(errorText(e));}finally{setBusy(false);}}
  const props={'aria-label':label,value:draft,maxLength,placeholder:placeholder||label,autoFocus,disabled:busy,onFocus:(e:React.FocusEvent<HTMLInputElement|HTMLTextAreaElement>)=>{editing.current=true;if(autoFocus)e.target.select();},onChange:(e:React.ChangeEvent<HTMLInputElement|HTMLTextAreaElement>)=>setDraft(e.target.value),onBlur:()=>void commit(),onKeyDown:(e:React.KeyboardEvent)=>{if(e.key==='Escape'){cancelled.current=true;setDraft(value);editing.current=false;(e.target as HTMLElement).blur();}else if(e.key==='Enter'&&(!multiline||e.ctrlKey||e.metaKey)){e.preventDefault();(e.target as HTMLElement).blur();}}};
  return <div className={'app-field'+(busy?' saving':'')}>{multiline?<textarea {...props} rows={2}/>:<input {...props}/>} {error&&<small role="alert" className="error">{error}</small>}</div>;
 }
@@ -27,7 +28,7 @@ export function AppOverview({app,state,choose,notice,call,renameRequest=0}:{app:
  const [repos,setRepos]=useState<any[]>([]),[checking,setChecking]=useState(false),[error,setError]=useState(''),[task,setTask]=useState(''),[busy,setBusy]=useState('');
  const todos=app.todos||[],open=todos.filter(t=>!t.done),done=todos.filter(t=>t.done);
  const save=(patch:Partial<SavedApp>)=>call('savedAppSave',{id:app.id,...patch});
- async function run(action:()=>Promise<any>){setError('');try{return await action();}catch(e){setError(String(e).replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}}
+ async function run(action:()=>Promise<any>){setError('');try{return await action();}catch(e){setError(errorText(e));}}
  async function refresh(){setChecking(true);await run(async()=>setRepos(await call('savedAppRepositories',{id:app.id})));setChecking(false);}
  useEffect(()=>{let live=true;setRepos([]);setChecking(true);void call('savedAppRepositories',{id:app.id}).then(rows=>{if(live)setRepos(rows);}).catch(e=>{if(live)setError(String(e));}).finally(()=>{if(live)setChecking(false);});return()=>{live=false;};},[app.id,app.repositories?.join('\n')]);
  async function add(event:React.FormEvent){event.preventDefault();if(!task.trim()||busy)return;setBusy('add');await run(async()=>{await call('savedAppTodo',{app:app.id,title:task});setTask('');});setBusy('');}

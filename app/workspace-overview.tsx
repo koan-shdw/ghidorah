@@ -6,6 +6,7 @@
 // the usage panel's own figures and the plan's steps are the reply checklist's: nothing here keeps a second copy of
 // the chat's state.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import type {ChatActivity} from './activity';
 import {agentState,stateWords,toolsByTurn} from './agent-facts';
 import {elapsed} from './agent-pills';
@@ -59,7 +60,7 @@ export function WorkspaceHome({state,chatId,root,directory,git,changes,activity,
  // Saved outputs are read when the chat changes and when a reply starts or ends: that is when a new one appears.
  useEffect(()=>{let current=true;if(!chatId){setFiles([]);return;}void call('chatFiles',{chatId}).then(rows=>{if(current)setFiles(rows);}).catch(()=>{});return()=>{current=false;};},[chatId,working]);
  useEffect(()=>{if(focus==='plan'||focus==='tasks')body.current?.querySelector('[data-section="plan"]')?.scrollIntoView({block:'nearest'});},[focus]);
- const run=(method:string,args:any)=>{setError('');void call(method,args).catch(problem=>setError(String(problem).replace(/^Error invoking remote method 'app': (?:Error: )?/,'')));};
+ const run=(method:string,args:any)=>{setError('');void call(method,args).catch(problem=>setError(errorText(problem)));};
  const link=(label:string,action:()=>void,title?:string,target?:string)=><button type="button" title={title} data-open={target} onClick={action}>{label}</button>;
  const effort=(model:string)=>{const level=chat?.efforts?.[model]||(model==='deepseek-flash'?chat?.effort:'high')||'high';return modelEfforts(model)[level]||(level==='xhigh'?'Extra high':level[0].toUpperCase()+level.slice(1));};
  const folder=root?[root,directory].filter(Boolean).join(root.includes('\\')?'\\':'/'):'',changed=changes?.files||[],remote=state.remote;

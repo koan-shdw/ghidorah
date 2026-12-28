@@ -7,11 +7,13 @@ import {Button,Chip,Icon,Notice} from './kit';
 import {watchLook} from './look';
 import {SAMPLE,speaker} from './speaker';
 import {RATE,render} from './voice-effects';
+import {useWindowTitle} from './window-title';
+import {errorText} from './error-text';
 import {EFFECTS,SPEED,VOICE_GROUPS,VOICE_IDS,VOICE_SIZE,balanceWords,blended,newVoice,speedWords,voiceLabel,voiceSummary,type Effect,type SavedVoice,type VoicesView} from './voices';
 import './voices.css';
 
 const api=window.desktop;
-const failure=(error:unknown)=>String(error).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,'');
+const failure=(error:unknown)=>errorText(error);
 // What the engine is asked for: the voice without its effects. Two voices with the same key share one plain take.
 // Zonos 3 Mini reads in its own chosen voice, so every saved voice shares its one take (Koan 2026-11-16).
 const plainKey=(voice:SavedVoice,view:VoicesView|null)=>view?.engine==='zonos'?'zonos|'+view.zonos.voice:[voice.a,blended(voice)?voice.b:'',blended(voice)?voice.balance:0,voice.speed].join('|');
@@ -60,6 +62,7 @@ export function VoicesWindow(){
  const player=useRef<HTMLAudioElement|null>(null),plain=useRef<{key:string;samples:Float32Array}|null>(null),shaped=useRef<Float32Array|null>(null),turn=useRef(0),canvas=useRef<HTMLCanvasElement>(null),head=useRef<HTMLElement>(null),source=useRef(''),saving=useRef<{timer:ReturnType<typeof setTimeout>;voice:SavedVoice}|null>(null);
  const fail=(problem:unknown)=>setError(failure(problem));
  const call=(method:string,args?:any)=>api.invoke(method,args);
+ useWindowTitle('Voices');
 
  useEffect(()=>{
   const look=watchLook();

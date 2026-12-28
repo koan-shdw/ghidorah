@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import type {SavedApp} from './saved-apps';
 import type {Snapshot} from './types';
 import type {SummaryKind} from './app-summary';
@@ -8,7 +9,7 @@ export function SummaryControls({app,state,working,call}:{app:SavedApp;state:Sna
  const [model,setModel]=useState(()=>localStorage.getItem('app-summary-model:'+app.id)||app.summary?.model||(state.pickerSettings?.[state.decisionEngine?.selected||'jev']?.summaryModel||state.jev?.summaryModel)||'deepseek-flash');
  const [automatic,setAutomatic]=useState(()=>localStorage.getItem('app-summary-auto:'+app.id)!=='false'),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const attempted=useRef(''),models=state.availableModels||[],available=models.includes(model),running=busy||app.summaryRunning;
- async function update(){attempted.current=app.summaryRevision+':'+model;setBusy(true);setError('');try{await call('savedAppSummarize',{id:app.id,model});}catch(e){setError(String(e).replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}finally{setBusy(false);}}
+ async function update(){attempted.current=app.summaryRevision+':'+model;setBusy(true);setError('');try{await call('savedAppSummarize',{id:app.id,model});}catch(e){setError(errorText(e));}finally{setBusy(false);}}
  useEffect(()=>{
   if(!automatic||!available||working||running||app.summaryError||!(app.todos?.length||state.turns.some(t=>app.chatIds.includes(t.chatId)))||app.summary?.revision===app.summaryRevision&&app.summary?.model===model||attempted.current===app.summaryRevision+':'+model)return;
   const timer=setTimeout(()=>void update(),1200);return()=>clearTimeout(timer);

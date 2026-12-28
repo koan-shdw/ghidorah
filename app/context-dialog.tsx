@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import type {Chat,Snapshot,Turn} from './types';
 import {modelLabel} from './models';
 import {talkingModel} from './routing';
@@ -25,7 +26,7 @@ export function ContextDialog({chat,state,call,close}:{chat:Chat;state:Snapshot;
  // The summary model starts on the chat's "Use for compact" model, else the model it talks to now (routing.ts,
  // talkingModel), like /compact.
  const models=state.availableModels||[],[model,setModel]=useState(()=>[(chat.pool||[]).includes(chat.compactModel||'')?chat.compactModel:null,talkingModel(chat,state.turns.filter(turn=>turn.chatId===chat.id),chat.standing),chat.model].find(id=>!!id&&models.includes(id))||models[0]||'');
- const clean=(e:unknown)=>String(e).replace(/^Error invoking remote method 'app': (?:Error: )?/,'');
+ const clean=(e:unknown)=>errorText(e);
  async function load(initial=false){const next=await call('contextInfo',{chatId:chat.id});setInfo(next);if(initial){setDraft(next.draft);setSummary(next.draft?.summary||next.current?.summary||'');setInstructions(next.draft?.instructions??next.instructions??next.current?.instructions??'');}return next;}
  useEffect(()=>{void load(true).catch(e=>setError(clean(e)));},[chat.id]);
  useEffect(()=>{if(busy!=='generate')return;const timer=setInterval(()=>void load().catch(()=>{}),1000);return()=>clearInterval(timer);},[busy]);

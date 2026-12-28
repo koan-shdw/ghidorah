@@ -1,10 +1,11 @@
 import React,{useEffect,useState} from 'react';
+import {errorText} from './error-text';
 import type {CheckpointPreview} from './checkpoints';
 import {Button,Dialog,Notice} from './kit';
 
 export function CheckpointDialog({chatId,turnId,call,close}:{chatId:string;turnId:string;call:(method:string,args:any)=>Promise<any>;close:()=>void}){
  const [preview,setPreview]=useState<CheckpointPreview|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[retry,setRetry]=useState(false),[result,setResult]=useState<any>(null);
- const message=(error:unknown)=>String(error).replace(/^Error invoking remote method 'app': (?:Error: )?/,'');
+ const message=(error:unknown)=>errorText(error);
  async function refresh(){setBusy(true);setPreview(null);setError('');try{setPreview(await call('checkpointPreview',{chatId,turnId}));}catch(error){setError(message(error));}finally{setBusy(false);}}
  useEffect(()=>{void refresh();},[chatId,turnId]);
  const count=preview?.files.filter(f=>f.action==='restore'||f.action==='remove').length||0;

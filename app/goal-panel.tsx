@@ -1,4 +1,5 @@
 import React,{useEffect,useId,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import type {Goal} from './goals';
 import {Button,Dialog,Notice} from './kit';
 import './goal.css';
@@ -8,7 +9,7 @@ export function GoalPanel({chatId,goal,busy,call}:{chatId:string;goal?:Goal;busy
  const titleId=useId(),[open,setOpen]=useState(false),[objective,setObjective]=useState(goal?.objective||''),[budget,setBudget]=useState(goal?.tokenBudget?.toString()||''),[error,setError]=useState(''),[pending,setPending]=useState(false);
  useEffect(()=>{setObjective(goal?.objective||'');setBudget(goal?.tokenBudget?.toString()||'');},[goal?.key,goal?.objective,goal?.tokenBudget]);
  const active=goal?.status==='active';
- async function action(name:string){setPending(true);setError('');try{await call(name,{chatId,objective,tokenBudget:budget.trim()?Number(budget):null});if(name==='goalClear')setOpen(false);}catch(error){setError(String(error).replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}finally{setPending(false);}}
+ async function action(name:string){setPending(true);setError('');try{await call(name,{chatId,objective,tokenBudget:budget.trim()?Number(budget):null});if(name==='goalClear')setOpen(false);}catch(error){setError(errorText(error));}finally{setPending(false);}}
  return <>
   <div className={'goal-bar '+(goal?'has-goal':'')}>
    {goal?<><button className="goal-direction" onClick={()=>setOpen(true)} title={goal.objective}><span className={'goal-dot '+goal.status}/><span><strong>Goal</strong> {goal.objective}</span></button><span className="goal-state">{labels[goal.status]}</span><button aria-label="Open goal" onClick={()=>setOpen(true)}>↗</button></>:<button className="set-goal" disabled={!chatId} onClick={()=>setOpen(true)}>＋ Set Goal</button>}

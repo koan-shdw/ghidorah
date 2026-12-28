@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import {microphoneFrames,pcmWave,SpeechSegment} from './voice-audio';
 import {VoicePlayer} from './voice-player';
 import type {VoiceState} from './voice-desk';
@@ -6,7 +7,7 @@ import type {LiveVoiceEvent} from './live-voice-desk';
 import './voice.css';
 
 const api=window.desktop;
-const failure=(error:unknown)=>String(error).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,'');
+const failure=errorText;
 export function VoiceWindow(){
  const [state,setState]=useState<VoiceState|null>(null),[error,setError]=useState(''),[listening,setListening]=useState(false),[edit,setEdit]=useState<string|null>(null),[large,setLarge]=useState(false);
  const settings=useRef({autoListen:false,echoDelay:800,threshold:.015,silenceMs:640}),mic=useRef<AbortController|null>(null),player=useRef<VoicePlayer|null>(null),session=useRef(''),revision=useRef(0),alive=useRef(true);

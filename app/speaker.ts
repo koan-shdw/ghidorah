@@ -6,6 +6,7 @@
 // main's line (voice-line.ts) and reads it when main gives it the floor (`play`), stops when main takes the floor back
 // (`yield`) and says which piece it was in, so the reply carries on from there later.
 import {spokenPictures,spokenPieces} from './spoken-text';
+import {errorText} from './error-text';
 import {RATE,render} from './voice-effects';
 import type {LineEvent} from './voice-line';
 import type {SpokenEvent} from './voice-worker';
@@ -21,7 +22,7 @@ let context:AudioContext|null=null,current:Job|null=null,connected=false,problem
 // asked: what this window asked for by hand (Listen, a voice sample) and has not been heard to its end, by line entry.
 const asked=new Map<string,{key:string;settle:(finished:boolean)=>void}>(),listeners=new Set<()=>void>(),hushed=new Set<()=>void>();
 const notify=()=>{for(const listener of listeners)listener();};
-const reason=(error:unknown)=>String(error).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,'');
+const reason=(error:unknown)=>errorText(error);
 const invoke=(method:string,args:object)=>window.desktop.invoke(method,args);
 const answered=(id:string,finished:boolean)=>{const row=asked.get(id);if(!row)return;asked.delete(id);row.settle(finished);notify();};
 

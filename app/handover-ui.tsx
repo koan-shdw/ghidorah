@@ -2,6 +2,7 @@
 // chat on the old chat's replies, and the bar both chats show while it runs. Every chat view builds from these.
 import React,{useEffect,useState} from 'react';
 import {ChatNotice} from './chat-notice';
+import {errorText} from './error-text';
 import {modelLabel} from './models';
 import {unpushed} from './handover';
 import type {Chat,Snapshot,Turn} from './types';
@@ -11,8 +12,9 @@ type Check={missingPaths:string[];missingNames:string[];namesChecked:boolean;unm
 const liveOld=(state:Snapshot,chat:Chat)=>chat.handover?.stage==='live'?chat:state.chats.find(c=>c.handover?.stage==='live'&&c.handover.newChatId===chat.id);
 
 function HandoverStart({state,t,chat,call}:{state:Snapshot;t:Turn;chat:Chat;call:Call}){
- const [model,setModel]=useState(t.model),[check,setCheck]=useState<Check|null>(null),[busy,setBusy]=useState(false);
- useEffect(()=>{let current=true;setCheck(null);void window.desktop.invoke('handoverCheck',{chatId:chat.id,turnId:t.id}).then((result:Check)=>{if(current)setCheck(result);}).catch(()=>{});return ()=>{current=false;};},[t.id]);
+ // failed: why the check could not run. Before 2026-12-28 a check that failed said "Checking the handover…" for good.
+ const [model,setModel]=useState(t.model),[check,setCheck]=useState<Check|null>(null),[busy,setBusy]=useState(false),[failed,setFailed]=useState(''),[again,setAgain]=useState(0);
+ useEffect(()=>{let current=true;setCheck(null);setFailed('');void window.desktop.invoke('handoverCheck',{chatId:chat.id,turnId:t.id}).then((result:Check)=>{if(current)setCheck(result);}).catch(error=>{if(current)setFailed(errorText(error));});return ()=>{current=false;};},[t.id,again]);
  const found=check?[...check.missingPaths.map(p=>'File not found: '+p),...check.missingNames.map(n=>'Name not found in the folder: '+n),...check.unmarked.map(c=>'Not marked PROVEN or OPEN: '+c)]:[];
  const run=(method:string,args:any)=>{setBusy(true);void call(method,args).catch(()=>{}).finally(()=>setBusy(false));};
  return <section className="handover-start" aria-label="Start handover">
@@ -21,7 +23,7 @@ function HandoverStart({state,t,chat,call}:{state:Snapshot;t:Turn;chat:Chat;call
    <label>Model <select aria-label="Model for the new chat" value={model} onChange={event=>setModel(event.target.value)}>{(chat.pool||[]).map(id=><option key={id} value={id}>{modelLabel(id,state.claude?.models)}</option>)}</select></label>
    <button disabled={busy} onClick={()=>run('handoverClose',{chatId:chat.id})}>Cancel handoff</button>
   </div>
-  <div className="handover-check" role="status">{!check?'Checking the handover…':<>
+  <div className="handover-check" role="status">{failed?<><strong>Ghidorah’s check did not run</strong><span> {failed} </span><button onClick={()=>setAgain(n=>n+1)}>Check again</button></>:!check?'Checking the handover…':<>
    <strong>Ghidorah’s check</strong>{found.length?<ul>{found.map(line=><li key={line}>{line}</li>)}</ul>:<span> Every file and name found, every claim marked.</span>}
    {check.unmarkedTotal>check.unmarked.length&&<span> {check.unmarkedTotal-check.unmarked.length} more unmarked.</span>}
    {!check.namesChecked&&<span> Names were not checked: this folder has no Git.</span>}

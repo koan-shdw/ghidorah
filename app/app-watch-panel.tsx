@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react';
+import {errorText} from './error-text';
 import type {SavedApp} from './saved-apps';
 import type {Snapshot} from './types';
 import {modelLabel} from './models';
@@ -6,7 +7,7 @@ import {updateModel} from './app-watch';
 import {SidebarIcon} from './kit';
 import {Field} from './app-overview';
 
-const clean=(error:unknown)=>String(error).replace(/^Error invoking remote method 'app': (?:Error: )?/,'').replace(/^Error: /,'');
+const clean=(error:unknown)=>errorText(error).replace(/^Error: /,'');
 export function UpdatesCard({app,state,call,choose,notice}:{app:SavedApp;state:Snapshot;call:(method:string,args?:any)=>Promise<any>;choose:(id:string)=>void;notice:(message:string)=>void}){
  const watch=app.watch,updates=app.updates||[],fresh=updates.filter(idea=>idea.status==='new'),started=updates.filter(idea=>idea.status==='started');
  const [picked,setPicked]=useState<string[]>([]),[busy,setBusy]=useState(''),[error,setError]=useState('');

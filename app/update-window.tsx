@@ -4,6 +4,7 @@
 // What's new is Video Dancer's news card (his pick U1, 2026-10-22): the new version's lines, then "earlier" and every
 // version before it in one scroll. UpdateChip is Video Dancer's header chip, at the right end of the title bar.
 import React from 'react';
+import {errorText} from './error-text';
 import type {Snapshot} from './types';
 import {Button,ChoiceMenu,Dialog,Icon,Notice} from './kit';
 import {modelLabel} from './models';
@@ -81,7 +82,7 @@ function appStatus(u:NonNullable<Snapshot['updates']>){
 export function UpdatesSettings({state,call,whatsNew}:{state:Snapshot;call:Call;whatsNew:()=>void}){
  const u=state.updates,[error,setError]=React.useState('');
  if(!u)return <p className="hint">Updates are not ready yet.</p>;
- const run=(method:string,args?:any)=>{setError('');void call(method,args).catch(problem=>setError(String(problem).replace(/^Error invoking remote method 'app': (?:Error: )?/,'')));};
+ const run=(method:string,args?:any)=>{setError('');void call(method,args).catch(problem=>setError(errorText(problem)));};
  return <div className="updates-settings">
   {error&&<Notice tone="danger" role="alert" className="error">{error}</Notice>}
   <SettingsCard title="Ghidorah">

@@ -1,6 +1,7 @@
 // The bar at the top of a chat that says what kind of chat it is: a new branch, a side chat, a handover. One bar and
 // one look for all three (Koan 2026-11-15).
 import React,{useState} from 'react';
+import {errorText} from './error-text';
 import {Button,Dialog,Notice,SidebarIcon} from './kit';
 import {sideChatNew} from './side-chat';
 import {pendingTurn} from './sidebar';
@@ -8,7 +9,6 @@ import {DeleteWork} from './sidebar-panel';
 import type {Chat,Snapshot} from './types';
 
 type Call=(method:string,args?:any)=>Promise<any>;
-const errorText=(error:unknown)=>String(error).replace(/^Error invoking remote method 'app': (?:Error: )?/,'');
 
 /** The bar: an icon, the kind of chat in bold, one sentence, then its buttons. */
 export function ChatNotice({title,children,actions,className,role}:{title:string;children?:React.ReactNode;actions?:React.ReactNode;className?:string;role?:'status'}){

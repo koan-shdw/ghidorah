@@ -126,7 +126,8 @@ import {freeVoiceKey,speechInstalled,speechReady,voiceRequest,voiceRow,voiceSett
 import {configure,configureInBackground,configureSoon,session} from './main/backend';
 import {adoptMemories} from './main/memory';
 import {addAppTask,changeProjectMode,createApp,linkCurrentApp,listAppTasks,projectFor,requireIdleFolder,requireStableFolder,updateApp,updateAppTask,workingDirectory} from './main/projects';
-import {askApproval,mainSnapshot,sendMainState,sendState,snapshot} from './main/snapshot';
+import {askApproval,forgetSentChanges,mainSnapshot,sendChangedState,sendMainState,sendState,sendWindowState,snapshot,wholeWindowState,windowState} from './main/snapshot';
+import {chatWindow,chatWindowActions,jobWindowActions} from './main/window-actions';
 import {agentSnapshot,agentWindowRequest,chatSnapshot,jobSnapshot,modelWindowHash,openChatWindow,openJob,openWorkspaceWindow,saveChatWindows,saveJobWindows,saveWorkspaceWindows,workspaceWindowRequest,workspaceWindowState} from './main/windows';
 import {changePlugin,generateContext,goalHold,pluginChangeWait,queryHistory,settleHold,sideFirst,sideRow,submitTurn} from './main/context';
 import {automaticClaude,automaticHermes,continueNative,coordinateChat,providerUrls,request,requestProjectReview,stateProviderInChat,waitingFor,wake} from './main/dispatch';
@@ -170,16 +171,21 @@ function showWorkNotice(notice:WorkNotice){
  try{
   const notification=new Notification({title:appName,body:notice.label,silent:notice.id.startsWith('approval:')});desktopNotices.add(notification);
   notification.on('close',()=>desktopNotices.delete(notification));notification.on('failed',()=>desktopNotices.delete(notification));
-  notification.on('click',()=>{
-   const chat=store.all<Chat>('chat').find(chat=>chat.id===notice.chatId);if(!chat)return;
-   const target=chatWindows.get(chat.id)||win;if(!target||target.isDestroyed())return;
-   if(target.isMinimized())target.restore();target.show();target.focus();target.webContents.send('select-chat',chat.id,notice.turnId);
-  });notification.show();
+  notification.on('click',()=>showChat(notice.chatId,notice.turnId));notification.show();
  }catch{/* OS notifications may be disabled; saved chat state remains available. */}
 }
+// A clicked desktop alert brings its chat forward, in its own window when it has one and in the main window otherwise.
+// An alert about no one chat brings the main window forward.
+export function showChat(chatId?:string,turnId?:string){
+ const chat=chatId?store.all<Chat>('chat').find(chat=>chat.id===chatId):undefined;if(chatId&&!chat)return;
+ const root=chat?.parentChatId||chat?.id,target=root&&chatWindows.get(root)||win;if(!target||target.isDestroyed())return;
+ if(target.isMinimized())target.restore();target.show();target.focus();if(root)target.webContents.send('select-chat',root,turnId);
+}
+// The chats on screen in the main window: its chat and the chats in its panes (voiceFocus names them).
+let mainVisibleChats=new Set<string>();
 function notificationChatVisible(chatId:string){
  const focused=BrowserWindow.getFocusedWindow();if(!focused)return false;
- if(focused===win)return voiceMainChat===chatId;
+ if(focused===win)return voiceMainChat===chatId||mainVisibleChats.has(chatId);
  if(chatWindows.get(chatId)===focused)return true;
  const job=[...jobWindows].find(([,window])=>window===focused)?.[0];
  const turn=job?.startsWith('agent:')?store.all<Turn>('turn').find(turn=>turn.id===job.slice(6)):undefined;
@@ -892,7 +898,7 @@ export function emit(){
   const resets=[...health.rows().filter(row=>row.blocked&&row.reason==='limit'&&row.resetAt!==null&&row.resetAt>Date.now()).map(row=>row.resetAt!),...store.where<Turn>('turn','status','queued').filter(turn=>turn.resume&&turn.resume.at>Date.now()).map(turn=>turn.resume!.at),...carryTimes()];
   const next=resets.length?Math.min(...resets):null;
   if(next!==scheduledReset){clearTimeout(resetTimer);scheduledReset=next;if(next!==null){resetTimer=setTimeout(()=>{scheduledReset=null;emit();},Math.min(next-Date.now()+10,2147483647));resetTimer.unref();}}
-  if(updateTimer)return;updateTimer=setTimeout(()=>{updateTimer=null;if(!quitting)tellQuiet();if(!quitting)workNotifications?.scan(alwaysOn().desktopNotifications,notificationChatVisible,showWorkNotice,()=>{if(alwaysOn().questionSound&&!namespace.startsWith('Trismegistus/Test/'))shell.beep();});let shared:ReturnType<typeof snapshot>|undefined;const light=()=>shared??=snapshot({tools:false});for(const w of BrowserWindow.getAllWindows())if(!w.isDestroyed()&&!closingWindows.has(w)){if(w===voicesWindow){const voices=voicesView(),text=JSON.stringify(voices);if(text!==voicesSent){voicesSent=text;sendState(w,{voices});}continue;}if(w===roomWindow){const room=roomView(light()),text=JSON.stringify(room),known=roomApps(),next:{room?:typeof room;roomApps?:typeof known.apps}={};if(text!==roomSent){roomSent=text;next.room=room;}if(known.mark!==roomAppsSent){roomAppsSent=known.mark;next.roomApps=known.apps;}if(next.room||next.roomApps)sendState(w,next);continue;}const job=[...jobWindows].find(([,window])=>window===w)?.[0];const chat=[...chatWindows].find(([,window])=>window===w)?.[0];const workspace=[...workspaceWindows.values()].find(entry=>entry.window===w);if(w===win)sendMainState(w,light());else if(workspace||job||chat)sendState(w,workspace?workspaceWindowState(workspace,light()):job?.startsWith('agent:')?agentSnapshot(job.slice(6),light()):job?jobSnapshot(job,light()):chatSnapshot(chat!,light()));}},32);
+  if(updateTimer)return;updateTimer=setTimeout(()=>{updateTimer=null;if(!quitting)tellQuiet();if(!quitting)workNotifications?.scan(alwaysOn().desktopNotifications,notificationChatVisible,showWorkNotice,()=>{if(alwaysOn().questionSound&&!namespace.startsWith('Trismegistus/Test/'))shell.beep();});let shared:ReturnType<typeof snapshot>|undefined;const light=()=>shared??=snapshot({tools:false});for(const w of BrowserWindow.getAllWindows())if(!w.isDestroyed()&&!closingWindows.has(w)){if(w===voicesWindow){const voices=voicesView(),text=JSON.stringify(voices);if(text!==voicesSent){voicesSent=text;sendState(w,{voices});}continue;}if(w===roomWindow){const room=roomView(light()),text=JSON.stringify(room),known=roomApps(),next:{room?:typeof room;roomApps?:typeof known.apps}={};if(text!==roomSent){roomSent=text;next.room=room;}if(known.mark!==roomAppsSent){roomAppsSent=known.mark;next.roomApps=known.apps;}if(next.room||next.roomApps)sendState(w,next);continue;}const job=[...jobWindows].find(([,window])=>window===w)?.[0];const chat=[...chatWindows].find(([,window])=>window===w)?.[0];const workspace=[...workspaceWindows.values()].find(entry=>entry.window===w);if(w===win)sendMainState(w,light());else if(workspace)sendChangedState(w,workspaceWindowState(workspace,light()));else if(job?.startsWith('agent:'))sendChangedState(w,agentSnapshot(job.slice(6),light()));else if(job)sendWindowState(w,jobSnapshot(job,light()));else if(chat)sendWindowState(w,chatSnapshot(chat,light()));}forgetSentChanges();},32);
 }
 // Outputs saved whole by earlier versions move to their own table a few rows at a time, after the window is up
 // (store.splitResults, OUTPUTS 2026-11-09): 15 rows take about 25 ms, so typing never waits; the whole pass over a
@@ -1365,7 +1371,8 @@ export const repoMaps=new RepoMaps(path.join(app.isPackaged?root:__dirname,'repo
 let installedFonts:Promise<string[]>|undefined;
 export const handlers:Record<string,(args:any)=>any>={
   ...appsHandlers,...chatsHandlers,...handoverHandlers,...workspaceHandlers,...pluginsHandlers,...windowsHandlers,...connectionsHandlers,...sharingHandlers,...settingsHandlers,...voicesHandlers,
-  async checkpointRestore({chatId,turnId,revision,retry=false}){
+  // ownWindow: asked from the chat's own window, so the retry chat opens in a window beside it (appRequest).
+  async checkpointRestore({chatId,turnId,revision,retry=false,ownWindow}){
     requireStableFolder();const chat=sidebar.root(chatId);
     if(typeof retry!=='boolean')throw Error('Choose files only or files and a new chat.');
     if(hasWork()||creatingProjects||submittingChats.size||preparing.size||sideChatOpening.size||managingChats.size||worktreeChanging||store.all<Turn>('turn').some(turn=>['queued','needs-model','dispatching','running','waiting','stopping'].includes(turn.status)))throw Error('Stop active work and pause goals before restoring files.');
@@ -1382,7 +1389,7 @@ export const handlers:Record<string,(args:any)=>any>={
       if(retry&&result.results.every(row=>row.status==='restored')){
         newChatId=sidebar.fork(chatId,{beforeTurnId:turnId});
         copyAppLinks(store,chatId,newChatId);
-        win.webContents.send('select-chat',newChatId);
+        if(!ownWindow)win.webContents.send('select-chat',newChatId);
       }
       return {...result,newChatId};
     }finally{checkpointChanging=false;emit();}
@@ -1800,7 +1807,7 @@ app.whenReady().then(async()=>{
     if(event.senderFrame!==event.sender.mainFrame || (!workspace&&!job&&!chatView&&event.sender!==win.webContents) || event.senderFrame?.url!==expected || !(Object.hasOwn(handlers,method)||['voiceOpen','voiceFocus'].includes(method)))throw Error('Request refused');
     if(folderChanging&&!['state','window','workspaceDraft','draft','chatLayout','paneLayout','previewState','previewLayout','terminalRead','terminalList','terminalResize','terminalWrite','stop','dictationCancel','dictationAudio','dictationFinish'].includes(method))throw Error('Wait for the working folder change to finish.');
     if(checkpointChanging&&!['state','window','workspaceDraft','draft'].includes(method))throw Error('Wait for file restoration to finish.');
-    if(method==='voiceFocus'){if(event.sender!==win.webContents||typeof args?.chatId!=='string')throw Error('Request refused');const chat=store.get<Chat>('chat',args.chatId);voiceMainChat=chat.parentChatId||chat.id;return;}
+    if(method==='voiceFocus'){if(event.sender!==win.webContents||typeof args?.chatId!=='string')throw Error('Request refused');const chat=store.get<Chat>('chat',args.chatId);voiceMainChat=chat.parentChatId||chat.id;mainVisibleChats=new Set(Array.isArray(args.shown)?args.shown.filter((id:unknown)=>typeof id==='string'):[]);return;}
     if(method==='voiceOpen'){
       const owned=workspace?.info.chatId||chatView||(job?.startsWith('agent:')?store.get<Turn>('turn',job.slice(6)).chatId:job);
       const source=owned?store.get<Chat>('chat',owned):null,chatId=source?.parentChatId||owned||args?.chatId;
@@ -1829,14 +1836,21 @@ app.whenReady().then(async()=>{
     }
     if(!job&&!chatView&&['draft','submit','correctGroup','sideAnswerTell','sideAnswerAsk','sideAnswerClose','attachmentAdd','attachmentRemove','reviewDraft','dictationStart'].includes(method)&&chatWindows.has(args?.chatId))throw Error('Continue this chat in its open window, or return it to the main window.');
     if(chatView){
+      // What a chat's own window may ask is listed in main/window-actions.ts; each action then gets its check here.
+      if(!chatWindowActions.has(method))throw Error('Open the main chat for this action.');
       const owns=(id:string)=>sidebar.owned(chatView).some(c=>c.id===id);
-      if(method==='state')return chatSnapshot(chatView);
+      if(method==='state')return args?.window?windowState(chatWindows.get(chatView)!,chatSnapshot(chatView),typeof args.rev==='number'?args.rev:undefined,false):wholeWindowState(chatSnapshot(chatView));
       if(method==='window'){const view=chatWindows.get(chatView)!;if(args?.action==='close')view.close();else if(args?.action==='minimize')view.minimize();else if(args?.action==='maximize')view.isMaximized()?view.unmaximize():view.maximize();return;}
-      if(['correctGroup','submit','sideAnswerTell','sideAnswerAsk','sideAnswerClose','draft','modelSelection','modelLock','compactModel','selectorModel','effort','attachmentAdd','attachmentRemove','openMainChat','addModel','removeModel','goalSet','goalPause','goalResume','goalClear','sideChatKeep','sideChatDiscard','sideChatSend','reviewDraft','dictationStart'].includes(method)){if(args?.chatId!==chatView)throw Error('This action belongs to another chat.');}
+      if(chatWindow.ownChat.includes(method)){if(args?.chatId!==chatView)throw Error('This action belongs to another chat.');}
       else if(method==='chatFiles'){if(!owns(args?.chatId))throw Error('This file belongs to another chat.');}
-      else if(['contextSettings','exportChat','contextInfo','contextGenerate','contextCancel','contextApply','contextReset','checkpointPreview','checkpointRestore','branchMessage','workspaceGit','workspaceGitCancel','shareSummary','shareToProject','publishPreview'].includes(method)){if(args?.chatId!==chatView)throw Error('This action belongs to another chat.');}
+      // Of the sidebar's chat actions, the window's chat may only be restored from the archive (its Archived chat bar).
+      else if(method==='sidebarChat'){if(args?.chatId!==chatView||args?.action!=='archive'||args?.archived!==false)throw Error('Open the main chat for this action.');}
       else if(method==='sideChatOpen'){if(args?.chatId!==chatView)throw Error('This action belongs to another chat.');const id=await handlers.sideChatOpen(args);openChatWindow(id);return id;}
-      else if(['favouriteModel','refreshUsage','openConnections','restart','dictationWarm','dictationAudio','dictationFinish','dictationCancel'].includes(method)){}
+      // START HANDOVER from a chat's own window: the new chat opens in a window beside it, as a side chat does.
+      else if(method==='handoverStart'){if(args?.chatId!==chatView)throw Error('This action belongs to another chat.');const id=await handlers.handoverStart({...args,ownWindow:true});openChatWindow(id);return id;}
+      // Restore files and retry in a new chat: the same way, once the files are back.
+      else if(method==='checkpointRestore'){if(args?.chatId!==chatView)throw Error('This action belongs to another chat.');const result=await handlers.checkpointRestore({...args,ownWindow:true});if(result.newChatId)openChatWindow(result.newChatId);return result;}
+      else if(chatWindow.free.includes(method)){}
       else if(method==='stop'){if(!owns(args?.chatId))throw Error('This action belongs to another chat.');}
       else if(method==='openJob'){if(!owns(store.get<Turn>('turn',args?.id).chatId))throw Error('This job belongs to another chat.');}
       else if(['workspaceList','workspaceRead','workspaceSave','workspaceChanges'].includes(method)){return handlers[method](args||{});}
@@ -1861,12 +1875,13 @@ app.whenReady().then(async()=>{
       else throw Error('Open the main chat for this action.');
     }
     if(job){
-      if(method==='state')return jobSnapshot(job);
+      if(!jobWindowActions.has(method))throw Error('This action is unavailable in a side window.');
+      if(method==='state')return args?.window?windowState(jobWindows.get(job)!,jobSnapshot(job),typeof args.rev==='number'?args.rev:undefined,false):wholeWindowState(jobSnapshot(job));
       if(method==='window'){const window=jobWindows.get(job)!;if(args?.action==='close')window.close();else if(args?.action==='minimize')window.minimize();else if(args?.action==='maximize')window.isMaximized()?window.unmaximize():window.maximize();return;}
       if(method==='cancelQueued'){if(store.get<Turn>('turn',args?.id).chatId!==job)throw Error('This message belongs to another job.');}
       else if(['stop','draft','correctJob','openParent'].includes(method)){if(args?.chatId!==job)throw Error('This action belongs to another job.');}
       else if(['shareSummary','shareToProject'].includes(method)){if(args?.chatId!==job)throw Error('This action belongs to another job.');}
-      else if(['chatLink','toolResult'].includes(method)){if(store.get<Turn>('turn',args?.turnId).chatId!==job)throw Error('This link belongs to another job.');}
+      else if(['chatLink','toolResult','pageOpen'].includes(method)){if(store.get<Turn>('turn',args?.turnId).chatId!==job)throw Error('This link belongs to another job.');}
       else if(method==='backgroundStop'){if(store.get<BackgroundProcess>('background',args?.id).chatId!==job)throw Error('This process belongs to another job.');}
       else if(method==='backgroundRefresh'){await background.refresh();return;}
       else if(['approve','answer'].includes(method)){if(store.get<Approval>('approval',args?.id).chatId!==job)throw Error('This approval belongs to another job.');}

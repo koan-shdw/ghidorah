@@ -1,4 +1,5 @@
 import {ChatFilesDialog} from './chat-files-panel';
+import {errorText} from './error-text';
 import {ToolActivity} from './tool-activity';
 export {ToolActivity} from './tool-activity';
 import {linkIconUrl} from './link-icons';
@@ -59,7 +60,7 @@ export function Markdown({text,turnId,message=false}:{text:string;turnId:string;
       if(target instanceof HTMLButtonElement){await navigator.clipboard.writeText(target.closest('pre')?.querySelector('code')?.textContent||'');target.textContent='Copied';return;}
       const href=(target as HTMLElement).dataset.chatHref||target.getAttribute('href');if(!href)throw Error('This link cannot be opened.');
       const result=await window.desktop.invoke('chatLink',{turnId,href});if(result?.chatFile)setFile(result.chatFile);if(result?.savedMessage)setSaved(result.savedMessage);
-    }catch(error){setError(String(error).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,''));}
+    }catch(error){setError(errorText(error));}
   }
   return <>{saved&&<SavedMessageDialog record={saved} close={()=>setSaved(null)}/>} {file&&<ChatFilesDialog chatId={file.chatId} initialId={file.id} close={()=>setFile(null)}/>}<div ref={content} className={'markdown'+(message?' user-markdown':'')} onErrorCapture={event=>{const image=event.target;if(image instanceof HTMLImageElement&&image.classList.contains('link-site-icon')&&image.src!==globe)image.src=globe;}} onClick={event=>void click(event)} onAuxClick={event=>{if((event.target as Element).closest('a'))event.preventDefault();}} dangerouslySetInnerHTML={html}/>{previews.map((node,index)=>createPortal(<InlineContent turnId={turnId} href={node.dataset.previewHref!} title={node.dataset.previewTitle||'Preview'}/>,node,String(index)))}{error&&<p className="chat-link-error" role="alert">{error}</p>}</>;
 }

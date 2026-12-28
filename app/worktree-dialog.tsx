@@ -1,13 +1,14 @@
 // A worktree per chat (R2): choose the repository for a new chat's worktree; after a worktree chat is deleted, keep
 // or remove its folder.
 import React,{useState} from 'react';
+import {errorText} from './error-text';
 import {Button,Dialog,Notice} from './kit';
 
 type Call=(method:string,args?:any)=>Promise<any>;
 type Mode=null|{kind:'choose';sources:{path:string;label:string}[]}|{kind:'remove';path:string;remaining:string[]};
 export function useWorktree(call:Call,choose:(id:string)=>void){
  const [mode,setMode]=useState<Mode>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const message=(failure:unknown)=>String(failure).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,'');
+ const message=(failure:unknown)=>errorText(failure);
  const next=()=>setMode(current=>current?.kind==='remove'&&current.remaining.length?{kind:'remove',path:current.remaining[0],remaining:current.remaining.slice(1)}:null);
  async function act(work:()=>Promise<unknown>){setBusy(true);setError('');try{await work();next();}catch(failure){setError(message(failure));}finally{setBusy(false);}}
  async function start(){setError('');try{setMode({kind:'choose',sources:await call('worktreeSources')});}catch(failure){setError(message(failure));setMode({kind:'choose',sources:[]});}}

@@ -9,6 +9,7 @@
 // dropping it on one lets that one read it. The line itself is main's (voice-line.ts); this window shows it and
 // steers it.
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import {DICTATION_LANGUAGES,dictationChoice,microphones,useDictation} from './dictation';
 import {DictationWaves} from './dictation-waves';
 import {Button,Icon,Menu,type ButtonWord,type MenuHead,type MenuItem} from './kit';
@@ -38,7 +39,7 @@ type Last={chatId:string;turnId:string;pieces:string[];pictures:LinePicture[];te
 // The card menu (Koan 2026-12-19, his pick: V3 of the mockup): where it opens, for which chat, and that chat's last
 // reply (for Copy and its links) once main has read it.
 type TileMenu={x:number;y:number;chatId:string;reply:{text:string;links:string[]}|null};
-const failure=(error:unknown)=>String(error).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,'');
+const failure=(error:unknown)=>errorText(error);
 const call=(method:string,args?:any)=>api.invoke(method,args);
 const STAND:Record<RoomTile['stand'],string>={speaking:'Speaking',waiting:'Hand up',aside:'Half heard',heard:'Heard',working:'Working',needs:'Needs you',quiet:'Quiet'};
 const IDLE:Record<RoomTile['stand'],string>={speaking:'Its reply is being read.',waiting:'It has something to say. Press it to hear it now.',aside:'You left its reply part-way through. Press it to carry on from there.',heard:'You have heard its last reply.',working:'Writing its reply. Its hand goes up when it is done.',needs:'It is waiting for you. Answer in its chat, or talk to it here.',quiet:'Nothing new from this chat.'};

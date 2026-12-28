@@ -3,6 +3,7 @@
 // a row opens to its command and output, a read's lines or an edit's old and new lines. Tris's own internal steps
 // are not listed.
 import React,{useContext,useEffect,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import {ChatViewContext} from './chat-view';
 import type {ToolCall} from './types';
 import {Button} from './kit';
@@ -105,7 +106,7 @@ function ActionRow({row,open:initial,fileLink,at}:{row:Row;open:boolean;fileLink
 const pageOf=(value:any):any=>{value=object(value);if(value?.jsonrpc&&value.result)value=value.result;if(Array.isArray(value))value={content:value};value=value?.content?.length===1&&value.content[0]?.type==='text'?object(value.content[0].text):value;return typeof value?.link==='string'?value:null;};
 function PageCard({tool,page}:{tool:ToolCall;page:{link:string;title:string;version:number}}){
  const [error,setError]=useState(''),[copied,setCopied]=useState(false);
- const open=(browser:boolean)=>void window.desktop.invoke('pageOpen',{turnId:tool.turnId,url:page.link,browser}).catch(e=>setError(String(e).replace(/^Error invoking remote method 'app': (?:Error: )?/,'').replace(/^Error: /,'')));
+ const open=(browser:boolean)=>void window.desktop.invoke('pageOpen',{turnId:tool.turnId,url:page.link,browser}).catch(e=>setError(errorText(e).replace(/^Error: /,'')));
  return <section className="page-card" aria-label={'Page: '+page.title}>
   <span className="page-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 9h16M8 13h5M8 16h8"/></svg></span>
   <span className="page-card-text"><strong>{page.title}</strong><span>Page · version {page.version}</span></span>
@@ -117,7 +118,7 @@ function PageCard({tool,page}:{tool:ToolCall;page:{link:string;title:string;vers
 // A file a row names opens in the app, under the chat's own grant; a refusal is said under the rows.
 function useFileLink(){
  const [error,setError]=useState('');
- async function openFile(event:React.MouseEvent,tool:ToolCall,href:string){event.preventDefault();event.stopPropagation();setError('');try{await window.desktop.invoke('chatLink',{turnId:tool.turnId,href});}catch(e){setError(String(e).replace(/^Error invoking remote method 'app': (?:Error: )?/,'').replace(/^Error: /,''));}}
+ async function openFile(event:React.MouseEvent,tool:ToolCall,href:string){event.preventDefault();event.stopPropagation();setError('');try{await window.desktop.invoke('chatLink',{turnId:tool.turnId,href});}catch(e){setError(errorText(e).replace(/^Error: /,''));}}
  const fileLink=(file:string,tool:ToolCall)=><button type="button" className="activity-file" key={file} title={file} aria-label={'Open '+file} onClick={event=>void openFile(event,tool,file)}>{base(file)}</button>;
  return {fileLink,error};
 }

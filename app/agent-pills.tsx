@@ -5,6 +5,7 @@
 // The agents come from activeAgents (activity.ts); the step is the agent's own running tool, in the words the
 // action list uses, read only from the tool rows of the agents shown.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import {activeAgents,type ActiveAgent} from './activity';
 import {Chip,Icon,Spinner} from './kit';
 import {agentModelLabel} from './models';
@@ -50,7 +51,7 @@ export function AgentPills({state,chatId,call,openAgent,folded=false}:{state:Sna
   timers.current.push(setTimeout(()=>setDone(list=>list.filter(row=>!finished.some(item=>item.id===row.id))),5000));
  });
  if(!agents.length&&!done.length)return null;
- const run=(method:string,args:any)=>{setError('');void call(method,args).catch(problem=>setError(String(problem).replace(/^Error invoking remote method 'app': (?:Error: )?/,'')));};
+ const run=(method:string,args:any)=>{setError('');void call(method,args).catch(problem=>setError(errorText(problem)));};
  const model=(id:string)=><Chip className="agent-model" title={id}>{agentModelLabel(id,state.claude?.models)}</Chip>;
  const asking=agents.filter(agent=>agent.approvalId).length,stoppable=agents.filter(agent=>agent.stopId&&!agent.stopping);
  return <div className="agent-pills-anchor"><aside className="agent-pills" aria-label="Agents at work">

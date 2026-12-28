@@ -6,6 +6,7 @@
 // minutes in all. Audio streams as 16 kHz mono PCM to the speech worker. Right-click the mic for the microphone,
 // language and hold setting.
 import React,{useEffect,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import {SidebarIcon} from './kit';
 
 export const HOLD_MS=500,SILENCE_MS=60000,LIMIT_MS=10*60*1000,TAIL_MS=350;
@@ -56,7 +57,7 @@ export function micProblem(failure:unknown):Problem{
  if(name==='NotFoundError'||name==='OverconstrainedError')return {title:'No microphone found',detail:'Connect a microphone and try again.'};
  if(name==='NotReadableError'||name==='AbortError')return {title:'Your microphone isn\'t available',detail:'Another app or a system setting may be blocking it. Close other apps using the microphone and try again.'};
  if(name==='Dead')return {title:'Your microphone stopped working.',detail:'Ghidorah isn\'t getting any sound from your microphone. Check that it\'s connected and not muted.'};
- const message=String((failure as any)?.message||failure).replace(/^Error invoking remote method 'app': (?:Error: )?/,'').replace(/^Error: /,'');
+ const message=errorText((failure as any)?.message||failure);
  return {title:'Couldn\'t start dictation.',detail:message||'Nothing was added to the message box.'};
 }
 let warmed=false,activeComposer:symbol|null=null;

@@ -4,6 +4,7 @@
 // the last answers saved and leaves the others.
 // Styles: settings-dialog.css (.memory-*, .about-you-*). No stylesheet import here: the unit tests load this file.
 import React,{useEffect,useId,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import type {Snapshot} from './types';
 import {SettingsCard} from './settings-dialog';
 import {SidebarIcon} from './kit';
@@ -13,7 +14,7 @@ import {DictationControls,DictationProblem,useDictation} from './dictation';
 type Call=(method:string,args?:any)=>Promise<any>;
 type Change={action:'add';content:string}|{action:'replace';old:string;content:string}|{action:'remove';old:string};
 interface Layers {limits:{user:number;memory:number};user:string[];apps:{id:string;name:string;icon:string;lines:string[]}[]}
-const message=(failure:unknown)=>String(failure).replace(/^Error: /,'').replace(/^Error invoking remote method 'app': (?:Error: )?/,'');
+const message=(failure:unknown)=>errorText(failure);
 /** How much of a layer is used, counted the way the files are: the lines and the mark between them. */
 export const memorySize=(lines:string[])=>lines.join('\n§\n').length;
 export function MemoryMeter({lines,limit}:{lines:string[];limit:number}){

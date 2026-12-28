@@ -5,6 +5,7 @@
 // foot that holds the waiting permission, or Stop. The cards and the shared time line of the panel's Agents view and
 // the strip of agents that wait for the user are here too: every one reads agent-facts.ts.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import {agentBrief,agentFacts,agentLanes,agentState,askedTool,clock,fileName,plainPermission,stateWords,type AgentFacts,type AgentState} from './agent-facts';
 import {agentSteps,approvalWords,elapsed} from './agent-pills';
 import {Markdown} from './chat-content';
@@ -20,7 +21,7 @@ import './agent-view.css';
 type Call=(method:string,args?:any)=>Promise<any>;
 type View=Pick<Snapshot,'turns'|'tools'|'approvals'|'background'|'claude'>;
 const working=(turn:Pick<Turn,'status'>)=>['running','waiting','stopping'].includes(turn.status);
-const problem=(error:unknown)=>String(error).replace(/^(?:Error:\s*)?(?:Error invoking remote method 'app':\s*)?(?:Error:\s*)?/,'');
+const problem=errorText;
 export const agentName=(turn:Pick<Turn,'automatic'>)=>turn.automatic?.description||turn.automatic?.agentType||'Agent';
 const modelOf=(turn:Turn)=>turn.automatic?.resolvedModel||turn.model;
 /** The agent's live background row: while there is one, the agent can be stopped. */

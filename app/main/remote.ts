@@ -1,6 +1,6 @@
 // remote: moved out of app/main.ts unchanged (SPLIT-PLAN); module state stays in main.ts.
 import featureWheels from '../../backend/feature-wheels.json';
-import {backend,background,claude,data,drainRemoteInbox,emit,handlers,namespace,native,pluginRuntime,remoteChannel,remoteDesk,remoteEpoch,remoteSecret,root,store} from '../main';
+import {backend,background,claude,data,desktopNotices,drainRemoteInbox,emit,handlers,namespace,native,pluginRuntime,remoteChannel,remoteDesk,remoteEpoch,remoteSecret,root,showChat,store} from '../main';
 import {modelLabel} from '../models';
 import {redactPastedKeys} from '../redaction';
 import {AWAY_SECONDS,ChatState,GLYPH,GlyphMemory,HomeRow,Key,LiveFrame,Media,OutRow,approvalPrompt,clip,draftId,draftText,homeCard,markFor,parseRequest,planCard,readEvent,readInbound,readRemote,replyFor,replyShare,secretApproval,settledGlyph,sounds,topicLink} from '../remote';
@@ -110,10 +110,15 @@ export function remoteFallback(turn:Pick<Turn,'remote'>,input:{eligible:string[]
   return model;
 }
 // A desktop alert for every remote task, blocked and failed ones included (5.21 H6). Tests record them only.
-export function remoteAlert(title:string,body:string){
+// Clicking it brings forward the chat it is about (chatId), or the main window when it is about none.
+export function remoteAlert(title:string,body:string,chatId?:string){
   const row={id:randomUUID(),title,body:backend.scrubber.text(body).slice(0,200),at:Date.now()};store.put('remote-alert',row);
   for(const old of store.all<any>('remote-alert').slice(0,-30))store.remove('remote-alert',old.id);
-  if(alwaysOn().desktopNotifications&&!namespace.startsWith('Trismegistus/Test/')&&Notification.isSupported())new Notification({title,body:row.body}).show();
+  if(alwaysOn().desktopNotifications&&!namespace.startsWith('Trismegistus/Test/')&&Notification.isSupported()){
+    const notification=new Notification({title,body:row.body});desktopNotices.add(notification);
+    notification.on('close',()=>desktopNotices.delete(notification));notification.on('failed',()=>desktopNotices.delete(notification));
+    notification.on('click',()=>{desktopNotices.delete(notification);showChat(chatId);});notification.show();
+  }
   emit();
 }
 export function remoteCounters(){const {id,...counters}=store.all<any>('settings').find(row=>row.id==='remote-code')||{};return counters as Omit<RemoteCodeState,'secret'>;}
@@ -453,7 +458,7 @@ export function settleRemote(){
     if(text)enqueueRemoteReply(store,turn.id,backend.scrubber.text(text+(turn.remote.fallback?'\nThe picker was unsure; an available model answered.':'')),loud('ended'),remoteSettings().topics);
     else store.update<Turn>('turn',turn.id,{remote:{...turn.remote,replied:true}});
     remoteMark(remoteMessageId(turn),markFor(turn.status));remoteChannel?.notify();
-    if(turn.status!=='completed')remoteAlert('Remote task '+(turn.status==='stopped'?'stopped':'failed'),turn.error||turn.prompt);
+    if(turn.status!=='completed')remoteAlert('Remote task '+(turn.status==='stopped'?'stopped':'failed'),turn.error||turn.prompt,turn.chatId);
   };
   for(const turn of store.turnsWith<Turn>('remote'))if(turn.remote&&!turn.remote.replied&&!turn.parentTurnId&&!turn.automatic&&ENDED.includes(turn.status)){
     const owner=turn.answeredIn&&turn.answeredIn!==turn.id?store.find<Turn>('turn',turn.answeredIn):undefined;

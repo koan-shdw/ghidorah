@@ -2,6 +2,7 @@
 // the text selected in that message, or an AI summary of it, which Koan edits and approves; it lands in the
 // chosen project's memory with its origin. Nothing else from this project moves.
 import React,{useEffect,useRef,useState} from 'react';
+import {errorText} from './error-text';
 import type {Snapshot,Turn} from './types';
 import {Button,Dialog,Notice,SidebarMenu,SidebarIcon,type MenuItem} from './kit';
 import {pendingTurn} from './sidebar';
@@ -32,7 +33,7 @@ export function useShare(state:Snapshot,call:Call,chatId:string){
   setShare({turn,sourceTitle:state.chats.find(chat=>chat.id===chatId)?.title||'',date:new Date().toISOString().slice(0,10),text:selection,target,busy:!selection,error:''});
   if(selection)return;
   try{const summary=await call('shareSummary',{chatId,turnId:turn.id});if(request===revision.current)setShare(current=>current&&{...current,text:summary,busy:false});}
-  catch(error){if(request===revision.current)setShare(current=>current&&{...current,busy:false,error:String(error).replace(/^Error invoking remote method 'app': (?:Error: )?/,'')});}
+  catch(error){if(request===revision.current)setShare(current=>current&&{...current,busy:false,error:errorText(error)});}
  }
  const canBranch=(turn:Turn)=>turn.chatId===chatId&&!turn.parentTurnId&&!turn.automatic&&!turn.goal?.automatic&&!turn.contextSnapshot&&state.chats.some(chat=>chat.id===chatId&&!chat.parentChatId&&!chat.sideSourceId);
  const working=state.turns.some(turn=>(turn.chatId===chatId||state.jobChats?.some(chat=>chat.id===turn.chatId&&chat.parentChatId===chatId))&&pendingTurn(turn.status));
@@ -44,7 +45,7 @@ export function useShare(state:Snapshot,call:Call,chatId:string){
  };
  const items:MenuItem[]=menu?[...(canBranch(menu.turn)&&!working?[{label:'Edit or retry in a new chat',icon:'rename' as const,key:'E',action:()=>void branch(menu.turn)},{label:'Restore checkpoint…',icon:'fork' as const,action:()=>{setCheckpoint(menu.turn.id);setMenu(null);}}]:[]),{label:'Share with…',icon:'fork',key:'S',action:()=>{const {turn,selection}=menu;setMenu(null);void start(turn,selection);}}]:[];
  const element=<>{menu&&<SidebarMenu x={menu.x} y={menu.y} label="Message actions" items={items} close={()=>setMenu(null)}/>}{checkpoint&&<CheckpointDialog chatId={chatId} turnId={checkpoint} call={call} close={()=>setCheckpoint(null)}/>}
-  {share&&<ShareDialog share={share} projects={otherProjects(state,chatId)} change={patch=>setShare({...share,...patch})} close={close} send={async()=>{const request=++revision.current;setShare({...share,busy:true,error:''});try{await call('shareToProject',{chatId,turnId:share.turn.id,projectId:share.target,text:share.text,sourceTitle:share.sourceTitle,date:share.date});if(request===revision.current)setShare(null);}catch(error){if(request===revision.current)setShare({...share,busy:false,error:String(error).replace(/^Error invoking remote method 'app': (?:Error: )?/,'')});}}}/>}</>;
+  {share&&<ShareDialog share={share} projects={otherProjects(state,chatId)} change={patch=>setShare({...share,...patch})} close={close} send={async()=>{const request=++revision.current;setShare({...share,busy:true,error:''});try{await call('shareToProject',{chatId,turnId:share.turn.id,projectId:share.target,text:share.text,sourceTitle:share.sourceTitle,date:share.date});if(request===revision.current)setShare(null);}catch(error){if(request===revision.current)setShare({...share,busy:false,error:errorText(error)});}}}/>}</>;
  return {open,element,actions};
 }
 
