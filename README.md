@@ -44,7 +44,10 @@ models. Chats, keys and settings stay where they are across updates.
   split or stack panes, or use Move this pane in its menu. Panes stacked in one place show as tabs.
 - **Apps.** Your projects sit as app tiles above the chat list, and each chat in the list shows its app's icon. Click
   a tile to open its last chat and see only its chats, double-click it for the app's page (Settings › General ›
-  Behavior can make a click open the page), or group the list by app. Right-click menus in the sidebar name what you
+  Behavior can make a click open the page), or group the list by app. A chat's header shows its app's icon before
+  its name. Right-click a tile and choose Open in › New window for the app in a window of its own: its chats listed
+  beside the one you are in, and at the top its icon with what is working, what needs you, its to-dos and its updates.
+  Open in also opens the app's folder in Explorer or a terminal. Right-click menus in the sidebar name what you
   clicked, keep its switches in one row of buttons at the top, and end with Delete, in red.
 - **Memory.** Each app has one memory that all its chats read and write, and a second memory holds what is known
   about you and goes to every chat. Setup asks three questions about you, and each answer becomes one line of it.
