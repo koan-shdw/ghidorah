@@ -417,5 +417,11 @@
     "A chat at work is always in the Room, and its hand goes up when its reply is done, whichever window shows it.",
     "A chat you removed comes back from Bring back in the Room's menu, and closing a handover takes the old chat out.",
     "A chat shows no line above the message box for a connected server that is down. The model still tells you when the work needs that server."
+  ]},
+  {"version":"0.1.79","date":"2026-12-29","notes":[
+    "Right-click an app's tile and choose Open in, New window, and the app opens in a window of its own, with its chats listed beside the chat you are in.",
+    "At the top of an app's window, its icon with four counts: Working, Needs you, To-dos and Updates. A click on Working or Needs you shows that chat, To-dos and Updates open the app's page, and a double-click on the icon opens the page.",
+    "Open in on an app's tile also opens the app's folder in Explorer or in a terminal.",
+    "A chat's header shows its app's icon before the chat's name, in the main window, in a chat's own window and in split view."
   ]}
 ]
