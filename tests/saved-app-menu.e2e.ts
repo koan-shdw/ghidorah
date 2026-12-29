@@ -20,7 +20,7 @@ try{
  const more=()=>page.getByLabel('Actions for app Video Dancer',{exact:true}),secondTile=()=>page.getByLabel('Show chats for New app',{exact:true});
  await secondTile().click({button:'right'});let menu=page.getByRole('menu',{name:'New app actions',exact:true});await menu.waitFor();
  assert.equal(await page.getByLabel('App name',{exact:true}).inputValue(),'Video Dancer','Opening another app menu does not navigate');
- assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),['Open app page','Rename…R','New chat for this appN','Move to folder','Remove app…D']);assert.equal(await page.getByRole('tooltip').count(),0);
+ assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),['Open app page','Open in','Rename…R','New chat for this appN','Move to folder','Remove app…D']);assert.equal(await page.getByRole('tooltip').count(),0);
  await page.keyboard.press('Escape');assert.equal(await menu.count(),0);assert.equal(await secondTile().evaluate(el=>document.activeElement===el),true);
  await more().click();menu=page.getByRole('menu',{name:'Video Dancer actions',exact:true});await menu.waitFor();await page.keyboard.press('r');
  const name=()=>page.getByLabel('App name',{exact:true});await name().waitFor();assert.equal(await name().evaluate((el:HTMLInputElement)=>document.activeElement===el&&el.selectionStart===0&&el.selectionEnd===el.value.length),true);

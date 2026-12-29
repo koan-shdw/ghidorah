@@ -352,6 +352,42 @@ progress.usage-meter.exhausted::-webkit-progress-value{background:var(--danger)}
 .chat-window-shell>.side-job{flex:1;min-width:0}
 .chat-window-shell>.workspace-panel{max-width:calc(100vw - 350px)}
 @media(max-width:1050px){.chat-window-shell>.workspace-panel{top:40px;width:min(650px,100vw)!important;max-width:100vw}}
+/* An app's own window (2026-12-29, his pick Version 7): the chat list of one app beside the chat it shows. */
+.app-window{display:flex;height:100vh}
+.app-window>.sidebar{flex:none}
+.app-window-chat{flex:1;min-width:0;display:flex}
+.app-window-chat[hidden]{display:none}
+.app-window-chat>.chat-window-shell{flex:1;min-width:0}
+.app-window>.app-overview{flex:1;min-width:0;height:100vh}
+/* The chat's Workspace panel is measured against the chat, not the window: the list takes its width first. Beside the
+   chat in a wide window; over it below 1400 px (the chat window's 1050 px and the list). */
+.app-window .chat-window-shell>.workspace-panel{max-width:calc(100% - 350px)}
+@media(max-width:1400px){.app-window .chat-window-shell>.workspace-panel{position:absolute;right:0;top:40px;bottom:0;width:min(650px,100%)!important;max-width:100%;z-index:var(--z-popover);box-shadow:var(--shadow-side)}.app-window .workspace-resizer{display:none}}
+/* The app's page where the chat was: its top bar ends with the window's own two buttons (no native ones here). */
+.app-window .app-overview-titlebar{padding-right:var(--space-4)}
+.app-window-buttons{margin-left:auto;display:flex;-webkit-app-region:no-drag}
+.app-window-buttons button{padding:0 var(--space-4);font-size:var(--fs-heading)}
+/* The app at a glance, at the head of the list. The top line sits on the counts' own four columns: the icon fills the
+   first and is square, so it is as wide as one count. A count at zero is dim; a live one takes the colour its mark has
+   on a chat's row. The head moves the window, like a title bar; its icon and counts are its controls. */
+.app-window-head{display:flex;flex-direction:column;gap:var(--space-4);padding-bottom:var(--space-5);-webkit-app-region:drag}
+.app-window-top{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-3);align-items:center;min-width:0}
+.app-window-head .saved-app-icon{width:100%;height:auto;aspect-ratio:1;margin:0;cursor:pointer;-webkit-app-region:no-drag}
+.app-window-name{grid-column:2/5;min-width:0;display:flex;flex-direction:column;gap:var(--space-1);padding-left:var(--space-2)}
+.app-window-name strong{font-size:var(--fs-list);font-weight:var(--fw-strong);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-window-name small{color:var(--muted);font-size:var(--fs-meta);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-window-push{position:absolute;right:0;top:0;display:inline-flex;align-items:center;gap:var(--space-2);color:var(--muted);font-size:var(--fs-meta)}
+.app-window-push .app-light{width:7px;height:7px;border-radius:var(--r-round)}
+.app-window-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-3)}
+.app-window-stat{display:flex;flex-direction:column;align-items:center;min-width:0;padding:var(--space-3) var(--space-2);border:1px solid var(--line);border-radius:var(--r);background:none;color:var(--muted);-webkit-app-region:no-drag}
+.app-window-stat b{font-size:var(--fs-title);font-weight:var(--fw-strong);line-height:1.25;font-variant-numeric:tabular-nums;opacity:.4}
+.app-window-stat span{max-width:100%;font-size:var(--fs-meta);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-window-stat.is-on{background:color-mix(in srgb,var(--raised) 55%,transparent);color:var(--text)}
+.app-window-stat.is-on b{opacity:1}
+.app-window-stat.is-on.is-working b{color:var(--accent)}
+.app-window-stat.is-on.is-waiting b{color:var(--warning)}
+.app-window-stat.is-on.is-updates b{color:var(--unread)}
+.app-window-stat:hover{border-color:var(--muted)}
 .chat-panes{display:flex;flex:1;min-width:0;min-height:0;position:relative}
 .primary-chat-pane{display:flex;flex:1;min-width:0;min-height:0;overflow:hidden}
 .secondary-chat-pane{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;border-left:1px solid var(--line)}

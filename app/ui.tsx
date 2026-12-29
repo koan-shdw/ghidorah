@@ -42,6 +42,7 @@ import {markWorkspaceSeen,newsText,workspaceNews,workspaceSeen} from './workspac
 import {ModelUsageTooltip} from './model-usage-tooltip';
 import {SidebarIcon} from './kit';
 import {AppOverview} from './app-overview';
+import {AppWindow} from './app-window';
 import {latestChat} from './sidebar';
 import {apiSuppliers} from './api-catalog';
 import {ApiConnectionSettings} from './api-settings';
@@ -257,9 +258,10 @@ function ChatBottom({className,state,chat,chatId,call,error,dismiss,draft,connec
   {under}
  </div>;
 }
-function SideJob({chatId,ordinary=false,embedded}:{chatId:string;ordinary?:boolean;embedded?:{close:()=>void;select:()=>void;workspace:(view:WorkspaceView)=>void;plugins:()=>void;sideChat:()=>void;
+function SideJob({chatId,ordinary=false,embedded,inApp}:{chatId:string;ordinary?:boolean;embedded?:{close:()=>void;select:()=>void;workspace:(view:WorkspaceView)=>void;plugins:()=>void;sideChat:()=>void;
  /** Opens one of this chat's agents in the main window's Workspace panel. */agent?:(id:string)=>void;
- /** A chat in a pane of the main window uses that window's Workspace panel: whether it is open on this chat, and its switch. */panelOpen?:boolean;togglePanel?:()=>void}}){
+ /** A chat in a pane of the main window uses that window's Workspace panel: whether it is open on this chat, and its switch. */panelOpen?:boolean;togglePanel?:()=>void};
+ /** The chat an app's own window shows (app-window.tsx): that window names itself, and `terminal` rises when the list asks for this chat's terminal. */inApp?:{terminal:number}}){
  const usageId=useId(),viewMode=useChatView(chatId);
  const [details,setDetails]=useState(false),[modelsOpen,setModelsOpen]=useState(false);
 
@@ -276,11 +278,14 @@ function SideJob({chatId,ordinary=false,embedded}:{chatId:string;ordinary?:boole
  const follow=useFollowOutput(scroll,[state.turns,state.tools,state.approvals]);
  useMessageReference(chatId,turns,scroll,follow.onScroll);
  useEffect(()=>watchLook(),[]);
- useWindowTitle(!embedded&&(ordinary?chat?.title:current&&modelLabel(current.model,state.claude?.models)));
+ useWindowTitle(!embedded&&!inApp&&(ordinary?chat?.title:current&&modelLabel(current.model,state.claude?.models)));
  useEffect(()=>ordinary&&!embedded?api.onOpenFile(request=>{setFileRequest(request);setWorkspaceView('files');setWorkspaceSections(false);setWorkspace(true);}):undefined,[ordinary]);
  async function openSideChat(){if(embedded){embedded.sideChat();return;}try{await call('sideChatOpen',{chatId});}catch{}}
  // Plan and Tasks are sections of the panel; the other four buttons open their tool.
  async function openWorkspace(view:WorkspaceView){if(embedded){embedded.workspace(view);return;}setWorkspaceView(view);setWorkspaceSections(view==='plan'||view==='tasks');setWorkspace(true);if(view==='terminal'&&state.defaultFolder){try{const rows=await call('terminalList',{chatId});if(!rows.length)await call('terminalOpen',{chatId});setTerminalRequest(value=>value+1);}catch{}}}
+ // In an app's own window, Open in terminal on a row of the list: once this chat has loaded, each ask opens its terminal.
+ const terminalAsked=useRef(0);
+ useEffect(()=>{if(inApp?.terminal&&inApp.terminal!==terminalAsked.current&&chat){terminalAsked.current=inApp.terminal;void openWorkspace('terminal');}},[inApp?.terminal,!!chat]);
  useEffect(()=>{if(embedded)return;const key=(event:KeyboardEvent)=>{if(!event.defaultPrevented&&!document.querySelector('dialog[open]')&&event.ctrlKey&&!event.altKey&&!event.metaKey&&(event.code==='KeyO'||ordinary&&['Backquote','Semicolon'].includes(event.code))){event.preventDefault();if(event.code==='KeyO')cycleChatView(chatId);else if(event.code==='Semicolon')void openSideChat();else void openWorkspace('terminal');}};document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key);},[ordinary,state.defaultFolder]);
  const sending=useRef(false),rowCall=useStable(call),index=useMemo(()=>rowIndex(state),[state.turns,state.tools,state.approvals,state.background]);
  const drafts=useDraftSaver((id,text)=>void call('draft',{chatId:id,text}).catch(()=>{}));
@@ -533,6 +538,7 @@ const sideChat=new URLSearchParams(location.hash.slice(1)).get('job');
 const chatWindow=new URLSearchParams(location.hash.slice(1)).get('chat');
 const agentWindow=new URLSearchParams(location.hash.slice(1)).get('agent');
 const workspaceWindow=new URLSearchParams(location.hash.slice(1)).get('workspace');
+const appWindow=new URLSearchParams(location.hash.slice(1)).get('app');
 appearance();
 window.addEventListener('storage',event=>{if(event.key==='text-size'||event.key==='ui-font')appearance();});
-createRoot(document.getElementById('root')!).render(location.hash==='#wake'?<WakeWindow/>:location.hash==='#voice'?<VoiceWindow/>:location.hash==='#voices'?<VoicesWindow/>:location.hash==='#room'?<RoomWindow/>:agentWindow?<AgentWindow id={agentWindow}/>:workspaceWindow?<WorkspaceWindow/>:sideChat?<SideJob chatId={sideChat}/>:chatWindow?<SideJob chatId={chatWindow} ordinary/>:<App/>);
+createRoot(document.getElementById('root')!).render(location.hash==='#wake'?<WakeWindow/>:location.hash==='#voice'?<VoiceWindow/>:location.hash==='#voices'?<VoicesWindow/>:location.hash==='#room'?<RoomWindow/>:agentWindow?<AgentWindow id={agentWindow}/>:workspaceWindow?<WorkspaceWindow/>:appWindow?<AppWindow appId={appWindow} chat={(id,terminal)=><SideJob key={id} chatId={id} ordinary inApp={{terminal}}/>}/>:sideChat?<SideJob chatId={sideChat}/>:chatWindow?<SideJob chatId={chatWindow} ordinary/>:<App/>);

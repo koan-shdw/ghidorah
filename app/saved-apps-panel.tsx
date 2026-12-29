@@ -17,7 +17,7 @@ type FolderEdit={action:'create'|'rename'|'remove';id?:string;name:string;appId?
 
 
 
-export function SavedAppsPanel({state,selected,select,choose,newChat,call,chatDropProps}:{chatDropProps:(id:string)=>React.HTMLAttributes<HTMLDivElement>;state:Snapshot;selected:string|null;select:(id:string|null,rename?:boolean)=>void;choose:(chatId:string)=>void;newChat:(appId:string)=>void;call:(method:string,args?:any)=>Promise<any>}){
+export function SavedAppsPanel({state,selected,select,choose,newChat,terminal,call,chatDropProps}:{chatDropProps:(id:string)=>React.HTMLAttributes<HTMLDivElement>;state:Snapshot;selected:string|null;select:(id:string|null,rename?:boolean)=>void;choose:(chatId:string)=>void;newChat:(appId:string)=>void;/** Shows a chat's terminal. */terminal:(chatId:string)=>void;call:(method:string,args?:any)=>Promise<any>}){
 
  const apps=state.savedApps||[],[collapsed,setCollapsed]=useState(()=>localStorage.getItem('saved-apps-collapsed')==='true'),[hover,setHover]=useState<{app:SavedApp;box:DOMRect}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
 
@@ -39,6 +39,7 @@ export function SavedAppsPanel({state,selected,select,choose,newChat,call,chatDr
 
  function restoreFocus(){if(returnFocus.current?.isConnected)returnFocus.current.focus();else panel.current?.querySelector<HTMLButtonElement>('[aria-label="Add saved app"]')?.focus();}
 
+ async function openIn(action:()=>Promise<any>){closeMenu();setError('');try{await action();}catch(e){setError(errorText(e));}}
  async function resetIcon(id:string){closeMenu();setBusy(true);setError('');try{await call('savedAppSave',{id,icon:''});}catch(e){setError(errorText(e));}finally{setBusy(false);}}
  function closeMenu(){hide();setMenu(null);restoreFocus();}
 
@@ -103,7 +104,10 @@ export function SavedAppsPanel({state,selected,select,choose,newChat,call,chatDr
   const chats=state.chats.filter(c=>menuApp.chatIds.includes(c.id)&&!c.archived&&!c.sideSourceId&&!c.parentChatId),busyChats=chats.filter(c=>chatState(c,state.turns)==='Working').length,asking=chats.filter(c=>chatState(c,state.turns)==='Needs input').length;
   head={mark:<span className="chat-app menu-mark"><span className="chat-app-icon" aria-hidden="true">{menuApp.icon?<img alt="" src={menuApp.icon} draggable={false}/>:<span>{menuApp.name.slice(0,2).toUpperCase()}</span>}</span></span>,title:menuApp.name,detail:[plural(chats.length,'chat'),busyChats&&busyChats+' working',asking&&asking+' needs you'].filter(Boolean).join(' · ')};
   items=bands(
-   [{label:'Open app page',icon:'card',action:()=>openPage(menuApp.id)},{label:'Rename…',icon:'rename',key:'R',action:()=>openPage(menuApp.id,true)},!!menuApp.icon&&{label:'Use initials for icon',icon:'image',action:()=>void resetIcon(menuApp.id)}],
+   [{label:'Open app page',icon:'card',action:()=>openPage(menuApp.id)},
+    // Open in, the row a chat's menu has (Koan 2026-12-29): the app in a window of its own, and its folder.
+    {label:'Open in',icon:'popout',children:[{label:'New window',icon:'popout',key:'1',action:()=>void openIn(()=>call('openAppWindow',{id:menuApp.id}))},{label:'Open in Explorer',icon:'folder',key:'2',action:()=>void openIn(()=>call('workspaceExplorer',{appId:menuApp.id}))},{label:'Open in terminal',icon:'terminal',key:'3',disabled:!chats.length,title:chats.length?"A terminal of this app's latest chat, in the app's folder":'This app has no chats yet',action:()=>void openIn(async()=>{const last=latestChat(menuApp.chatIds,state.chats,state.turns);if(!last)return;choose(last.id);await call('terminalOpen',{chatId:last.id,appId:menuApp.id});terminal(last.id);})}]},
+    {label:'Rename…',icon:'rename',key:'R',action:()=>openPage(menuApp.id,true)},!!menuApp.icon&&{label:'Use initials for icon',icon:'image',action:()=>void resetIcon(menuApp.id)}],
    [{label:'New chat for this app',icon:'plus',key:'N',action:()=>{closeMenu();newChat(menuApp.id);}}],
    [{label:'Move to folder',icon:'folder',children:[{label:'No folder · keep at top',icon:'apps',checked:!groups.some(group=>group.id===menuApp.groupId),action:()=>void moveApp(menuApp.id,null)},...groups.map(group=>({label:group.name,icon:'folder' as const,checked:menuApp.groupId===group.id,action:()=>void moveApp(menuApp.id,group.id)})),{label:'New folder…',icon:'plus',separator:true,action:()=>editFolder({action:'create',name:'',appId:menuApp.id})}]}],
    [{label:'Remove app…',icon:'trash',key:'D',danger:true,title:'Takes it out of Ghidorah. Its folder on disk and its chats are untouched.',action:()=>{hide();setMenu(null);setRemoving(menuApp.id);setError('');}}],

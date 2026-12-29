@@ -1,7 +1,7 @@
 // windows: moved out of app/main.ts unchanged (SPLIT-PLAN); module state stays in main.ts.
 import {chatActivity} from '../activity';
 import {chatFiles,findChatFile} from '../chat-files';
-import {SavedChatWindow,SavedJobWindow,SavedWorkspaceWindow,WorkspaceWindow,chatPreviews,chatWindows,claude,closingWindows,data,emit,handlers,hiddenMaximizedChats,jobWindows,previews,quitting,root,sidebar,store,win,workspaceDrafts,workspaceWindows,worktreeChanging} from '../main';
+import {SavedAppWindow,SavedChatWindow,SavedJobWindow,SavedWorkspaceWindow,WorkspaceWindow,appWindows,mainVisibleChats,voiceMainChat,chatPreviews,chatWindows,claude,closingWindows,data,emit,handlers,hiddenMaximizedChats,jobWindows,previews,quitting,root,sidebar,store,win,workspaceDrafts,workspaceWindows,worktreeChanging} from '../main';
 import {modelLabel} from '../models';
 import {readTree,workspaceTitle,workspaceViews} from '../pane-layout';
 import {removePane} from '../pane-tree';
@@ -12,7 +12,11 @@ import {readWorkspaceFile,workspacePath} from '../workspace-files';
 import {defaultFolder} from './apps';
 import {openChatLink,withOwner} from './sharing';
 import {snapshot,toolsForChats,type WindowView} from './snapshot';
-import {agentWindowActions,workspaceWindowActions} from './window-actions';
+import {agentWindowActions,appWindowActions,workspaceWindowActions} from './window-actions';
+import type {AppIdea} from '../app-watch';
+import type {AppTodo,SavedApp} from '../saved-apps';
+import {latestChat} from '../sidebar';
+import {windowState,wholeWindowState} from './snapshot';
 import {BrowserWindow,app,dialog,nativeImage,screen} from 'electron';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
@@ -99,7 +103,8 @@ export async function workspaceWindowRequest(entry:WorkspaceWindow,method:string
 export function recordClosingWindow(view:BrowserWindow,save:()=>void){if(!quitting){closingWindows.add(view);save();}}
 export function saveChatWindows(){
  if(quitting)return;
- store.put('settings',{id:'chat-windows',windows:[...chatWindows].filter(([,view])=>!view.isDestroyed()&&!closingWindows.has(view)).map(([chatId,view])=>({chatId,bounds:view.getNormalBounds(),maximized:view.isMaximized()||hiddenMaximizedChats.has(view)}))});
+ // A chat an app's window shows is saved with that window (saveAppWindows), not as a window of its own.
+ store.put('settings',{id:'chat-windows',windows:[...chatWindows].filter(([,view])=>!view.isDestroyed()&&!closingWindows.has(view)&&!appOf(view)).map(([chatId,view])=>({chatId,bounds:view.getNormalBounds(),maximized:view.isMaximized()||hiddenMaximizedChats.has(view)}))});
 }
 export function removeSavedPane(id:string){const saved=store.all<any>('settings').find(row=>row.id==='pane-layout');if(!saved?.tree)return;const tree=readTree(saved.tree,()=>true);if(tree){const next=removePane(tree,id);if(next)store.put('settings',{...saved,tree:next});}}
 export function openChatWindow(chatId:string,saved?:SavedChatWindow,hidden=false){
@@ -115,6 +120,113 @@ export function openChatWindow(chatId:string,saved?:SavedChatWindow,hidden=false
  view.on('closed',()=>{workspaceDrafts.delete(editorOwner);chatPreviews.delete(chatId);chatWindows.delete(chatId);saveChatWindows();emit();});view.on('move',saveChatWindows);view.on('resize',saveChatWindows);view.on('maximize',saveChatWindows);view.on('unmaximize',saveChatWindows);
  if(saved?.maximized){if(hidden){hiddenMaximizedChats.add(view);view.once('show',()=>{hiddenMaximizedChats.delete(view);view.maximize();});}else view.maximize();}
  saveChatWindows();emit();view.once('ready-to-show',()=>{if(!hidden)view.show();});void view.loadFile(path.join(__dirname,'index.html'),{hash:'chat='+chatId});
+}
+// An app's own window (Koan 2026-12-29: right-click an app, Open in, New window): a chat's own window with the chat
+// list beside it, showing that app's chats alone. The chat it shows is in chatWindows under this window, so every rule
+// of a chat's own window holds for it (one editor per chat, its previews, its notices); a click on another chat of the
+// list moves the window to that chat.
+/** The app whose window this is. */
+export function appOf(window:BrowserWindow){for(const [appId,entry] of appWindows)if(entry.window===window)return appId;}
+const validBounds=(rectangle:WindowBounds|undefined)=>!!rectangle&&['x','y','width','height'].every(key=>typeof rectangle[key as keyof WindowBounds]==='number'&&Number.isInteger(rectangle[key as keyof WindowBounds])&&Math.abs(rectangle[key as keyof WindowBounds])<=2147483647)&&rectangle.width>0&&rectangle.height>0;
+const appChat=(app:SavedApp|undefined,id:unknown):id is string=>typeof id==='string'&&!!app?.chatIds.includes(id)&&store.all<Chat>('chat').some(chat=>chat.id===id&&!chat.parentChatId);
+/** What an app's window shows: the shown chat as its own window gets it, the app's chats and their turns for the list
+ *  and the app's page, and the tools of the shown chat alone. */
+export function appSnapshot(appId:string,state:ReturnType<typeof snapshot>=snapshot({tools:false})):WindowView{
+ const entry=appWindows.get(appId)!,app=state.savedApps.find(row=>row.id===appId),own=new Set(app?.chatIds||[]);
+ const shown=entry.chatId&&store.find<Chat>('chat',entry.chatId)?chatSnapshot(entry.chatId,state):null,held:Chat[]=shown?.state.chats||[];
+ // The app's chats whole; the shown chat's jobs and the other chat of its handover as its own window gets them; every
+ // other chat by its name alone, for the page's Link or unlink chats.
+ const roots=state.chats.filter(chat=>!chat.parentChatId),listed=roots.filter(chat=>own.has(chat.id)),ids=new Set(listed.map(chat=>chat.id));
+ const beside=held.filter(chat=>!ids.has(chat.id)),known=new Set([...ids,...beside.map(chat=>chat.id)]);
+ const others=roots.filter(chat=>!known.has(chat.id)).map(chat=>({...chat,draft:'',attachments:undefined}));
+ // Turns of the app's chats and of their jobs (the list's marks, the page's counts) and of the shown chat.
+ const family=new Set(beside.map(chat=>chat.id));for(const chat of store.all<Chat>('chat'))if(own.has(chat.parentChatId||chat.id))family.add(chat.id);
+ const turns=state.turns.filter(turn=>family.has(turn.chatId));
+ return {state:{...state,appWindow:{appId,chatId:shown?entry.chatId:null},
+  savedApps:state.savedApps.map(row=>row.id===appId?row:{id:row.id,name:row.name,icon:row.icon,chatIds:row.chatIds,groupId:row.groupId}),
+  chats:[...listed,...beside,...others],projects:state.projects.filter(project=>[...listed,...beside].some(chat=>chat.projectId===project.id)),turns,
+  approvals:state.approvals.filter(approval=>family.has(approval.chatId)),background:shown?.state.background||[],
+  goals:state.goals.filter(goal=>own.has(goal.id)||goal.id===entry.chatId),sideAnswers:shown?.state.sideAnswers||[],workReview:[]},toolTurnIds:shown?.toolTurnIds||new Set()};
+}
+export function saveAppWindows(){
+ if(quitting)return;
+ store.put('settings',{id:'app-windows',windows:[...appWindows].filter(([,entry])=>!entry.window.isDestroyed()&&!closingWindows.has(entry.window)).map(([appId,entry])=>({appId,chatId:entry.chatId,bounds:entry.window.getNormalBounds(),maximized:entry.window.isMaximized()||hiddenMaximizedChats.has(entry.window)}))});
+}
+/** Shows one of the app's chats in its window, or none: the window then shows the app's page. */
+export function showAppChat(appId:string,chatId:string|null){
+ const entry=appWindows.get(appId)!;if(entry.chatId===chatId)return;
+ if(entry.chatId){chatPreviews.get(entry.chatId)?.closeAll();chatPreviews.delete(entry.chatId);if(chatWindows.get(entry.chatId)===entry.window)chatWindows.delete(entry.chatId);}
+ entry.chatId=chatId;
+ if(chatId){chatWindows.set(chatId,entry.window);removeSavedPane('chat:'+chatId);previews.close(chatId);chatPreviews.set(chatId,new Previews(entry.window,store,defaultFolder,[data],path.join(root,'runtime/poppler/Library/bin'),data,withOwner,openChatLink));}
+ saveAppWindows();emit();
+}
+/** Takes a chat out of the window that holds it: a chat's own window closes; an app's window stays and shows its page. */
+export function closeChatWindow(chatId:string){
+ const view=chatWindows.get(chatId);if(!view||view.isDestroyed())return;
+ const appId=appOf(view);if(!appId){view.close();return;}
+ if(workspaceDrafts.has(view.webContents.id))throw Error("Save or discard the file draft in the app's window first.");
+ showAppChat(appId,null);
+}
+// Before every refresh: an app's window follows its app. A removed app's window closes; a shown chat that was deleted or
+// unlinked from the app leaves the window.
+export function settleAppWindows(){
+ for(const [appId,entry] of appWindows){
+  if(entry.window.isDestroyed()||closingWindows.has(entry.window))continue;
+  const app=store.find<SavedApp>('saved-app',appId);
+  if(!app){entry.window.close();continue;}
+  if(entry.chatId&&!appChat(app,entry.chatId))showAppChat(appId,null);
+ }
+}
+export function openAppWindow(appId:string,saved?:SavedAppWindow,hidden=false){
+ const row=store.get<SavedApp>('saved-app',appId),existing=appWindows.get(appId);
+ if(existing&&!existing.window.isDestroyed()){if(existing.window.isMinimized())existing.window.restore();existing.window.show();existing.window.focus();return;}
+ // 1074 wide: a chat's own window (780) and the list beside it at its own width (294), so the chat is as wide as there.
+ const rectangle=validBounds(saved?.bounds)?saved!.bounds!:undefined,area=(rectangle?screen.getDisplayMatching(rectangle):screen.getPrimaryDisplay()).workArea;
+ const bounds=visibleWindowBounds(rectangle||{width:Math.min(1074,area.width),height:850},area);
+ const view=new BrowserWindow({icon:nativeImage.createFromPath(path.join(app.getAppPath(),'assets/icon.png')),...bounds,minWidth:660,minHeight:400,show:false,title:row.name,backgroundColor:'#141413',frame:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
+ const entry:{window:BrowserWindow;chatId:string|null}={window:view,chatId:null};appWindows.set(appId,entry);
+ view.webContents.setWindowOpenHandler(()=>({action:'deny'}));view.webContents.on('will-navigate',event=>event.preventDefault());
+ // The chat it opens on: the one it showed last, else the app's latest. A chat open in another window stays there, and
+ // one the main window is showing stays there too until it is picked from the list.
+ const free=(id:string)=>!chatWindows.has(id),chats=store.all<Chat>('chat'),turns=store.all<Turn>('turn');
+ const first=appChat(row,saved?.chatId)&&free(saved!.chatId!)?saved!.chatId!:saved?null:latestChat(row.chatIds.filter(id=>free(id)&&id!==voiceMainChat&&!mainVisibleChats.has(id)),chats,turns)?.id||null;
+ if(first){entry.chatId=first;chatWindows.set(first,view);removeSavedPane('chat:'+first);previews.close(first);chatPreviews.set(first,new Previews(view,store,defaultFolder,[data],path.join(root,'runtime/poppler/Library/bin'),data,withOwner,openChatLink));}
+ const editorOwner=view.webContents.id;let checkingClose=false,discardOnClose=false;
+ view.on('close',event=>{if(!quitting&&!discardOnClose&&workspaceDrafts.has(editorOwner)){event.preventDefault();if(!checkingClose){checkingClose=true;void dialog.showMessageBox(view,{type:'question',message:'This file has an unsaved draft.',detail:'Close this window and discard the file draft?',buttons:['Keep editing','Discard and close'],defaultId:0,cancelId:0}).then(result=>{checkingClose=false;if(result.response===1){discardOnClose=true;view.close();}});}}if(!event.defaultPrevented){recordClosingWindow(view,saveAppWindows);if(entry.chatId)chatPreviews.get(entry.chatId)?.closeAll();}});
+ view.on('closed',()=>{workspaceDrafts.delete(editorOwner);if(entry.chatId){chatPreviews.delete(entry.chatId);if(chatWindows.get(entry.chatId)===view)chatWindows.delete(entry.chatId);}if(appWindows.get(appId)===entry)appWindows.delete(appId);saveAppWindows();emit();});
+ view.on('move',saveAppWindows);view.on('resize',saveAppWindows);view.on('maximize',saveAppWindows);view.on('unmaximize',saveAppWindows);
+ if(saved?.maximized){if(hidden){hiddenMaximizedChats.add(view);view.once('show',()=>{hiddenMaximizedChats.delete(view);view.maximize();});}else view.maximize();}
+ saveAppWindows();emit();view.once('ready-to-show',()=>{if(!hidden)view.show();});void view.loadFile(path.join(__dirname,'index.html'),{hash:'app='+appId});
+}
+/** What an app's window asks for itself: its list and its app's page. `done:false`: the action is the shown chat's. */
+export async function appWindowRequest(appId:string,method:string,args:any,sender:number):Promise<{done:boolean;value?:any}>{
+ if(!appWindowActions.has(method))return {done:false};
+ const entry=appWindows.get(appId)!,view=entry.window,app=store.get<SavedApp>('saved-app',appId),done=(value?:any)=>({done:true,value});
+ const leave=(why:string)=>{if(entry.chatId&&workspaceDrafts.has(sender))throw Error('Save or discard the file draft before '+why+'.');};
+ if(method==='state')return done(args?.window?windowState(view,appSnapshot(appId),typeof args.rev==='number'?args.rev:undefined,false):wholeWindowState(appSnapshot(appId)));
+ if(method==='window'){if(args?.action==='close')view.close();else if(args?.action==='minimize')view.minimize();else if(args?.action==='maximize')view.isMaximized()?view.unmaximize():view.maximize();return done();}
+ if(method==='appWindowChat'){
+  if(args?.chatId===null||args?.chatId===undefined){leave("opening the app's page");showAppChat(appId,null);return done();}
+  if(!appChat(app,args.chatId))throw Error("This chat is not one of this app's.");
+  if(entry.chatId===args.chatId)return done();
+  // A chat open in another window stays that window's: it comes forward.
+  const other=chatWindows.get(args.chatId);if(other&&!other.isDestroyed()){if(other.isMinimized())other.restore();other.show();other.focus();return done({elsewhere:true});}
+  leave('opening another chat');showAppChat(appId,args.chatId);return done();
+ }
+ if(['sidebarChat','exportChat'].includes(method)){if(!appChat(app,args?.chatId))throw Error("This chat is not one of this app's.");}
+ // New window for a chat of the list: the chat this window shows leaves it first.
+ else if(method==='openChatWindow'){if(!appChat(app,args?.chatId))throw Error("This chat is not one of this app's.");if(entry.chatId===args.chatId){leave('moving this chat to its own window');showAppChat(appId,null);}openChatWindow(args.chatId);return done();}
+ // Linking: a chat of this app to any app (the list's App menu), or any chat to this app (the page's Link or unlink chats).
+ else if(method==='savedAppLink'){if(args?.id!==appId&&!appChat(app,args?.chatId))throw Error('This link belongs to another app.');}
+ else if(['sidebarGroup','sidebarSettings','workspaceExplorer'].includes(method)){}
+ // A new chat made here is this app's.
+ else if(method==='addProject')return done(await handlers.addProject({groupId:args?.groupId,appId}));
+ else if(['savedAppSave','savedAppRepositories','savedAppMap','savedAppSummarize','savedAppSummaryStop','savedAppWatchSave','savedAppWatchSuggest','savedAppWatchRun','savedAppWatchStop','savedAppWatchSeen'].includes(method)){if(args?.id!==appId)throw Error('This action belongs to another app.');}
+ else if(['savedAppTodo','savedAppIdeasStart','savedAppIdeasTodo'].includes(method)){if(args?.app!==appId)throw Error('This action belongs to another app.');}
+ else if(method==='savedAppTodoStart'){if(store.get<AppTodo>('app-todo',args?.id).appId!==appId)throw Error('This to-do belongs to another app.');}
+ else if(['savedAppIdea','savedAppIdeaOpen'].includes(method)){if(store.get<AppIdea>('app-idea',args?.id).appId!==appId)throw Error('This update belongs to another app.');}
+ else throw Error("This action is unavailable in an app's window.");
+ return done(await handlers[method](args));
 }
 // What a model job's window shows, the same way: the job's turns and the group message it answers; tools of its own turns.
 export function jobSnapshot(chatId:string,state:ReturnType<typeof snapshot>=snapshot({tools:false})):WindowView{

@@ -1,6 +1,7 @@
 // workspace handlers: moved out of app/main.ts unchanged (SPLIT-PLAN step 7); main.ts spreads them into handlers.
 import {diffReviewPrompt} from '../../diff-review';
-import {backend,browserPreviews,emit,gitOperation,handlers,managingChats,previews,sidebar,store,terminals,workspaceWindows} from '../../main';
+import {existingAppPath} from '../../app-repositories';
+import {backend,browserPreviews,data,emit,gitOperation,handlers,managingChats,previews,sidebar,store,terminals,workspaceWindows} from '../../main';
 import {redactPastedKeys} from '../../redaction';
 import type {SavedApp} from '../../saved-apps';
 import type {Chat} from '../../types';
@@ -10,7 +11,13 @@ import {projectFor,requireStableFolder,workingDirectory} from '../projects';
 import {openWorkspaceWindow} from '../windows';
 import {shell} from 'electron';
 import {createHash,randomUUID} from 'node:crypto';
+import fs from 'node:fs/promises';
 
+// An app's own folder: the first of its folders that is there, for Open in on an app (Koan 2026-12-29).
+async function appFolder(appId:unknown){
+  for(const value of store.get<SavedApp>('saved-app',String(appId)).repositories||[]){try{const folder=await existingAppPath(defaultFolder(),value,data);if((await fs.stat(folder)).isDirectory())return folder;}catch{}}
+  return null;
+}
 export const workspaceHandlers:Record<string,(args:any)=>any>={
   async previewBrowser({chatId,url,file,chatFileId}){store.get<Chat>('chat',chatId);await browserPreviews.open(chatId,url!==undefined||file!==undefined||chatFileId!==undefined?{url,file,chatFileId}:undefined);return {opened:true};},
   previewState({chatId}){store.get<Chat>('chat',chatId);return previews.state(chatId);},
@@ -33,9 +40,15 @@ export const workspaceHandlers:Record<string,(args:any)=>any>={
     if(chat.archived||managingChats.has(chatId))throw Error('Restore this chat before preparing a review.');
     const draft=redactPastedKeys(backend.scrubber.text([chat.draft,prompt].filter(Boolean).join('\n\n')));store.update<Chat>('chat',chatId,{draft,draftRevision:randomUUID()});emit();return {chatId};
   },
-  workspaceExplorer(){const folder=defaultFolder();if(!folder)throw Error('Choose the root working folder in Settings first.');return shell.openPath(folder);},
+  // With appId (an app's Open in › Open in Explorer): the app's own folder, when it has one.
+  async workspaceExplorer(args){const folder=args?.appId&&await appFolder(args.appId)||defaultFolder();if(!folder)throw Error('Choose the root working folder in Settings first.');return shell.openPath(folder);},
   terminalList({chatId}){store.get<Chat>('chat',chatId);return terminals.list(chatId);},
-  terminalOpen({chatId}){requireStableFolder();const chat=store.get<Chat>('chat',chatId);if(managingChats.has(chat.parentChatId||chatId)||chat.archived)throw Error('Restore this chat before opening a terminal.');return terminals.open(chatId,projectFor(chat).folder?workingDirectory(projectFor(chat)):workspacePath(defaultFolder()));},
+  // With appId (an app's Open in › Open in terminal): a terminal of this chat that starts in the app's own folder.
+  async terminalOpen({chatId,appId}){
+    requireStableFolder();const chat=store.get<Chat>('chat',chatId);if(managingChats.has(chat.parentChatId||chatId)||chat.archived)throw Error('Restore this chat before opening a terminal.');
+    if(appId&&!store.get<SavedApp>('saved-app',appId).chatIds.includes(chat.parentChatId||chatId))throw Error("This chat is not one of this app's.");
+    return terminals.open(chatId,appId&&await appFolder(appId)||(projectFor(chat).folder?workingDirectory(projectFor(chat)):workspacePath(defaultFolder())));
+  },
   terminalRead({chatId,id,after}){return terminals.read(chatId,id,after);},
   terminalWrite({chatId,id,data}){return terminals.write(chatId,id,data);},
   terminalResize({chatId,id,cols,rows}){return terminals.resize(chatId,id,cols,rows);},

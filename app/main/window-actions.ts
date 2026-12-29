@@ -20,6 +20,28 @@ export const chatWindow={
 };
 export const chatWindowActions=new Set([...chatWindow.ownChat,...chatWindow.free,...chatWindow.checked]);
 
+/** An app's own window (2026-12-29): the chat list of one app beside the chat it shows. These are answered by
+ *  appWindowRequest (windows.ts), each with its check there; any other action is the shown chat's, under the
+ *  chat-window lists above. */
+export const appWindow={
+ /** The window itself, and which of the app's chats it shows. */
+ own:['state','window','appWindowChat'],
+ /** Allowed when args.chatId is a chat of the window's app. */
+ appChat:['sidebarChat','exportChat','openChatWindow','savedAppLink'],
+ /** Allowed as they are: sidebar folders and the list's settings are every window's, and a new chat joins the app. */
+ free:['sidebarGroup','sidebarSettings','workspaceExplorer','addProject'],
+ /** The app's page. Allowed when the action names the window's app (or one of its to-dos or updates). */
+ ownApp:['savedAppSave','savedAppRepositories','savedAppMap','savedAppSummarize','savedAppSummaryStop','savedAppTodo','savedAppTodoStart','savedAppWatchSave','savedAppWatchSuggest','savedAppWatchRun','savedAppWatchStop','savedAppWatchSeen','savedAppIdea','savedAppIdeaOpen','savedAppIdeasStart','savedAppIdeasTodo'],
+};
+export const appWindowActions=new Set([...appWindow.own,...appWindow.appChat,...appWindow.free,...appWindow.ownApp]);
+/** Actions the chat list and the app's page also send that an app's window leaves to the main window, each with why. */
+export const appWindowNot:Record<string,string>={
+ savedAppGroup:"App folders: the Apps tiles, which an app's window does not show.",
+ savedAppRemove:'Removing an app: the Apps tiles.',
+ openAppWindow:"Opening an app's window: the Apps tiles.",
+ group:"A word in the chat list (a folder's menu), not the action.",
+};
+
 /** A model job's window (one model of a group answer). Each has its check in appRequest. */
 export const jobWindowActions=new Set(['state','window','cancelQueued','stop','draft','correctJob','openParent','shareSummary','shareToProject','chatLink','toolResult','pageOpen','backgroundStop','backgroundRefresh','approve','answer','chatFiles','chooseTurnModel']);
 /** An agent's window. Each has its check in agentWindowRequest. */

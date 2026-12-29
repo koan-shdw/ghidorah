@@ -35,6 +35,7 @@ import {openPage,pageUrl} from '../sharing';
 import {pickRoomModel} from '../../room';
 import {pendingTurn} from '../../sidebar';
 import {replyRow,stopDeadline} from '../turns';
+import {closeChatWindow} from '../windows';
 import {dialog,nativeImage,shell} from 'electron';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -125,7 +126,7 @@ export const chatsHandlers:Record<string,(args:any)=>any>={
         if(action==='delete'){
           const owners=sidebar.owned(chat.id);for(const owner of owners){await native.closeChat(owner.id);if(chat.sideSourceId){if(owner.runtimeId){await backend.rpc.request('session.close',{profile:projectFor(owner).profile,session_id:owner.runtimeId});store.update<Chat>('chat',owner.id,{runtimeId:null});}if(owner.storedId){try{await backend.rpc.request('session.delete',{profile:projectFor(owner).profile,session_id:owner.storedId});}catch(error){if((error as any).code!==4007)throw error;}}}previews.close(owner.id,true);browserPreviews.close(owner.id);chatPreviews.get(owner.id)?.close(owner.id,true);for(const [key,view] of jobWindows)if(key===owner.id||key.startsWith('agent:')&&store.all<Turn>('turn').some(turn=>turn.id===key.slice(6)&&turn.chatId===owner.id))if(!view.isDestroyed())view.close();}
           for(const entry of workspace)entry.window.close();
-          const popped=chatWindows.get(chat.id);if(popped&&!popped.isDestroyed())popped.close();
+          closeChatWindow(chat.id);
           // A worktree chat's folder is kept; the window offers to remove it.
           const worktree=projectFor(chat).worktree;sidebar.delete(chat.id);
           const blobs=new Set(store.all<{blob?:string}>('checkpoint-file').map(row=>row.blob));for(const id of store.ids('checkpoint-blob'))if(!blobs.has(id))store.remove('checkpoint-blob',id);

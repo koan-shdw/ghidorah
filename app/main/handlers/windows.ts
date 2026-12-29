@@ -1,7 +1,7 @@
 // windows handlers: moved out of app/main.ts unchanged (SPLIT-PLAN step 7); main.ts spreads them into handlers.
 import {chatWindows,checkClaude,checkCodex,requestAppExit,restartBackend,sidebar,win} from '../../main';
 import {mainSnapshot,mainWindowState,snapshot} from '../snapshot';
-import {openChatWindow,openJob} from '../windows';
+import {closeChatWindow,openAppWindow,openChatWindow,openJob} from '../windows';
 import {subscriptionLinks} from '../../subscriptions';
 import {app,Menu,shell} from 'electron';
 
@@ -11,7 +11,11 @@ export const windowsHandlers:Record<string,(args:any)=>any>={
   // With rev, the revision of the state it holds, the window gets the changes since then (LAG 2026-11-09).
   state:(args)=>args?.window?mainWindowState(typeof args.chatId==='string'?args.chatId:undefined,typeof args.rev==='number'?args.rev:undefined):mainSnapshot(snapshot({tools:false})),
   openChatWindow({chatId}){openChatWindow(chatId);},
-  openMainChat({chatId}){sidebar.root(chatId);chatWindows.get(chatId)?.close();win.show();win.focus();win.webContents.send('select-chat',chatId);},
+  // An app's own window (windows.ts): opened from the app's tile, Open in › New window.
+  openAppWindow({id}){openAppWindow(id);},
+  // Which chat an app's window shows: answered for that window by appWindowRequest, and no other window has one.
+  appWindowChat(){throw Error("Only an app's own window shows its chats this way.");},
+  openMainChat({chatId}){sidebar.root(chatId);closeChatWindow(chatId);win.show();win.focus();win.webContents.send('select-chat',chatId);},
   // From the Room: the chat's own window comes forward, or the main window shows it.
   roomOpenChat({chatId}){
     sidebar.root(chatId);const own=chatWindows.get(chatId);

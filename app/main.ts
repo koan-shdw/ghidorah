@@ -128,7 +128,7 @@ import {adoptMemories} from './main/memory';
 import {addAppTask,changeProjectMode,createApp,linkCurrentApp,listAppTasks,projectFor,requireIdleFolder,requireStableFolder,updateApp,updateAppTask,workingDirectory} from './main/projects';
 import {askApproval,forgetSentChanges,mainSnapshot,sendChangedState,sendMainState,sendState,sendWindowState,snapshot,wholeWindowState,windowState} from './main/snapshot';
 import {chatWindow,chatWindowActions,jobWindowActions} from './main/window-actions';
-import {agentSnapshot,agentWindowRequest,chatSnapshot,jobSnapshot,modelWindowHash,openChatWindow,openJob,openWorkspaceWindow,saveChatWindows,saveJobWindows,saveWorkspaceWindows,workspaceWindowRequest,workspaceWindowState} from './main/windows';
+import {agentSnapshot,agentWindowRequest,appOf,appSnapshot,appWindowRequest,openAppWindow,saveAppWindows,settleAppWindows,chatSnapshot,jobSnapshot,modelWindowHash,openChatWindow,openJob,openWorkspaceWindow,saveChatWindows,saveJobWindows,saveWorkspaceWindows,workspaceWindowRequest,workspaceWindowState} from './main/windows';
 import {changePlugin,generateContext,goalHold,pluginChangeWait,queryHistory,settleHold,sideFirst,sideRow,submitTurn} from './main/context';
 import {automaticClaude,automaticHermes,continueNative,coordinateChat,providerUrls,request,requestProjectReview,stateProviderInChat,waitingFor,wake} from './main/dispatch';
 import {anyChatBusy,hasWork,nextWatermark,reconcileReplies,releaseHermesSession,replyRow,stopDeadline,waitForMode} from './main/turns';
@@ -182,7 +182,7 @@ export function showChat(chatId?:string,turnId?:string){
  if(target.isMinimized())target.restore();target.show();target.focus();if(root)target.webContents.send('select-chat',root,turnId);
 }
 // The chats on screen in the main window: its chat and the chats in its panes (voiceFocus names them).
-let mainVisibleChats=new Set<string>();
+export let mainVisibleChats=new Set<string>();
 function notificationChatVisible(chatId:string){
  const focused=BrowserWindow.getFocusedWindow();if(!focused)return false;
  if(focused===win)return voiceMainChat===chatId||mainVisibleChats.has(chatId);
@@ -209,6 +209,9 @@ let checkingWorkspaceQuit=false,discardWorkspaceOnQuit=false;
 let checkingAppExit=false;
 export const jobWindows=new Map<string,BrowserWindow>();
 export const chatWindows=new Map<string,BrowserWindow>();
+// An app's own window, by app: the chat list of that app beside the chat it shows. The shown chat is in chatWindows
+// too, under this window, so it is that chat's one editor like any chat's own window.
+export const appWindows=new Map<string,{window:BrowserWindow;chatId:string|null}>();
 export const sideChatOpening=new Map<string,Promise<string>>();
 export const chatPreviews=new Map<string,Previews>();
 export let health:AccountHealth,healthTimer:NodeJS.Timeout|undefined;
@@ -898,7 +901,7 @@ export function emit(){
   const resets=[...health.rows().filter(row=>row.blocked&&row.reason==='limit'&&row.resetAt!==null&&row.resetAt>Date.now()).map(row=>row.resetAt!),...store.where<Turn>('turn','status','queued').filter(turn=>turn.resume&&turn.resume.at>Date.now()).map(turn=>turn.resume!.at),...carryTimes()];
   const next=resets.length?Math.min(...resets):null;
   if(next!==scheduledReset){clearTimeout(resetTimer);scheduledReset=next;if(next!==null){resetTimer=setTimeout(()=>{scheduledReset=null;emit();},Math.min(next-Date.now()+10,2147483647));resetTimer.unref();}}
-  if(updateTimer)return;updateTimer=setTimeout(()=>{updateTimer=null;if(!quitting)tellQuiet();if(!quitting)workNotifications?.scan(alwaysOn().desktopNotifications,notificationChatVisible,showWorkNotice,()=>{if(alwaysOn().questionSound&&!namespace.startsWith('Trismegistus/Test/'))shell.beep();});let shared:ReturnType<typeof snapshot>|undefined;const light=()=>shared??=snapshot({tools:false});for(const w of BrowserWindow.getAllWindows())if(!w.isDestroyed()&&!closingWindows.has(w)){if(w===voicesWindow){const voices=voicesView(),text=JSON.stringify(voices);if(text!==voicesSent){voicesSent=text;sendState(w,{voices});}continue;}if(w===roomWindow){const room=roomView(light()),text=JSON.stringify(room),known=roomApps(),next:{room?:typeof room;roomApps?:typeof known.apps}={};if(text!==roomSent){roomSent=text;next.room=room;}if(known.mark!==roomAppsSent){roomAppsSent=known.mark;next.roomApps=known.apps;}if(next.room||next.roomApps)sendState(w,next);continue;}const job=[...jobWindows].find(([,window])=>window===w)?.[0];const chat=[...chatWindows].find(([,window])=>window===w)?.[0];const workspace=[...workspaceWindows.values()].find(entry=>entry.window===w);if(w===win)sendMainState(w,light());else if(workspace)sendChangedState(w,workspaceWindowState(workspace,light()));else if(job?.startsWith('agent:'))sendChangedState(w,agentSnapshot(job.slice(6),light()));else if(job)sendWindowState(w,jobSnapshot(job,light()));else if(chat)sendWindowState(w,chatSnapshot(chat,light()));}forgetSentChanges();},32);
+  if(updateTimer)return;updateTimer=setTimeout(()=>{updateTimer=null;if(!quitting)tellQuiet();if(!quitting)workNotifications?.scan(alwaysOn().desktopNotifications,notificationChatVisible,showWorkNotice,()=>{if(alwaysOn().questionSound&&!namespace.startsWith('Trismegistus/Test/'))shell.beep();});settleAppWindows();let shared:ReturnType<typeof snapshot>|undefined;const light=()=>shared??=snapshot({tools:false});for(const w of BrowserWindow.getAllWindows())if(!w.isDestroyed()&&!closingWindows.has(w)){if(w===voicesWindow){const voices=voicesView(),text=JSON.stringify(voices);if(text!==voicesSent){voicesSent=text;sendState(w,{voices});}continue;}if(w===roomWindow){const room=roomView(light()),text=JSON.stringify(room),known=roomApps(),next:{room?:typeof room;roomApps?:typeof known.apps}={};if(text!==roomSent){roomSent=text;next.room=room;}if(known.mark!==roomAppsSent){roomAppsSent=known.mark;next.roomApps=known.apps;}if(next.room||next.roomApps)sendState(w,next);continue;}const job=[...jobWindows].find(([,window])=>window===w)?.[0];const chat=[...chatWindows].find(([,window])=>window===w)?.[0];const workspace=[...workspaceWindows.values()].find(entry=>entry.window===w);if(w===win)sendMainState(w,light());else if(workspace)sendChangedState(w,workspaceWindowState(workspace,light()));else if(job?.startsWith('agent:'))sendChangedState(w,agentSnapshot(job.slice(6),light()));else if(job)sendWindowState(w,jobSnapshot(job,light()));else if(appOf(w))sendWindowState(w,appSnapshot(appOf(w)!,light()));else if(chat)sendWindowState(w,chatSnapshot(chat,light()));}forgetSentChanges();},32);
 }
 // Outputs saved whole by earlier versions move to their own table a few rows at a time, after the window is up
 // (store.splitResults, OUTPUTS 2026-11-09): 15 rows take about 25 ms, so typing never waits; the whole pass over a
@@ -1692,6 +1695,7 @@ export type WorkspaceWindow={info:SavedWorkspaceWindow;window:BrowserWindow;prev
 export const workspaceWindows=new Map<WorkspaceView,WorkspaceWindow>();
 
 export type SavedChatWindow={chatId:string;bounds?:WindowBounds;maximized?:boolean};
+export type SavedAppWindow={appId:string;chatId?:string|null;bounds?:WindowBounds;maximized?:boolean};
 export const hiddenMaximizedChats=new WeakSet<BrowserWindow>(),closingWindows=new WeakSet<BrowserWindow>();
 export type SavedJobWindow={turnId:string;bounds?:WindowBounds;maximized?:boolean};
 function window(){
@@ -1706,8 +1710,8 @@ function window(){
   const trustedMedia=(contents:Electron.WebContents|null,url:string|undefined,mainFrame:boolean,allowWorkspace=false)=>{
     if(!contents||!mainFrame)return false;
     // The Room listens too: Talk dictates to the chat picked (Koan 2026-12-12: it was refused the microphone).
-    const voice=voiceWindow?.webContents===contents,wake=wakeWindow?.webContents===contents,room=roomWindow?.webContents===contents,chat=[...chatWindows].find(([,window])=>window.webContents===contents)?.[0],job=[...jobWindows].find(([,window])=>window.webContents===contents)?.[0],workspace=allowWorkspace?[...workspaceWindows.values()].find(entry=>entry.window.webContents===contents)?.info.view:undefined;
-    return (wake||voice||room||contents===win.webContents||!!chat||!!job&&(!job.startsWith('agent:')||allowWorkspace)||!!workspace)&&url===pathToFileURL(path.join(__dirname,'index.html')).href+(wake?'#wake':voice?'#voice':room?'#room':workspace?'#workspace='+workspace:chat?'#chat='+chat:job?'#'+modelWindowHash(job):'');
+    const voice=voiceWindow?.webContents===contents,wake=wakeWindow?.webContents===contents,room=roomWindow?.webContents===contents,appView=[...appWindows].find(([,entry])=>entry.window.webContents===contents)?.[0],chat=[...chatWindows].find(([,window])=>window.webContents===contents)?.[0],job=[...jobWindows].find(([,window])=>window.webContents===contents)?.[0],workspace=allowWorkspace?[...workspaceWindows.values()].find(entry=>entry.window.webContents===contents)?.info.view:undefined;
+    return (wake||voice||room||contents===win.webContents||!!appView||!!chat||!!job&&(!job.startsWith('agent:')||allowWorkspace)||!!workspace)&&url===pathToFileURL(path.join(__dirname,'index.html')).href+(wake?'#wake':voice?'#voice':room?'#room':workspace?'#workspace='+workspace:appView?'#app='+appView:chat?'#chat='+chat:job?'#'+modelWindowHash(job):'');
   };
   win.webContents.session.setPermissionCheckHandler((contents,permission,_origin,details)=>trustedMedia(contents,details.requestingUrl,details.isMainFrame,permission==='clipboard-sanitized-write')&&(permission==='clipboard-sanitized-write'||permission==='media'&&details.mediaType==='audio'));
   win.webContents.session.setPermissionRequestHandler((contents,permission,callback,details)=>callback(trustedMedia(contents,details.requestingUrl,details.isMainFrame,permission==='clipboard-sanitized-write')&&(permission==='clipboard-sanitized-write'||permission==='media'&&'mediaTypes' in details&&details.mediaTypes?.length===1&&details.mediaTypes[0]==='audio')));
@@ -1805,8 +1809,8 @@ app.whenReady().then(async()=>{
       return spoken?speakFor(event.sender):handlers[method](args||{});
     }
 
-    const job=[...jobWindows].find(([,window])=>window.webContents===event.sender)?.[0],chatView=[...chatWindows].find(([,window])=>window.webContents===event.sender)?.[0],workspace=[...workspaceWindows.values()].find(entry=>entry.window.webContents===event.sender),expected=pathToFileURL(path.join(__dirname,'index.html')).href+(workspace?'#workspace='+workspace.info.view:job?'#'+modelWindowHash(job):chatView?'#chat='+chatView:'');
-    if(event.senderFrame!==event.sender.mainFrame || (!workspace&&!job&&!chatView&&event.sender!==win.webContents) || event.senderFrame?.url!==expected || !(Object.hasOwn(handlers,method)||['voiceOpen','voiceFocus'].includes(method)))throw Error('Request refused');
+    const job=[...jobWindows].find(([,window])=>window.webContents===event.sender)?.[0],appView=[...appWindows].find(([,entry])=>entry.window.webContents===event.sender)?.[0],chatView=[...chatWindows].find(([,window])=>window.webContents===event.sender)?.[0],workspace=[...workspaceWindows.values()].find(entry=>entry.window.webContents===event.sender),expected=pathToFileURL(path.join(__dirname,'index.html')).href+(workspace?'#workspace='+workspace.info.view:job?'#'+modelWindowHash(job):appView?'#app='+appView:chatView?'#chat='+chatView:'');
+    if(event.senderFrame!==event.sender.mainFrame || (!workspace&&!job&&!chatView&&!appView&&event.sender!==win.webContents) || event.senderFrame?.url!==expected || !(Object.hasOwn(handlers,method)||['voiceOpen','voiceFocus'].includes(method)))throw Error('Request refused');
     if(folderChanging&&!['state','window','workspaceDraft','draft','chatLayout','paneLayout','previewState','previewLayout','terminalRead','terminalList','terminalResize','terminalWrite','stop','dictationCancel','dictationAudio','dictationFinish'].includes(method))throw Error('Wait for the working folder change to finish.');
     if(checkpointChanging&&!['state','window','workspaceDraft','draft'].includes(method))throw Error('Wait for file restoration to finish.');
     if(method==='voiceFocus'){if(event.sender!==win.webContents||typeof args?.chatId!=='string')throw Error('Request refused');const chat=store.get<Chat>('chat',args.chatId);voiceMainChat=chat.parentChatId||chat.id;mainVisibleChats=new Set(Array.isArray(args.shown)?args.shown.filter((id:unknown)=>typeof id==='string'):[]);return;}
@@ -1825,6 +1829,9 @@ app.whenReady().then(async()=>{
     if(!job&&method==='workspaceDraft'){if(typeof args?.dirty!=='boolean')throw Error('Invalid editor state.');if(args.dirty)workspaceDrafts.add(event.sender.id);else workspaceDrafts.delete(event.sender.id);return;}
     if(workspace)return workspaceWindowRequest(workspace,method,args||{});
     if(method==='workspaceWindowOpen'&&workspaceDrafts.has(event.sender.id)&&['files','changes'].includes(args?.view))throw Error('Save or discard workspace edits before moving to a window.');
+    // An app's own window: its list and its app's page are answered by appWindowRequest; anything else is the shown
+    // chat's and goes on under the chat-window rules below.
+    if(appView){const answer=await appWindowRequest(appView,method,args||{},event.sender.id);if(answer.done)return answer.value;if(!chatView){if(chatWindow.free.includes(method)&&!method.startsWith('dictation'))return handlers[method](args||{});throw Error('Open a chat in this window for this action.');}}
     const previewWindow=workspaceWindows.get('preview');
     if(!job&&(!chatView||chatView===args?.chatId)&&method.startsWith('preview')&&previewWindow&&previewWindow.info.chatId===args?.chatId){
       if(method==='previewBrowser')return handlers.previewBrowser(args);
@@ -1897,7 +1904,7 @@ app.whenReady().then(async()=>{
   ipcMain.handle('app',(event,method,args)=>timing.on?timing.timeAsync('ipc:'+method,()=>appRequest(event,method,args)):appRequest(event,method,args));
   terminals=new Terminals(()=>backend.environment(),backend.python,root);
   if(app.isPackaged&&!shareTest())app.setAsDefaultProtocolClient('trismegistus',process.execPath,[]);
-  window();{const link=process.argv.find(arg=>arg.startsWith('trismegistus://'));if(link)win.webContents.once('did-finish-load',()=>setTimeout(()=>openChatLink(link),1500));}/* ponytail: a fixed wait for the window to listen; a ready signal if it ever misses */app.on('browser-window-focus',(_event,window)=>{if(window===win||[...chatWindows.values(),...jobWindows.values(),...[...workspaceWindows.values()].map(entry=>entry.window)].includes(window))voiceFront=window;});win.on('focus',()=>void refreshAppLights());void refreshAppLights();
+  window();{const link=process.argv.find(arg=>arg.startsWith('trismegistus://'));if(link)win.webContents.once('did-finish-load',()=>setTimeout(()=>openChatLink(link),1500));}/* ponytail: a fixed wait for the window to listen; a ready signal if it ever misses */app.on('browser-window-focus',(_event,window)=>{if(window===win||[...chatWindows.values(),...jobWindows.values(),...[...appWindows.values()].map(entry=>entry.window),...[...workspaceWindows.values()].map(entry=>entry.window)].includes(window))voiceFront=window;});win.on('focus',()=>void refreshAppLights());void refreshAppLights();
   {const seen=updateSettings();if(!seen.lastSeen)store.put('settings',{id:'updates',...seen,lastSeen:app.getVersion()});
    else if(seen.lastSeen!==app.getVersion()){updateShow=unseenNotes(whatsNew as WhatsNew[],seen.lastSeen,app.getVersion()).length>0;store.put('settings',{id:'updates',...seen,lastSeen:app.getVersion()});}
    // The saved Manual came from the old default, so it becomes Automatic once; the choice stays in the update window.
@@ -1918,6 +1925,10 @@ app.whenReady().then(async()=>{
   setTimeout(()=>void addJapaneseReader(),20000).unref();
   const savedWindows=store.all<{id:string;windows?:SavedChatWindow[]}>('settings').find(row=>row.id==='chat-windows')?.windows;
   if(Array.isArray(savedWindows))for(const saved of savedWindows){if(saved&&typeof saved.chatId==='string'&&store.all<Chat>('chat').some(chat=>chat.id===saved.chatId&&!chat.parentChatId))openChatWindow(saved.chatId,saved,process.argv.includes('--hidden'));}
+  // Apps' own windows after the chats': a chat open in its own window stays there, and the app's window lists it.
+  const savedAppWindows=store.all<{id:string;windows?:SavedAppWindow[]}>('settings').find(row=>row.id==='app-windows')?.windows;
+  if(Array.isArray(savedAppWindows))for(const saved of savedAppWindows){if(saved&&typeof saved.appId==='string'&&store.all<SavedApp>('saved-app').some(entry=>entry.id===saved.appId))openAppWindow(saved.appId,saved,process.argv.includes('--hidden'));}
+  saveAppWindows();
   saveChatWindows();
   const savedJobs=store.all<any>('settings').find(row=>row.id==='job-windows')?.windows;
   if(Array.isArray(savedJobs))for(const saved of savedJobs.slice(0,64)){try{if(typeof saved?.turnId==='string')openJob(saved.turnId,saved,process.argv.includes('--hidden'));}catch(error){console.warn('Model window could not be restored:',String(error));}}
