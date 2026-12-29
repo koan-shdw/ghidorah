@@ -29,7 +29,8 @@ export function chatSnapshot(chatId:string,state:ReturnType<typeof snapshot>=sna
  // more (its draft came too, so typing in one window redrew the other).
  const own=chats.find(c=>c.id===chatId),other=state.chats.find(c=>c.id===own?.handover?.newChatId||c.handover?.newChatId===chatId);
  const beside=other&&{id:other.id,projectId:other.projectId,title:other.title,handover:other.handover,handoverFrom:other.handoverFrom,draft:'',model:other.model,effort:other.effort,runtimeId:null,storedId:null};
- // savedApps: each app's name, icon and chats, which the line of voices draws its tiles from.
+ // savedApps: each app's name, icon and chats, which the line of voices draws its tiles from and the bar its mark
+ // before the chat's name.
  return {state:{...state,savedApps:state.savedApps.map(({id,name,icon,chatIds})=>({id,name,icon,chatIds})),sidebar:undefined,chats:beside?[...chats,beside]:chats,projects:state.projects.filter(p=>chats.some(c=>c.projectId===p.id)),turns,approvals:state.approvals.filter(a=>owners.has(a.chatId)),background:state.background.filter(row=>owners.has(row.chatId)),goals:state.goals.filter(goal=>goal.id===chatId),sideAnswers:state.sideAnswers.filter(row=>owners.has(row.chatId)),workReview:[]},toolTurnIds:ids};
 }
 export function workspaceWindowState(entry:WorkspaceWindow,state:ReturnType<typeof snapshot>=snapshot({tools:false})){return {workspaceWindow:entry.info,...(['plan','tasks'].includes(entry.info.view)?{activity:chatActivity({...state,tools:toolsForChats(state,new Set([entry.info.chatId]))},entry.info.chatId)}:{}),defaultFolder:defaultFolder(),title:store.all<Chat>('chat').find(chat=>chat.id===entry.info.chatId)?.title||'Workspace'};}

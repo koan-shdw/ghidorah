@@ -317,6 +317,13 @@ progress.usage-meter.exhausted::-webkit-progress-value{background:var(--danger)}
 .side-job{height:100vh;display:flex;flex-direction:column;min-width:0}
 .job-titlebar{display:flex;align-items:center;gap:12px;padding:8px 12px;border-bottom:1px solid var(--line);-webkit-app-region:drag;font-size:var(--fs-ui);flex-shrink:0}
 .job-titlebar>span{color:var(--muted);margin-right:auto;font-size:var(--fs-meta)}
+/* The app's mark before a chat's name (chat-app-mark.tsx): the chat list's own mark at the list's size (18 px), 9 px
+   from the name as the main window's header has between its mark and its name. This bar has 12 px between its
+   parts, so the mark gives 3 px back; its +N takes the bar's background; in a window's drag bar it is its own spot,
+   so pointing at it names the app. */
+.job-titlebar>.chat-title-app{margin-right:-3px;font-size:var(--fs-list)}
+.chat-title-app{-webkit-app-region:no-drag}
+.chat-title-app .chat-app-more{background:var(--bg)}
 .job-titlebar button{-webkit-app-region:no-drag;font-size:var(--fs-heading);padding:0 8px}
 .job-titlebar .job-finished{color:var(--green);background:color-mix(in srgb,var(--green) 12%,transparent);box-shadow:0 0 12px color-mix(in srgb,var(--green) 33%,transparent);border-radius:var(--r)}
 .job-parent{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;font-size:var(--fs-meta);color:var(--muted)}
