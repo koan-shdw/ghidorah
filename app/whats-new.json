@@ -423,5 +423,11 @@
     "At the top of an app's window, its icon with four counts: Working, Needs you, To-dos and Updates. A click on Working or Needs you shows that chat, To-dos and Updates open the app's page, and a double-click on the icon opens the page.",
     "Open in on an app's tile also opens the app's folder in Explorer or in a terminal.",
     "A chat's header shows its app's icon before the chat's name, in the main window, in a chat's own window and in split view."
+  ]},
+  {"version":"0.1.80","date":"2026-12-30","notes":[
+    "The chat no longer jumps when you type while a reply runs. What Enter does shows as small text in the top right corner of the message box, with Send now beside it.",
+    "Files for your next message, errors and side answers sit above the message box, over the end of the chat, so the chat stays where it is.",
+    "While you dictate, the bars lie over the ring and Options, and the line sits on the top edge of the message box.",
+    "A model at work pulses its dot."
   ]}
 ]
