@@ -45,8 +45,8 @@ try{
  const started=Date.now();await dictate.click();await stop.waitFor();
  assert.equal(await page.getByRole('button',{name:/^(Finish|Cancel) dictation$/}).count(),0,'no tick or ✕ while listening');
  await heard(/yellow|light|squalid|nightfall|brothels/);assert.equal(await stop.isVisible(),true,'text appears while still listening');const live=Date.now()-started;
- // The waves: bars beside the buttons by default, drawn from the microphone; pictures in the dark and light themes.
- await page.locator('.composer-box.waves-bars .composer-toolbar>.dictation-waves.bars').waitFor();await drawn();
+ // The waves: bars over the chat's state by default, drawn from the microphone; pictures in the dark and light themes.
+ await page.locator('.composer-box.waves-bars .composer-toolbar>.composer-state.is-waves>.dictation-waves.bars').waitFor();await drawn();
  await picture('waves-bars-dark');await theme('light');await picture('waves-bars-light');await theme('dark');
  // The fake microphone loops the clip from wherever it is; listen until the whole phrase has been said.
  await heard(/yellow lamps?/);await heard(/light up/);

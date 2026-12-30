@@ -1,4 +1,10 @@
-.composer>.attachments{gap:14px;padding:14px 6px 12px;align-items:center}
+/* The next message's files sit small in one row above the box, over the end of the chat, so adding one never moves
+   the chat (Koan 2026-12-30). More than fit scroll sideways. */
+.composer-above>.attachments{align-self:flex-start;max-width:100%;flex-wrap:nowrap;overflow-x:auto;gap:var(--space-5);align-items:center;padding:var(--space-4) var(--space-5);border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-card)}
+.composer-above .attachment{flex:none}
+.composer-above .attachment-image{flex:0 0 52px;width:52px;height:44px;animation:none}
+.composer-above .attachment-image-preview{padding:2px;border-radius:var(--r)}
+.composer-above .attachment-image-remove{right:-6px;top:-6px;width:18px;height:18px;font-size:var(--fs-meta)}
 .attachment-image{position:relative;flex:0 0 112px;width:112px;height:94px;transform:rotate(-2deg);animation:attachment-float 6s ease-in-out infinite;--attachment-tilt:-2deg}
 .attachment-image:nth-child(even){--attachment-tilt:2deg;animation-delay:-3s}
 .attachment-image:nth-child(3n){--attachment-tilt:-1deg;animation-delay:-1.5s}

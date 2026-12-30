@@ -61,19 +61,20 @@ export function BackendStatus({state,connection}:{state:Snapshot;connection:stri
  return <div className={'backend-status '+(fine?'ready':ready?'':state.backend)} title={fine?'Connected':undefined}><StatusDot tone={tone} label={fine?'Connected':undefined}/>{fine?null:ready?connection:state.backend==='starting'?'Starting…':'Backend stopped'}</div>;
 }
 
-/** C11: the context ring shows how full the fullest window is; it opens the usage panel. */
+/** C11: the context ring shows how full the fullest window is; it opens the usage panel. Its figure is three
+ * characters wide whatever it reads (ui.css), so a growing figure never pushes a model chip onto another line. */
 function ContextRing({percent,title,open,controls,toggle}:{percent:number|null;title:string;open:boolean;controls:string;toggle:()=>void}){
  const tone=percent===null?'':percent>=90?'high':percent>=70?'warning':'normal',arc=percent===null?0:Math.min(100,percent)/100*94.2;
- return <button type="button" className="context-ring" data-pressure={tone||undefined} aria-label="Context window and usage" title={title} aria-expanded={open} aria-controls={controls} onClick={toggle}>{percent===null?<Icon name="usage"/>:<><svg className="context-ring-mark" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"/><circle cx="18" cy="18" r="15" strokeDasharray={arc.toFixed(1)+' 94.2'}/></svg><span>{Math.round(percent)}%</span></>}</button>;
+ return <button type="button" className="context-ring" data-pressure={tone||undefined} aria-label="Context window and usage" title={title} aria-expanded={open} aria-controls={controls} onClick={toggle}>{percent===null?<Icon name="usage"/>:<><svg className="context-ring-mark" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"/><circle cx="18" cy="18" r="15" strokeDasharray={arc.toFixed(1)+' 94.2'}/></svg><span>{percent>=99.5?'100':Math.round(percent)+'%'}</span></>}</button>;
 }
 
 export type DockProps={state:Snapshot;chat?:Chat;chatId:string;turns:Turn[];call:Call;usageId:string;details:boolean;setDetails:(open:boolean)=>void;refreshUsage:()=>Promise<void>;openConnections:()=>void;
  /** This chat is being written in another view (its own window or a split pane): that view reads its replies aloud. */elsewhere?:boolean};
 /** C9 to C12: what the message box carries for its chat. `left` is what the next message uses (the permission mode
- * and who answers), `right` is the chat's state (the context ring and the Options menu), and `under` is what shows
- * below the box only while it applies (the hand-off suggestion, the usage panel). The composer places the first two
- * inside its box. */
-export function chatDock(props:DockProps){return {left:<DockSetup {...props}/>,right:<DockStatus {...props}/>,under:<DockUnder {...props}/>};}
+ * and who answers), `right` is the chat's state (the context ring and the Options menu), `note` is the hand-off
+ * suggestion, a one-line note for the box's corner, and `under` is what has no height of its own (the reader, the
+ * usage panel, which opens over the chat). The composer places the first three inside its box. */
+export function chatDock(props:DockProps){return {left:<DockSetup {...props}/>,right:<DockStatus {...props}/>,note:<HandoverChip state={props.state} chat={props.chat} call={props.call}/>,under:<DockUnder {...props}/>};}
 
 /** The permission mode, then Jev and the chat's models as chips. When they do not fit on one line they wrap onto the
  * next (ui.css), so every model and whether it is picked stays in sight. */
@@ -113,7 +114,7 @@ function ChatModels({usageId,state,chatId,call,connections}:{usageId:string;stat
    const available=state.availableModels?.includes(model),{status,health}=modelStatus(state,model);
    const efforts=native?Object.fromEntries(native.efforts.map(effort=>[effort,effort==='xhigh'?'Extra high':effort[0].toUpperCase()+effort.slice(1)])):modelEfforts(model);
    const locked=chat?.lockedModel===model;
-   return <div key={model} className={'model-pill '+(lit?'selected ':'')+(locked?'locked ':'')+(running?'working':'')} draggable={!!chat} onDragStart={event=>{event.dataTransfer.setData('application/x-trismegistus-model',model);event.dataTransfer.effectAllowed='link';}} onContextMenu={event=>{event.preventDefault();if(chat)setMenu({model,x:event.clientX,y:event.clientY});}}><button aria-pressed={lit} className="model-tab" aria-describedby={usageId+'-model-usage-'+model} disabled={(!available&&!lit)||!chat} onClick={event=>void (event.ctrlKey||event.metaKey?call('modelLock',{chatId,model}):call('modelSelection',{chatId,model,selected:!picked})).catch(()=>{})}><span className={'health-dot '+health} aria-hidden="true"/>{locked&&<Icon name="pin"/>}{label(model)} <span>{running?'●':''}</span></button><ModelUsageTooltip id={usageId+'-model-usage-'+model} model={model} state={state} turns={chatTurns} pool={pool} status={status}/><ChoiceMenu label={model==='deepseek-flash'?'Thinking effort':'Thinking effort '+label(model)} value={chat?.efforts?.[model]||(model==='deepseek-flash'?chat?.effort:'high')||'high'} options={efforts} disabled={!chat} onChange={effort=>void call('effort',{chatId,model,effort})}/></div>;
+   return <div key={model} className={'model-pill '+(lit?'selected ':'')+(locked?'locked ':'')+(running?'working':'')} draggable={!!chat} onDragStart={event=>{event.dataTransfer.setData('application/x-trismegistus-model',model);event.dataTransfer.effectAllowed='link';}} onContextMenu={event=>{event.preventDefault();if(chat)setMenu({model,x:event.clientX,y:event.clientY});}}><button aria-pressed={lit} className="model-tab" aria-describedby={usageId+'-model-usage-'+model} disabled={(!available&&!lit)||!chat} onClick={event=>void (event.ctrlKey||event.metaKey?call('modelLock',{chatId,model}):call('modelSelection',{chatId,model,selected:!picked})).catch(()=>{})}><span className={'health-dot '+health} aria-hidden="true"/>{locked&&<Icon name="pin"/>}{label(model)}</button><ModelUsageTooltip id={usageId+'-model-usage-'+model} model={model} state={state} turns={chatTurns} pool={pool} status={status}/><ChoiceMenu label={model==='deepseek-flash'?'Thinking effort':'Thinking effort '+label(model)} value={chat?.efforts?.[model]||(model==='deepseek-flash'?chat?.effort:'high')||'high'} options={efforts} disabled={!chat} onChange={effort=>void call('effort',{chatId,model,effort})}/></div>;
   })}</div>
   {menu&&<Menu x={menu.x} y={Math.max(8,menu.y-(menu.model?182:110))} label={menu.model?label(menu.model)+' actions':engineLabel+' actions'} className="model-menu" items={menuItems} close={()=>setMenu(null)}/>}
  </div>;
@@ -135,12 +136,11 @@ function DockStatus({state,chat,chatId,turns,call,usageId,details,setDetails,ref
  </div>;
 }
 
-/** Under the message box: the reader that speaks finished replies (no look of its own), the hand-off suggestion while
- * it applies, and the usage panel while it is open. */
+/** With the message box: the reader that speaks finished replies (no look of its own) and the usage panel while it
+ * is open, over the chat. */
 function DockUnder({state,chat,chatId,turns,call,usageId,details,setDetails,refreshUsage,elsewhere=false}:DockProps){
  return <>
   <SpeakRepliesReader state={state} chatId={chatId} turns={turns} elsewhere={elsewhere}/>
-  <div className="dock-under"><HandoverChip state={state} chat={chat} call={call}/></div>
   {details&&<UsagePanel call={call} id={usageId} state={state} chat={chat} turns={turns} models={chat?.pool||[]} refresh={refreshUsage} close={()=>setDetails(false)}/>}
  </>;
 }

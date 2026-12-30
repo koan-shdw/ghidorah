@@ -60,8 +60,8 @@ try{
  const bubble=main.locator('.user-message.waiting');assert.match(await bubble.innerText(),/Then say one line\.[\s\S]*Waits its turn[\s\S]*Send now/);
  assert.equal(await bubble.getByRole('button',{name:'Cancel queued message',exact:true}).count(),1);
  assert.equal(await main.locator('article.turn',{has:page.locator('.user-message.waiting')}).locator('.model-label').count(),0,'a waiting message has no status line of its own');
- await box.fill('A draft while it works');assert.match(await main.locator('.correction-option').innerText(),/Enter waits its turn\. Ctrl\+Enter sends now\./);
- assert.equal(await main.locator('.composer-toolbar').getByRole('button',{name:'Send now',exact:true}).count(),1);await shot('waiting-and-draft');await box.fill('');
+ await box.fill('A draft while it works');assert.equal(await main.locator('.composer-corner>.corner-hint').innerText(),'Enter waits its turn');assert.equal(await main.locator('.correction-option').count(),0,'nothing under the box');
+ assert.equal(await main.locator('.composer-corner').getByRole('button',{name:'Send now',exact:true}).count(),1);await shot('waiting-and-draft');await box.fill('');
  await assert.rejects(call('sendNow',{chatId:hermes,id:slow}),/being answered now/);await assert.rejects(call('sendNow',{chatId:claude,id:next}),/another chat/);
  await click(bubble.getByRole('button',{name:'Send now',exact:true}));
  await pollState(page,s=>s.turns.find(t=>t.id===slow)?.status==='stopped'&&s.turns.find(t=>t.id===next)?.status==='completed',90000);
@@ -82,8 +82,8 @@ try{
  // The state answers before the window draws: wait for the switch itself.
  await page.waitForFunction(()=>document.querySelector('[aria-label="Main chat"] .kit-switch[aria-label="Send now"]')?.getAttribute('aria-pressed')==='true');
  slow=await send('SLOW_FIXTURE stream a long answer');await pollState(page,s=>(s.turns.find(t=>t.id===slow)?.text||'').length>20,60000);
- await box.fill('Enter sends this now');assert.match(await main.locator('.correction-option').innerText(),/Enter stops the reply and sends now\. Ctrl\+Enter waits its turn\./);
- assert.equal(await main.locator('.composer-toolbar').getByRole('button',{name:'Wait its turn',exact:true}).count(),1);await shot('switch-on-draft');
+ await box.fill('Enter sends this now');assert.equal(await main.locator('.composer-corner>.corner-hint').innerText(),'Enter stops the reply and sends now');
+ assert.equal(await main.locator('.composer-corner').getByRole('button',{name:'Wait its turn',exact:true}).count(),1);await shot('switch-on-draft');
  await box.press('Enter');
  state=await pollState(page,s=>s.turns.find(t=>t.id===slow)?.status==='stopped'&&s.turns.some(t=>t.chatId===hermes&&t.prompt==='Enter sends this now'&&t.status==='completed'),90000);
  assert.equal(state.turns.find(t=>t.id===slow)!.stopReason,'superseded-by-message');

@@ -64,8 +64,8 @@ main{display:flex;flex:1;min-width:0;flex-direction:column}
 .turn-error{border-left:2px solid var(--danger);padding:10px 14px;font-size:var(--fs-ui);color:var(--danger);margin-top:15px}
 .working-mark{color:var(--accent);font-size:var(--fs-display)}
 .bottom-area{max-width:850px;width:100%;margin:0 auto;padding:8px 26px 12px}
-.composer-box{container-type:inline-size;display:flex;flex-direction:column;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-xl);padding:12px}
-.composer-box textarea{display:block;width:100%;min-width:0;resize:none;min-height:44px;max-height:220px;background:transparent;border:0;outline:none;padding:2px 4px 8px;line-height:1.5}
+.composer-box{position:relative;container-type:inline-size;display:flex;flex-direction:column;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-xl);padding:12px}
+.composer-box textarea{display:block;width:100%;min-width:0;resize:none;min-height:44px;max-height:220px;background:transparent;border:0;outline:none;padding:2px max(4px,calc(var(--corner,0px) + var(--space-6))) 8px 4px;line-height:1.5}
 .composer-box textarea::placeholder{color:var(--muted)}
 /* One row inside the message box (Koan 2026-11-19): +, the mode and who answers on the left; the chat's state, the
    microphone and send on the right. */
@@ -78,7 +78,30 @@ main{display:flex;flex:1;min-width:0;flex-direction:column}
 .composer-toolbar>.send{display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;padding:6px;margin:0;border-radius:var(--r-round);background:var(--text);color:var(--bg)}
 .composer-toolbar>.send:hover{background:var(--accent)}
 .composer-toolbar>.send .sidebar-icon{width:20px;height:20px}
-.composer-box>.dictation-error{font-size:var(--fs-meta);line-height:1.4;margin:0 var(--space-2)}
+/* Nothing the message box shows may move the chat (Koan 2026-12-30). So what comes and goes lies over something:
+   one line goes in the box's top right corner, over the box; what is tall goes above the box, over the end of the
+   chat; the waves lie over the chat's state or on the box's top edge.
+   The corner: the chat's first note that applies (the engine's state, no model to answer, open in another view,
+   files being read, the hand-off suggestion), else what Enter does while a reply runs; then the button for the other
+   action. Small, dull, not selectable; only its buttons take a press. The words in the box keep clear of it: the
+   composer sets --corner to its width. */
+.composer-corner{position:absolute;top:var(--space-6);right:var(--space-6);display:flex;align-items:center;gap:var(--space-4);max-width:70%;min-height:22px;color:var(--muted);font-size:var(--fs-meta);white-space:nowrap;pointer-events:none;user-select:none}
+.composer-corner:empty{display:none}
+.composer-corner>:not(.send-other){display:flex;align-items:center;gap:var(--space-3);min-width:0;margin:0;padding:0;border:0;background:none;color:inherit;font-size:var(--fs-meta)}
+.composer-corner>:not(.send-other)>span,.composer-corner>.corner-note,.composer-corner>.corner-hint{display:block;overflow:hidden;text-overflow:ellipsis;opacity:.75}
+.composer-corner>:not(.send-other)~:not(.send-other){display:none}
+.composer-box>.composer-corner button{flex:none;min-height:0;height:22px;margin:0;font-size:var(--fs-meta);white-space:nowrap;pointer-events:auto}
+.composer-corner>:not(.handover-chip)>button,.composer-corner>.send-other{display:inline-flex;align-items:center;gap:var(--space-3);padding:0 var(--space-4);border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));border-radius:var(--r-pill);color:var(--accent)}
+.composer-corner>:not(.handover-chip)>button:hover:not(:disabled),.composer-corner>.send-other:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.composer-corner>.send-other>kbd{color:var(--muted);font:inherit}
+@container(max-width:430px){.composer-corner>.corner-hint{display:none}}
+/* Above the box: an error, a side answer, a share card, the next message's files, a microphone problem. */
+.composer-above{position:absolute;left:0;right:0;bottom:100%;z-index:var(--z-anchor);display:flex;flex-direction:column;gap:var(--space-3);padding-bottom:var(--space-4);pointer-events:none}
+.composer>.composer-above>*{margin:0;pointer-events:auto}
+.composer-above>.dictation-error{align-self:flex-end;max-width:100%;padding:var(--space-3) var(--space-5);border:1px solid var(--line);border-radius:var(--r);background:var(--surface);line-height:1.4}
+/* The chat's state keeps its room while the bars show your voice over it. */
+.composer-state{position:relative;display:flex;flex:none;align-items:center}
+.composer-state.is-waves>:not(.dictation-waves){visibility:hidden}
 /* What the next message uses: the permission mode, then Jev and the chat's models, every one in sight. It takes the
    room that is left and its chips wrap onto more lines when they do not fit; the buttons stay level with the last
    line. In a narrow box (a side chat, a split pane, a small window; .composer-box is the container) the chips take a
@@ -93,6 +116,7 @@ main{display:flex;flex:1;min-width:0;flex-direction:column}
 .dock-status{display:flex;align-items:center;gap:var(--space-1);flex:none;min-height:var(--h-lg)}
 .dock-status>.context-ring{display:inline-flex;align-items:center;gap:var(--space-2);height:var(--h);padding:0 var(--space-3);border-radius:var(--r-pill);color:var(--muted);font-size:var(--fs-meta)}
 .dock-status>.context-ring:hover,.dock-status>.context-ring[aria-expanded=true]{background:var(--raised);color:var(--text)}
+.dock-status>.context-ring>span{width:3ch;text-align:right;font-variant-numeric:tabular-nums}
 /* The Options menu's rows: a name and what it does on the left, its control on the right. */
 .chat-option{display:flex;align-items:center;justify-content:space-between;gap:var(--space-7);width:100%;min-height:var(--h-lg);padding:var(--space-2) var(--space-4);border-radius:var(--r-sm);color:var(--text);font-size:var(--fs-ui);text-align:left;white-space:nowrap}
 .kit-switch.chat-option{flex-direction:row-reverse;color:var(--text)}
@@ -102,10 +126,6 @@ button.chat-option:hover{background:var(--raised)}
 .chat-option-view>.kit-tabs{padding:var(--space-1);border:1px solid var(--line);border-radius:var(--r)}
 .chat-option-view>.kit-tabs>button{min-height:var(--h-sm)}
 .chat-options [role=alert]{padding:0 var(--space-4);color:var(--danger);font-size:var(--fs-meta);white-space:normal}
-/* Under the box: only what applies right now, such as the hand-off suggestion. */
-.dock-under{display:flex;justify-content:flex-end;padding-top:var(--space-2)}
-.dock-under:empty{display:none}
-.dock-under>.handover-chip{background:transparent}
 .model-tab{border:1px solid transparent}
 .model-tab.selected{border-color:var(--accent);background:var(--selected)}
 .model-tab.working{color:var(--green);box-shadow:inset 0 -2px var(--green)}
@@ -138,6 +158,8 @@ button.chat-option:hover{background:var(--raised)}
 .model-pill.working{box-shadow:0 0 0 1px var(--green)}
 .model-pill .model-tab{border:0;border-radius:var(--r-pill);padding:var(--space-1) var(--space-3)}
 .model-pill.working .model-tab{color:var(--green)}
+/* A chip at work pulses its dot; it gains no mark of its own, so it keeps its width. */
+.model-pill.working .health-dot{background:var(--green);animation:dictation-wait .9s ease-in-out infinite alternate}
 .model-pill.jev{margin:0;padding:0 var(--space-5)}
 .choice-menu{position:relative;font-size:var(--fs-ui)}
 .choice-menu>summary{list-style:none;cursor:pointer;border-radius:var(--r);padding:5px 8px;display:flex;gap:10px;align-items:center;user-select:none}
@@ -312,8 +334,6 @@ progress.usage-meter.exhausted::-webkit-progress-value{background:var(--danger)}
 .job-actions{display:flex;justify-content:flex-end;gap:8px;font-size:var(--fs-meta)}
 .job-actions button{color:var(--muted);padding:3px 7px}
 .job-actions button:hover{color:var(--text)}
-.correction-option{display:flex;align-items:center;justify-content:flex-end;gap:12px;color:var(--muted);font-size:var(--fs-meta);padding-top:5px}
-.correction-option button{color:var(--accent)}
 .side-job{height:100vh;display:flex;flex-direction:column;min-width:0}
 .job-titlebar{display:flex;align-items:center;gap:12px;padding:8px 12px;border-bottom:1px solid var(--line);-webkit-app-region:drag;font-size:var(--fs-ui);flex-shrink:0}
 .job-titlebar>span{color:var(--muted);margin-right:auto;font-size:var(--fs-meta)}
@@ -442,11 +462,6 @@ progress.usage-meter.exhausted::-webkit-progress-value{background:var(--danger)}
 .waiting-row>.send-now:hover{text-decoration:underline}
 .waiting-row>.waiting-remove{color:var(--muted)}
 .waiting-row>.waiting-remove:hover{color:var(--text)}
-/* Beside the send arrow while a reply runs: the action Enter does not do, with its key (Composer `other`). */
-.composer-toolbar>.send-other{display:inline-flex;align-items:center;gap:var(--space-4);flex:none;min-height:var(--h);margin:0 0 calc((var(--h-lg) - var(--h))/2);padding:0 var(--space-5);border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));border-radius:var(--r-pill);color:var(--accent);font-size:var(--fs-ui);white-space:nowrap}
-.composer-toolbar>.send-other:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 12%,transparent)}
-.composer-toolbar>.send-other:disabled{opacity:.45}
-.composer-toolbar>.send-other>kbd{padding:0 var(--space-2);border:1px solid var(--line);border-radius:var(--r-sm);color:var(--muted);font:inherit;font-size:var(--fs-meta)}
 .model-pill.locked .model-tab .sidebar-icon{width:13px;height:13px;flex-basis:13px;margin-right:4px}
 .model-pill.locked{box-shadow:inset 0 0 0 1px var(--accent)}
 .model-menu{position:fixed}
@@ -553,13 +568,14 @@ progress.usage-meter.exhausted::-webkit-progress-value{background:var(--danger)}
 .app-titlebar>span{pointer-events:none}
 .app-frame>.shell{height:auto;flex:1;min-height:0}
 .app-frame .titlebar,.app-frame .sidebar-title{-webkit-app-region:no-drag}
-/* The mic is red while it listens; the waves (dictation-waves.tsx) show your voice: bars in the bottom row, where
-   the ring and Options sit when it is quiet, or a line across the box between your words and the row. They draw in
-   the box's text colour. */
+/* The mic is red while it listens; the waves (dictation-waves.tsx) show your voice: bars in the bottom row, over
+   the ring and Options, or a line along the box's top edge. Neither takes room, so the box keeps its height. They
+   draw in the box's text colour. */
 .dictation-anchor>.dictation-trigger.recording{border-color:var(--danger);color:var(--danger);background:color-mix(in srgb,var(--danger) 7%,transparent)}
 .dictation-waves{display:block;color:var(--text);pointer-events:none}
-.composer-toolbar>.dictation-waves.bars{flex:0 1 96px;min-width:40px;height:var(--h-lg)}
-.composer-box>.dictation-waves.line{align-self:stretch;width:auto;height:30px;margin:0 var(--space-2)}
+.composer-state>.dictation-waves.bars{position:absolute;inset:0;width:100%;height:100%}
+.composer-state>.dictation-waves.bars:only-child{position:static;width:96px;height:var(--h-lg)}
+.composer-box>.dictation-waves.line{position:absolute;left:var(--r-xl);top:-15px;width:calc(100% - 2*var(--r-xl));height:30px}
 .app-titlebar .app-mark{width:25px;height:25px;display:block;object-fit:contain;flex:none}
 .app-titlebar strong{font-weight:600;pointer-events:none}
 .app-titlebar .dev-tag{padding:0 var(--space-2);border:1px solid var(--accent);border-radius:var(--r-sm);color:var(--accent);font-size:var(--fs-meta);font-weight:600;pointer-events:none}
