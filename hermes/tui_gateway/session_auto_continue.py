@@ -252,7 +252,9 @@ def _ac_try_correction(rid, session: dict, agent: Any, method: str, plain_text: 
         if receipt:
             # Local steer only queues text; register IDs before the consumer can publish its receipt.
             with session["history_lock"]:
-                if not agent.steer(plain_text, on_read=lambda: _steer_read(sid, session, list(client_ids))):
+                # A turn that has closed reads nothing more: refuse, and the caller starts the message as its own turn.
+                if not session.get("running") or not agent.steer(
+                        plain_text, on_read=lambda: _steer_read(sid, session, list(client_ids))):
                     return None
                 session.setdefault("_steer_client_ids", []).extend(client_ids)
         elif not getattr(agent, method)(plain_text):

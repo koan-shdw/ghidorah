@@ -14,7 +14,7 @@ from unittest.mock import patch
 # Never touch a real Hermes home: this runner has no conftest to sandbox it.
 os.environ["HERMES_HOME"] = tempfile.mkdtemp(prefix="hermes-test-")
 
-from agent.interrupt_control import PendingSteer
+from agent.interrupt_control import InterruptControlMixin, PendingSteer
 from tui_gateway import server
 
 
@@ -72,7 +72,8 @@ class TurnIds(unittest.TestCase):
             raise TypeError("crash mid-turn")
         unread = PendingSteer(None, "late", lambda: None)
         agent = types.SimpleNamespace(session_id="a", clear_interrupt=lambda: None, run_conversation=boom)
-        agent._drain_pending_steer = lambda: unread
+        pending = [unread]  # a drain empties the buffer, as the real one does
+        agent._drain_pending_steer = lambda: pending.pop() if pending else None
         session = _session(agent, _read_steer_client_ids=["B"], _steer_client_ids=["C"])
         server._run_prompt_submit("rid", "sid", session, "go", client_ids=["A"])
         start, complete = self._frames("message.start")[-1], self._frames("message.complete")[-1]
@@ -84,6 +85,60 @@ class TurnIds(unittest.TestCase):
         self.assertIs(type(text), str, "an unread steer goes on as plain text, never the receipt object")
         self.assertEqual(text, "late")
         self.assertEqual(_ids, ["C"], "its IDs go with it")
+
+    # 12-30: a message sent the instant a reply was stopped was accepted as a steer after the agent had returned and
+    # before the turn closed. The turn's end named it as answered though no model call read it, so the client closed
+    # it with the stopped reply and it was never answered (about 3 runs in 8 of the client's stop-and-send test).
+    def _late_steer(self, when):
+        agent = _SteerAgent()
+        session = _session(agent)
+        fired = []
+
+        def steer():
+            if not fired:
+                fired.append(server._ac_try_correction(
+                    "rid2", session, agent, "steer", "late", "steered", sid="sid", client_ids=["D"]))
+
+        def emit(*a, **k):
+            self.events.append(a)
+            if when == "after the end is sent" and a[0] == "message.complete":
+                steer()
+
+        def usage(_agent):
+            if when == "before the end is built":
+                steer()
+            return {}
+
+        with patch.object(server, "_emit", emit), patch.object(server, "_get_usage", usage), \
+                patch.object(server, "_ok", lambda rid, value: value):
+            server._run_prompt_submit("rid", "sid", session, "go", client_ids=["A"])
+            closed = server._ac_try_correction(
+                "rid3", session, agent, "steer", "too late", "steered", sid="sid", client_ids=["E"])
+        self.assertEqual(fired, [{"status": "steered"}], "the turn was still open, so the steer was accepted")
+        self.assertEqual(self._frames("message.complete")[-1]["client_ids"], ["A"], "an unread steer is not answered")
+        self.assertEqual(self.enqueued, [("late", ["D"])], "it goes on as the next turn, with its ID")
+        self.assertFalse(session["running"])
+        self.assertIsNone(closed, "a turn that has closed takes no steer: the message starts its own turn")
+        self.assertIsNone(agent._pending_steer, "nothing is left behind in the agent")
+
+    def test_a_steer_accepted_after_the_agent_returned_goes_to_the_next_turn(self):
+        self._late_steer("before the end is built")
+
+    def test_a_steer_accepted_after_the_end_was_sent_goes_to_the_next_turn(self):
+        self._late_steer("after the end is sent")
+
+
+class _SteerAgent(InterruptControlMixin):
+    """The real steer buffer and receipts on a stub agent whose model call has already returned."""
+
+    def __init__(self):
+        self.session_id, self._pending_steer, self._pending_steer_lock = "a", None, threading.Lock()
+
+    def clear_interrupt(self, *a, **k):
+        return True
+
+    def run_conversation(self, *a, **k):
+        return {"final_response": "partial", "interrupted": True}
 
 
 if __name__ == "__main__":

@@ -818,6 +818,24 @@ def _persisted_turn_receipt(st: _TurnRun, raw: Any, status: str) -> dict | None:
     return receipt
 
 
+def _hand_on_late_steer(session: dict, st: _TurnRun, *, with_ids: bool = False) -> None:
+    """A steer accepted after the agent returned, while the turn was still open, was read by no model call: pass it
+    on as the next turn, like any leftover steer, so the turn's end never names it as answered (a client closes a
+    named message with the turn; one sent the instant a reply was stopped was lost that way). ``with_ids``: the
+    turn's end is already built and the caller holds ``history_lock``, so its IDs are moved here too."""
+    late = getattr(st.agent, "_drain_pending_steer", lambda: None)()
+    if not late:
+        return
+    earlier = st.result.get("pending_steer") if isinstance(st.result, dict) else None
+    text = f"{earlier}\n{late}" if isinstance(earlier, str) and earlier.strip() else str(late)
+    if isinstance(st.result, dict):
+        st.result["pending_steer"] = text
+    else:
+        st.result = {"pending_steer": text}
+    if with_ids and (ids := session.pop("_steer_client_ids", None)):
+        session["_leftover_steer_client_ids"] = [*(session.get("_leftover_steer_client_ids") or []), *ids]
+
+
 def _answered_client_ids(session: dict, st: _TurnRun, turn_ids: list[str]) -> list[str]:
     """Every client message ID this turn answered: the ones that started it, plus steered ones it read. A steer that
     arrived after the turn's last model call is handed back as the next turn (pending_steer); its IDs go with it.
@@ -1077,9 +1095,11 @@ def _run_prompt_submit(
         st.marker_key = _record_turn_marker(session, text, auto_continue=terminal_callback is None,
             notification_category=(display_metadata or {}).get("notification_category"))
         goal_followup = None
+        handed_back = True  # False only when the turn returns nothing to its follow-ups
         try:
             prepared = _prepare_turn_input(sid, session, st, text, images)
             if prepared is None:
+                handed_back = False
                 if st.terminal_callback is not None and not st.receipt_attempted:
                     st.receipt_attempted = True
                     st.terminal_callback({
@@ -1094,6 +1114,7 @@ def _run_prompt_submit(
                 sid, session, st, text, display_kind, display_metadata)
             payload, raw, status = _complete_turn_payload(session, st, status_note, cols)
             payload["turn_id"] = turn_id
+            _hand_on_late_steer(session, st)
             if answered := _answered_client_ids(session, st, turn_client_ids):
                 payload["client_ids"] = answered
             _emit("message.complete", sid, payload)
@@ -1113,6 +1134,10 @@ def _run_prompt_submit(
             st.agent.interim_assistant_callback = None
             with session["history_lock"]:
                 session["running"] = False
+                # Steers are accepted under this lock and only while ``running``: one that came in since the end
+                # was built is the last this turn can get, and goes on with its IDs.
+                if handed_back:
+                    _hand_on_late_steer(session, st, with_ids=True)
                 session["last_active"] = time.time()
                 if not st.error_retained:
                     _clear_inflight_turn(session)
