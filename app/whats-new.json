@@ -429,5 +429,8 @@
     "Files for your next message, errors and side answers sit above the message box, over the end of the chat, so the chat stays where it is.",
     "While you dictate, the bars lie over the ring and Options, and the line sits on the top edge of the message box.",
     "A model at work pulses its dot."
+  ]},
+  {"version":"0.1.81","date":"2026-12-30","notes":[
+    "A message you send with Send now while a reply runs is always answered. Before, it could end as stopped with no answer."
   ]}
 ]
