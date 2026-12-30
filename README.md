@@ -63,7 +63,9 @@ models. Chats, keys and settings stay where they are across updates.
   with clients at a private link; their notes come back to the chat.
 - **Ask while it works.** Start a message with ?? and a side model answers from the live work, while the main model
   keeps going. A plain message sent meanwhile waits its turn; Send now on it, or Ctrl+Enter, stops the reply and
-  sends it, and a Send now switch in the chat's Options menu makes that what Enter does.
+  sends it, and a Send now switch in the chat's Options menu makes that what Enter does. While you type during a
+  reply, small text in the corner of the message box says what Enter does. Nothing the box shows moves the chat:
+  notes sit in that corner, and files, errors and side answers sit above the box.
 - **Side chats.** Side chat (Ctrl+;) opens a new chat with this one's thread as its context. Send to main chat puts a
   summary in the main chat's message box, Keep as chat keeps it, and Discard asks first.
 - **Long jobs.** Background work, goals and routines that keep running while you do something else. Agents at work
