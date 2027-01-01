@@ -432,5 +432,8 @@
   ]},
   {"version":"0.1.81","date":"2026-12-30","notes":[
     "A message you send with Send now while a reply runs is always answered. Before, it could end as stopped with no answer."
+  ]},
+  {"version":"0.1.82","date":"2027-01-01","notes":[
+    "While you dictate with the line, it is the top edge of the message box. It joins the box's outline at both corners, so the top of the box moves with your voice."
   ]}
 ]
