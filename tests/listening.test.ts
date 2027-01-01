@@ -4,7 +4,7 @@ import {once} from 'node:events';
 import http from 'node:http';
 import {WebSocketServer,type WebSocket} from 'ws';
 import {ENGINES,WAVE_STYLES,readListening} from '../app/listening';
-import {drawBars,drawLine} from '../app/dictation-waves';
+import {drawBars,linePoints} from '../app/dictation-waves';
 import {LAST_WORDS_MS,OnlineDictation,checkKey,joinWords,listenHeaders,listenUrl,readMessage,refusal} from '../app/online-dictation';
 import type {SpeechEvent} from '../app/speech-worker';
 
@@ -33,8 +33,26 @@ test('the waves draw newest on the right, louder taller, and a line that follows
  const moves=calls.filter(call=>call.startsWith('moveTo'));assert.equal(moves.length,2);
  assert.match(moves[0],/^moveTo:18,0$/,'newest bar on the right, as tall as the box');assert.match(moves[1],/^moveTo:13,13$/,'the quiet one beside it, short and centred');
  assert.equal(context.globalAlpha,1,'the fade is put back after drawing');
- calls.length=0;drawLine(context,20,30,new Array(20).fill(0),0);
- assert.ok(calls.filter(call=>call.startsWith('lineTo')).every(call=>call.endsWith(',15')),'silence is a flat line through the middle');
+});
+
+// The line is the message box's top edge (a made-up request of 2027-01-01): it meets the outline at both ends.
+test('the line lies flat in silence, follows the level, and is held to the middle row at both ends',()=>{
+ const quiet=linePoints(300,31,new Array(900).fill(0),0);
+ assert.equal(quiet.length,301,'one height for every pixel across');assert.ok(quiet.every(y=>y===15.5),'silence is a flat line on the middle row');
+ for(const now of [0,137,2000]){
+  const loud=linePoints(300,31,new Array(900).fill(1),now),far=loud.map(y=>Math.abs(y-15.5));
+  assert.equal(far[0],0,'the left end is on the middle row');assert.equal(far[300],0,'the right end is on the middle row');
+  assert.ok(Math.max(...far.slice(40,261))>12&&Math.max(...far)<=13,'away from the ends it rises and dips by up to 13 px');
+  // Over the last 40 px at each end its height eases to nothing, with no step where it meets the outline.
+  const ease=(t:number)=>t*t*(3-2*t);
+  for(let x=0;x<40;x++){assert.ok(far[x]<=13*ease(x/40)+1e-9,'eased in at '+x);assert.ok(far[300-x]<=13*ease(x/40)+1e-9,'eased out at '+(300-x));}
+  assert.ok(far[1]<.03&&far[299]<.03,'it leaves the outline level');
+ }
+ // A box narrower than two eases: the ease is half the width, and the ends still meet the outline.
+ const narrow=linePoints(50,31,new Array(900).fill(1),0);assert.equal(narrow[0],15.5);assert.equal(narrow[50],15.5);
+ // The loudness of each moment keeps its place as it moves left: newest on the right.
+ const late=linePoints(300,31,[...new Array(800).fill(0),...new Array(50).fill(1)],0).map(y=>Math.abs(y-15.5));
+ assert.ok(Math.max(...late.slice(0,200))===0&&Math.max(...late.slice(205,255))>5,'only the newest stretch, on the right, moves');
 });
 
 test('each service is asked the way its own documents say',()=>{

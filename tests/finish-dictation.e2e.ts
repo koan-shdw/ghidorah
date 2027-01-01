@@ -35,7 +35,8 @@ try{
  // The waves' canvas has ink on it; pictures go where the desktop test logs stay (a passing run's data folder is deleted).
  const drawn=()=>page.waitForFunction(()=>{const canvas=document.querySelector('.dictation-waves') as HTMLCanvasElement|null;if(!canvas?.width)return false;const pixels=canvas.getContext('2d')!.getImageData(0,0,canvas.width,canvas.height).data;for(let i=3;i<pixels.length;i+=4)if(pixels[i])return true;return false;},null,{timeout:30000});
  const pictures=path.join(root,'work','desktop-tests','pictures','finish-dictation');await fs.mkdir(pictures,{recursive:true});
- const picture=async(name:string)=>{await page.waitForTimeout(600);await page.locator('.composer-box:has(.dictation-waves)').screenshot({path:path.join(pictures,name+'.png')});};
+ // The picture takes in the strip above the box too: the line rises over the box's top edge.
+ const picture=async(name:string)=>{await page.waitForTimeout(600);const at=(await page.locator('.composer-box:has(.dictation-waves)').boundingBox())!;await page.screenshot({path:path.join(pictures,name+'.png'),clip:{x:at.x-8,y:at.y-24,width:at.width+16,height:at.height+32}});};
  const theme=(name:string)=>page.evaluate(name=>{document.documentElement.dataset.theme=name;},name);
  const heard=(pattern:RegExp)=>page.waitForFunction(source=>new RegExp(source,'i').test((document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement)?.value||''),pattern.source,{timeout:120000});
  // The microphone sits beside the send arrow, and the tick and the ✕ are gone (Koan 2026-11-19).
@@ -59,6 +60,10 @@ try{
  await box.focus();await page.keyboard.press('Control+d');await stop.waitFor();
  await page.waitForFunction(()=>(document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement).placeholder==='Listening...',null,{timeout:30000});
  await page.locator('.composer-box.waves-line>.dictation-waves.line').waitFor();assert.equal(await page.locator('.dictation-waves.bars').count(),0,'one style at a time');await drawn();
+ // The line is the box's top edge: its canvas's middle row lies on the box's top border, and at both ends the ink
+ // stays on that row (the line meets the outline there, however loud the voice is).
+ const ends=await page.evaluate(()=>{const canvas=document.querySelector('.dictation-waves.line') as HTMLCanvasElement,c=canvas.getContext('2d')!,rows:number[]=[];for(const x of [0,canvas.width-1]){const column=c.getImageData(x,0,1,canvas.height).data;for(let y=0;y<canvas.height;y++)if(column[y*4+3])rows.push(Math.abs(y-(canvas.height-1)/2));}const box=canvas.parentElement!.getBoundingClientRect(),own=canvas.getBoundingClientRect();return {inked:rows.length,far:Math.max(...rows),over:own.top+own.height/2-box.top,ratio:devicePixelRatio};});
+ assert.ok(ends.inked>0&&ends.far<=2*ends.ratio,'both ends of the line sit on the outline: '+JSON.stringify(ends));assert.equal(ends.over,.5,'the canvas\'s middle row is the box\'s top border');
  await picture('waves-line-dark');await theme('light');await picture('waves-line-light');await theme('dark');
  await call('listeningWaves',{style:'bars'});
  await page.waitForFunction(before=>(document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement).value.length>before.length,typed,{timeout:120000});

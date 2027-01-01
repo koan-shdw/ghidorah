@@ -569,13 +569,14 @@ progress.usage-meter.exhausted::-webkit-progress-value{background:var(--danger)}
 .app-frame>.shell{height:auto;flex:1;min-height:0}
 .app-frame .titlebar,.app-frame .sidebar-title{-webkit-app-region:no-drag}
 /* The mic is red while it listens; the waves (dictation-waves.tsx) show your voice: bars in the bottom row, over
-   the ring and Options, or a line along the box's top edge. Neither takes room, so the box keeps its height. They
-   draw in the box's text colour. */
+   the ring and Options, or a line that is the box's top edge. Neither takes room, so the box keeps its height. They
+   draw in the box's text colour. The line's canvas lies over the straight part of the top edge, between the two
+   corners, with its middle row on the outline's own row (16 px above the padding edge's first row, 31 px tall). */
 .dictation-anchor>.dictation-trigger.recording{border-color:var(--danger);color:var(--danger);background:color-mix(in srgb,var(--danger) 7%,transparent)}
 .dictation-waves{display:block;color:var(--text);pointer-events:none}
 .composer-state>.dictation-waves.bars{position:absolute;inset:0;width:100%;height:100%}
 .composer-state>.dictation-waves.bars:only-child{position:static;width:96px;height:var(--h-lg)}
-.composer-box>.dictation-waves.line{position:absolute;left:var(--r-xl);top:-15px;width:calc(100% - 2*var(--r-xl));height:30px}
+.composer-box>.dictation-waves.line{position:absolute;left:var(--r-xl);top:-16px;width:calc(100% - 2*var(--r-xl));height:31px}
 .app-titlebar .app-mark{width:25px;height:25px;display:block;object-fit:contain;flex:none}
 .app-titlebar strong{font-weight:600;pointer-events:none}
 .app-titlebar .dev-tag{padding:0 var(--space-2);border:1px solid var(--accent);border-radius:var(--r-sm);color:var(--accent);font-size:var(--fs-meta);font-weight:600;pointer-events:none}
