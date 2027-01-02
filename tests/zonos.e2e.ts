@@ -320,10 +320,15 @@ try{
  await room.locator('.room-stage.is-speaking').waitFor();assert.equal(await room.locator('.room-who h2').innerText(),named);
  assert.match(await room.locator('.room-read span.on').innerText(),/^Slow one\./);assert.equal(await room.locator('.room-read span.on .room-mark').count(),1,'a mark sits in the words where the picture is spoken of');
  assert.equal((await room.locator(mine+'.is-speaking .room-card-line').innerText()).trim(),'Slow one.','beside an open chat a card is its name and one line');assert.match(await room.locator('.room-summary').innerText(),/speaking/);
- const shot=room.locator('.room-pics .room-pic img');await shot.waitFor();assert.match((await shot.getAttribute('src'))!,/^tris-inline:\/\/[^/]+\/shot\.png$/);
- await room.waitForFunction(()=>(document.querySelector('.room-pics .room-pic img') as HTMLImageElement).naturalWidth>0);
- assert.equal(await room.locator('.room-pic.is-lit').count(),1,'the picture the voice has reached is lit');
- await tap('.room-pics .room-pic');await room.locator('.room-large img').waitFor();assert.match(await room.locator('.room-large figcaption').innerText(),/shot\.png · 1 of 1/);
+ // The reply's pictures float as one stack at the stage's lower right (Koan 2027-01-02): one picture is one leaf with
+ // no count, lit while the voice is at it. A press shows it large, with his answers about it under it.
+ const shot=room.locator('.room-stage .room-stack.is-stage .room-leaf img');await shot.waitFor();assert.match((await shot.getAttribute('src'))!,/^tris-inline:\/\/[^/]+\/shot\.png$/);
+ await room.waitForFunction(()=>(document.querySelector('.room-stack.is-stage img') as HTMLImageElement).naturalWidth>0);
+ assert.equal(await room.locator('.room-stack.is-stage.is-lit').count(),1,'the stack is lit while the voice is at its picture');
+ assert.deepEqual([await room.locator('.room-stack.is-stage .room-leaf').count(),await room.locator('.room-stack.is-stage>i').count(),await room.locator('.room-stack.is-side').count()],[1,0,0],'one leaf, no count, and none on the open chat\'s own card');
+ assert.ok(await room.locator('.room-stack.is-stage').evaluate(part=>{const a=part.getBoundingClientRect(),b=part.closest('.room-stage')!.getBoundingClientRect();return a.width===240&&a.height===150&&a.right<b.right&&a.bottom<b.bottom;}),'240 by 150, inside the stage');
+ await tap('.room-stack.is-stage');await room.locator('.room-stage>.room-large img').waitFor();assert.match(await room.locator('.room-large figcaption').innerText(),/shot\.png · 1 of 1/);
+ assert.deepEqual((await room.locator('.room-large-tools .room-button').allInnerTexts()).map(word=>word.trim()),['Approve','Ask for changes','Talk about it','Open in browser']);
  await tap('.room-large');assert.equal(await room.locator('.room-large').count(),0);
  await capture('#room','room-speaking');
  // Hold the line from the Room: the reply stays on the stage, paused; Carry on reads on; Skip ends it.
@@ -363,8 +368,8 @@ try{
  // A page the reply shows (Koan 2026-12-19: the Room showed only its name): live and small on its tile, large in the
  // Room, with Open in browser, which opens only a page the reply itself shows.
  assert.deepEqual(await call('lineJoin',{id:'line-page',key:'test:page',pieces:['Slow one.','Slow two.'],voice,chatId:chat.id,turnId:turn.id,pictures:[{href:'page.html',piece:0}]}),{joined:true});
- const pageTile=room.locator('.room-pics .room-pic .room-pic-page iframe');await pageTile.waitFor({state:'attached'});assert.match((await pageTile.getAttribute('src'))!,/^tris-inline:\/\/[^/]+\/page\.html$/);
- await tap('.room-pics .room-pic');const pageLarge=room.locator('.room-large.is-page iframe');await pageLarge.waitFor();
+ const pageTile=room.locator('.room-stack.is-stage .room-leaf .room-pic-page iframe');await pageTile.waitFor({state:'attached'});assert.match((await pageTile.getAttribute('src'))!,/^tris-inline:\/\/[^/]+\/page\.html$/);
+ await tap('.room-stack.is-stage');const pageLarge=room.locator('.room-large.is-page iframe');await pageLarge.waitFor();
  assert.equal(await room.locator('.room-large-tools .room-button',{hasText:'Open in browser'}).count(),1);
  await assert.rejects(room.evaluate(turnId=>window.desktop.invoke('roomOpenPreview',{turnId,href:'page.html'}),turn.id),/no longer in the chat/,'a page the reply does not show is not opened');
  await capture('#room','room-page');await room.keyboard.press('Escape');await room.locator('.room-large').waitFor({state:'detached'});
@@ -567,17 +572,49 @@ try{
   seat('made-question','Card layout','Gallery','needs',{head:'Both layouts are drawn.',asked:{text:'Try the cards on either side.',at:ago(40)},ask:{id:'made-question-ask',kind:'question',text:'Should the cards sit on the right or the left?',options:[{label:'Right',value:'Right (Recommended)'},{label:'Left',value:'Left'}],since:ago(2)}}),
   seat('made-working','Timeline panes','Frame Studio','working',{since:ago(14),doing:'Edit timeline.tsx',said:{text:'Moving the timeline into its own pane now.',turnId:'made-turn'},asked:{text:'Give the timeline its own pane and keep the clips where they are.',at:ago(14)},agents:[{name:'Layout reviewer',step:'Read pane-tree.ts',since:ago(9)},{name:'Test runner',step:'Waiting for approval',since:ago(3),waiting:true}]}),
   seat('made-speaking','Upload test','Frame Studio','quiet',{head:'All 212 tests pass.',asked:{text:'Fix the flaky upload test.',at:ago(31)}}),
-  seat('made-hand','Price table','Shop','quiet',{head:'The price table now reads the currency from the shop\'s settings instead of the browser. Three pages used the old way; all three are changed, and the totals in the basket match the ones on the invoice again.',asked:{text:'Why are the totals off by a cent?',at:ago(55)}}),
+  seat('made-hand','Price table','Shop','quiet',{head:'The price table now reads the currency from the shop\'s settings instead of the browser. Three pages used the old way; all three are changed, and the totals in the basket match the ones on the invoice again, as shop.example shows.',links:[{text:'shop.example',url:'https://shop.example/prices'}],asked:{text:'Why are the totals off by a cent on https://shop.example/basket?',at:ago(55)}}),
   seat('made-busy','Search index','Shop','working',{since:ago(1),doing:'Run the indexer',asked:{text:'Rebuild the search index and tell me how long it takes.',at:ago(1)}}),
-  seat(chat.id,named,'','quiet',{head:'Done. The update is out. Two things are still open.',face:{turnId:turn.id,href:'shot.png'},asked:{text:'How did it go?',at:ago(90)}}),
+  seat(chat.id,named,'','quiet',{head:'Done. The update is out. Two things are still open.',face:{turnId:turn.id,href:'shot.png',more:['page.html']},asked:{text:'How did it go?',at:ago(90)}}),
   seat('made-quiet','Old notes','','quiet',{}),
  ];
  const madeRow=(id:string,chatId:string,title:string,app:string,more:any={})=>({id,chatId,title,app,pieces:2,pictures:0,...more});
  await show('voice-line',{speaking:{...madeRow('made-line','made-speaking','Upload test','Frame Studio'),turnId:'',text:['All 212 tests pass.','The upload test waited on a file that was still open.'],piece:0,shown:[]},paused:null,waiting:[madeRow('made-wait','made-hand','Price table','Shop',{at:ago(4)})],aside:[],heard:[],held:false,quiet:false,turns:true,rate:1});
  await show('state',{room:{...real,chats:wall,places:{...real.places,kept:['made-ask'],muted:['made-hand']}}});
- await room.locator('.room-card').nth(7).waitFor();await room.locator('.room-card-pic img').waitFor();await room.waitForFunction(()=>(document.querySelector('.room-card-pic img') as HTMLImageElement).naturalWidth>0);
+ // What a chat's last reply has for him to look at floats off its card's corner (Koan 2027-01-02): a picture and a
+ // page are two leaves with the count 2, inside the card, under its words.
+ const pile=seatOf(chat.id)+' .room-card-look .room-stack.is-card';
+ await room.locator('.room-card').nth(7).waitFor();await room.locator(pile+' .room-leaf img').waitFor();await room.waitForFunction(()=>(document.querySelector('.room-stack.is-card img') as HTMLImageElement).naturalWidth>0);
+ await room.locator(pile+' .room-pic-page iframe').waitFor({state:'attached'});
+ assert.deepEqual([await room.locator('.room-stack').count(),await room.locator(pile+' .room-leaf').count(),await room.locator(pile+'>i').innerText()],[1,2,'2'],'only the chat with something to look at has a stack');
+ assert.ok(await room.locator(pile).evaluate(part=>{const a=part.getBoundingClientRect(),card=part.closest('.room-card')!,b=card.getBoundingClientRect(),words=card.querySelector('.room-fit')!.getBoundingClientRect(),foot=card.querySelector('.room-card-foot')!.getBoundingClientRect();return a.height>=35&&a.height<=105&&Math.abs(a.width-a.height*1.6)<1&&a.right<b.right&&a.top>=words.bottom&&a.bottom<=foot.top;}),'the stack sits between the card\'s words and its foot');
+ // A press of it is not a press of the card: it opens large over every card, the first of the two. Next shows the
+ // page. Approve tells the chat, and only what was sent is approved: with no model to send to, it stays in the stack.
+ await tap(pile);await room.locator('.room-call>.room-large img').waitFor();assert.equal(await room.locator('.room-stage').count(),0);
+ assert.match(await room.locator('.room-large figcaption').innerText(),/shot\.png · 1 of 2$/);
+ assert.deepEqual((await room.locator('.room-large-tools .room-button').allInnerTexts()).map(word=>word.trim()),['Approve','Ask for changes','Talk about it','Next','Open in browser']);
+ await capture('#room','room-wall-large');
+ await tap('.room-large-tools .room-button:nth-child(4)');await room.locator('.room-large.is-page iframe').waitFor();assert.match(await room.locator('.room-large figcaption').innerText(),/page\.html · 2 of 2$/);
+ await room.keyboard.press('ArrowRight');await room.locator('.room-large:not(.is-page) img').waitFor();
+ await tap('.room-large-tools .room-yes');await room.locator('.room-note.is-error',{hasText:'Connect an available model'}).waitFor();
+ assert.deepEqual([await room.locator('.room-large').count(),await room.locator(pile+'>i').innerText(),await room.evaluate(()=>localStorage.getItem('room-approved'))],[1,'2','[]'],'not sent, so not approved');
+ assert.ok(await room.evaluate(()=>{const note=document.querySelector('.room-note')!.getBoundingClientRect(),tools=document.querySelector('.room-large-tools')!.getBoundingClientRect();return tools.bottom<=note.top;}),'the Room\'s note comes up under the answers, not over them');
+ await capture('#room','room-wall-large-note');
+ await room.keyboard.press('Escape');await room.locator('.room-large').waitFor({state:'detached'});
  assert.deepEqual(Object.fromEntries(await room.locator('.room-card').evaluateAll(cards=>cards.map(each=>[each.getAttribute('data-chat-id')!.replace(/^(?!made-).*$/,'real'),each.className.replace(/room-card|is-picked/g,'').trim().replace(/\s+/g,' ')]))),
-  {'made-ask':'is-needs is-ask','made-question':'is-needs is-ask','made-working':'is-working','made-speaking':'is-speaking','made-hand':'is-waiting is-hand','made-busy':'is-working',real:'is-quiet','made-quiet':'is-quiet'});
+  {'made-ask':'is-needs is-ask','made-question':'is-needs is-ask','made-working':'is-working','made-speaking':'is-speaking','made-hand':'is-waiting is-hand','made-busy':'is-working',real:'is-quiet has-look','made-quiet':'is-quiet'});
+ // A chat stopped until he answers carries a question mark, one with its hand up the hand (Koan 2027-01-02).
+ const drawn=(id:string)=>room.locator('.room-card[data-chat-id="'+id+'"] .room-card-mark .room-pill path').getAttribute('d');
+ assert.deepEqual([(await drawn('made-ask'))!.startsWith('M9 9.2'),(await drawn('made-question'))!.startsWith('M9 9.2'),(await drawn('made-hand'))!.startsWith('M7 11')],[true,true,true]);
+ // Every web address in the Room is a live link (Koan 2027-01-02). A card shows its reply's address by its site,
+ // and the site is the link: a press of it asks for that address and is not a press of the card.
+ const site=room.locator(seatOf('made-hand')+' .room-q a.room-link'),pickedNow=()=>room.locator('.room-card.is-picked').getAttribute('data-chat-id');
+ assert.deepEqual([await site.innerText(),await site.getAttribute('title')],['shop.example','https://shop.example/prices']);
+ const pickedBefore=await pickedNow();await tap(seatOf('made-hand')+' .room-q a.room-link');await room.locator('.room-note.is-error',{hasText:'Choose a chat.'}).waitFor();
+ assert.deepEqual([await pickedNow(),await room.locator('.room-stage').count()],[pickedBefore,0],'the link was pressed, not its card');
+ // A dimmed card is at full strength under the pointer (Koan 2027-01-02).
+ const strength=()=>room.locator(seatOf('made-quiet')+' .room-card-foot').evaluate(part=>getComputedStyle(part).opacity);
+ await room.mouse.move(2,2);if(pickedBefore!=='made-quiet')assert.equal(await strength(),'0.55');
+ await room.locator(seatOf('made-quiet')+' .room-card-foot').hover();assert.equal(await strength(),'1');await room.mouse.move(2,2);
  assert.equal((await room.locator('.room-summary').innerText()).trim(),'2 waiting on you · 1 with news · Frame Studio speaking');
  // The cards are sorted (Koan 2026-12-28): those stopped on him, the longest first; the one speaking; the hand up;
  // those at work; then the rest. A card he moved holds its seat among them.
@@ -594,7 +631,19 @@ try{
  assert.equal(new Set(quoted.map(each=>each.size)).size,1,'every quote is one size: '+JSON.stringify(set));assert.equal(new Set(set.filter(each=>!each.quote).map(each=>each.size)).size,1,'ordinary text is one size: '+JSON.stringify(set));
  await capture('#room','room-wall-full');await room.evaluate(()=>{document.documentElement.dataset.theme='light';});await capture('#room','room-wall-full-light');
  await openChat(seatOf('made-ask'));await room.locator('.room-stage.is-ask .room-ask').waitFor();await capture('#room','room-ask-light');await room.evaluate(()=>{document.documentElement.dataset.theme='dark';});await capture('#room','room-ask');
+ // Beside an open chat, a chat with something to look at carries its stack small, after the end of its line. A press
+ // of it shows it large over the stage, and the chat that was open stays open.
+ const small=seatOf(chat.id)+'.has-look>.room-stack.is-side';await room.locator(small+' .room-leaf img').waitFor();
+ const smallAt=await room.locator(small).evaluate(part=>{const a=part.getBoundingClientRect(),card=part.closest('.room-card')!,b=card.getBoundingClientRect(),line=card.querySelector('.room-card-line')!;return {width:a.width,height:a.height,inside:a.right<b.right&&a.bottom<b.bottom&&a.top>b.top,after:line.getBoundingClientRect().right-parseFloat(getComputedStyle(line).paddingRight)<=a.left};});
+ assert.deepEqual(smallAt,{width:56,height:35,inside:true,after:true},'56 by 35 in its card, and the line ends before it');
+ assert.deepEqual([await room.locator('.room-stack.is-side').count(),await room.locator(small+'>i').innerText()],[1,'2']);
+ await tap(small);await room.locator('.room-stage>.room-large img').waitFor();assert.match(await room.locator('.room-large figcaption').innerText(),/shot\.png · 1 of 2$/);
+ assert.equal(await room.locator(seatOf('made-ask')+'.is-open').count(),1);await capture('#room','room-side-large');
+ await room.keyboard.press('Escape');await room.locator('.room-large').waitFor({state:'detached'});await room.locator('.room-stage.is-ask').waitFor();
  await tap('.room-stage .room-answer');await room.locator('.room-note.is-error',{hasText:'Choose a chat in the Room.'}).waitFor();
+ // The address in what he last said to the open chat is a link too.
+ await openChat(seatOf('made-hand'));const said=room.locator('.room-stage .room-you a.room-link');await said.waitFor();
+ assert.deepEqual([await said.innerText(),await said.getAttribute('title'),(await room.locator('.room-stage .room-you').innerText()).endsWith('?')],['https://shop.example/basket','https://shop.example/basket',true]);
  await openChat(seatOf('made-working'));await room.locator('.room-stage .room-agent').nth(1).waitFor();assert.equal(await room.locator('.room-stage .room-agent.is-waiting b').innerText(),'Test runner');await capture('#room','room-working');
  await instance.evaluate(({BrowserWindow})=>{BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('#room'))!.setSize(760,560);});await page.waitForTimeout(300);
  assert.ok(await room.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'nothing runs off the side at the narrowest width');await capture('#room','room-narrow');

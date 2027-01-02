@@ -29,6 +29,16 @@ export function spokenText(markdown:string){
  text=lines.join('\n');
  return text.length>LIMIT?text.slice(0,LIMIT-100).replace(/\s+\S*$/,'')+'. The rest is in the chat.':text;
 }
+/** The web links of a reply as spokenText words them, in order: a link by its text, a bare address by its site. So
+ * words cut from the spoken text can be given their links back (the Room's cards, Koan 2027-01-02). */
+export function spokenLinks(markdown:string){
+ const text=markdown.replace(/\r\n?/g,'\n').replace(FENCE,'\n').replace(PREVIEW,'').replace(/<!--[\s\S]*?-->/g,' ').replace(/!\[([^\]]*)\]\([^)]*\)/g,'$1'),links:{text:string;url:string}[]=[];
+ for(const found of text.matchAll(/\[([^\]]+)\]\(\s*<?([^)\s>]*)[^)]*\)|\bhttps?:\/\/(?:www\.)?([^\s/)>\]]+)[^\s)>\]]*/g)){
+  const words=(found[1]??found[3]).replace(/[*_~#|\\`]+/g,' ').replace(/\s+/g,' ').trim().replace(/[.,;:!?]+$/,''),url=(found[1]!==undefined?found[2]:found[0]).replace(/[.,;:!?]+$/,'');
+  if(words&&/^https?:\/\/\S+$/i.test(url)&&url.length<=2000)links.push({text:words,url});
+ }
+ return links.slice(0,40);
+}
 /** The pieces the voice is asked to say, in order. */
 export function spokenPieces(markdown:string){
  const sentences:string[]=[];

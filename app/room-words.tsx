@@ -6,6 +6,7 @@ import React,{useLayoutEffect,useMemo,useRef} from 'react';
 import {Marked,type RendererObject} from 'marked';
 import DOMPurify from 'dompurify';
 import {previewDirective} from './message-previews';
+import {linkParts,type RoomLink} from './room';
 
 const escape=(text:string)=>text.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]!));
 const draw:RendererObject={link({href,title,tokens}){return `<a href="#" data-room-href="${escape(href)}"${title?` title="${escape(title)}"`:''}>${this.parser.parseInline(tokens)}</a>`;},image(){return '';},html({text}){return escape(text);}};
@@ -16,6 +17,12 @@ const WORD=/[\p{L}\p{N}]+/gu;
 export function replyLinks(markdown:string){
  const found=[...markdown.matchAll(/\]\((https?:\/\/[^\s)]+)\)|\bhttps?:\/\/[^\s<>()\]"'`]+/g)].map(match=>(match[1]||match[0]).replace(/[.,;:!?]+$/,''));
  return [...new Set(found)].filter(url=>!/^https?:\/\/(?:localhost|127\.)/.test(url)).slice(0,12);
+}
+/** Plain words with their web links live (Koan 2027-01-02: every web address in the Room is a link): a card's
+ * sentence, what he asked, what a chat asks him. links: the links the words show by other words (a card's head). A
+ * press of a link is the link's alone: the card under it is neither pressed, opened nor dragged. */
+export function RoomLinks({text,links,link}:{text:string;links?:RoomLink[];link:(url:string)=>void}){
+ return <>{linkParts(text,links).map((part,index)=>typeof part==='string'?part:<a key={index} className="room-link" href="#" title={part.url} draggable={false} onPointerDown={event=>event.stopPropagation()} onDoubleClick={event=>event.stopPropagation()} onClick={event=>{event.preventDefault();event.stopPropagation();link(part.url);}}>{part.text}</a>)}</>;
 }
 /** Where each piece lies in the drawn words: [first,last] word, or null for one not found. The search runs forward,
  * so a sentence said twice lights where the voice is. A piece is found by its first words; a bare address is read by

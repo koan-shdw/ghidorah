@@ -5,8 +5,8 @@ import type {NativePluginInstall} from '../native-plugins';
 import {picker} from '../pickers';
 import {readReplyEngine} from '../reply-engines';
 import {activeAgents} from '../activity';
-import {NO_PLACES,ROOM_TILES,roomAsk,roomAsked,roomChats,roomDoing,roomLast,roomModels,roomPlaces,roomSaid,roomSince,roomWriting,stillOut,takeOut,type RoomView} from '../room';
-import {spokenPictures,spokenPieces,spokenText} from '../spoken-text';
+import {linkParts,NO_PLACES,ROOM_TILES,roomAsk,roomAsked,roomChats,roomDoing,roomLast,roomModels,roomPlaces,roomSaid,roomSince,roomWriting,stillOut,takeOut,type RoomChat,type RoomLink,type RoomView} from '../room';
+import {spokenLinks,spokenPictures,spokenPieces,spokenText} from '../spoken-text';
 import type {SavedApp} from '../saved-apps';
 import type {Approval,Chat,Snapshot,ToolCall,Turn} from '../types';
 import {chatVoices,readVoices,voiceForChat,type VoicesRow,type VoicesView} from '../voices';
@@ -39,8 +39,9 @@ export function voicesView():VoicesView{
 }
 /** What the Room is told about the chats (room.ts): the most recently used, each with its state, its voice, and its
  * models with who picks among them (a model put on select duty, else the decision engine). */
-// How a chat's last reply begins and its first picture, kept by the reply: a reply is cut into pieces once.
-const roomHeads=new Map<string,{key:string;head:string;face?:{turnId:string;href:string}}>();
+// How a chat's last reply begins, the web links in those words and the pictures and pages it shows (the first, and
+// the others), kept by the reply: a reply is cut into pieces once.
+const roomHeads=new Map<string,{key:string;head:string;links?:RoomLink[];face?:RoomChat['face']}>();
 function roomHead(chatId:string,turns:Turn[]){
  // The newest reply with any text names the entry; only a new one is cut into pieces (and passed over when it has
  // nothing a voice would read).
@@ -48,8 +49,9 @@ function roomHead(chatId:string,turns:Turn[]){
  if(held?.key===key)return held;
  const last=roomLast(turns,text=>spokenPieces(text).length>0);
  // (The first piece alone is often one short sentence, "Done.", so the head runs on over the pieces after it.)
- const picture=last.turnId?spokenPictures(last.text)[0]:undefined,head=last.turnId?spokenPieces(last.text).slice(0,6).join(' ').replace(/\s+/g,' ').trim():'';
- const next={key,head:head.length>280?head.slice(0,279).replace(/\s+\S*$/,'')+'…':head,...(picture?{face:{turnId:last.turnId,href:picture.href}}:{})};
+ const pictures=last.turnId?[...new Set(spokenPictures(last.text).map(row=>row.href))]:[],picture=pictures.length?{href:pictures[0]}:undefined,head=last.turnId?spokenPieces(last.text).slice(0,6).join(' ').replace(/\s+/g,' ').trim():'';
+ const shown=head.length>280?head.slice(0,279).replace(/\s+\S*$/,'')+'…':head,links=shown?linkParts(shown,spokenLinks(last.text)).filter((part):part is RoomLink=>typeof part!=='string'):[];
+ const next={key,head:shown,...(links.length?{links}:{}),...(picture?{face:{turnId:last.turnId,href:picture.href,...(pictures.length>1?{more:pictures.slice(1)}:{})}}:{})};
  if(roomHeads.size>200)roomHeads.clear();roomHeads.set(chatId,next);return next;
 }
 export function roomView(state:Pick<Snapshot,'chats'|'turns'|'jobChats'|'approvals'|'background'>):RoomView{
@@ -72,7 +74,7 @@ export function roomView(state:Pick<Snapshot,'chats'|'turns'|'jobChats'|'approva
  for(const turn of state.turns)byChat.get(turn.chatId)?.push(turn);
  for(const chat of chats){
   const turns=byChat.get(chat.id)!,last=roomHead(chat.id,turns),asked=roomAsked(turns);
-  if(asked)chat.asked=asked;if(last.head)chat.head=last.head;if(last.face)chat.face=last.face;
+  if(asked)chat.asked=asked;if(last.head)chat.head=last.head;if(last.links)chat.links=last.links;if(last.face)chat.face=last.face;
   if(chat.state==='quiet')continue;
   const since=roomSince(turns),reply=roomWriting(turns);if(since)chat.since=since;if(reply)chat.reply=reply;
   if(chat.state==='working'){chat.doing=roomDoing(turns,stepsOf,approvals);chat.said=roomSaid(turns,spokenText);}

@@ -19,7 +19,7 @@
 .room-summary b{color:var(--warning);font-weight:var(--fw-strong)}
 .room-opening{margin:var(--space-9);color:var(--muted)}
 .room-box{position:absolute;width:0;height:0;padding:0;border:0;opacity:0;pointer-events:none;resize:none}
-.room-call{flex:1;min-height:0;display:flex}
+.room-call{position:relative;flex:1;min-height:0;display:flex}
 
 /* The cards. On the wall each is a full card; beside an open chat each is its top and one line. */
 .room-cards.is-wall{flex:1;min-width:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(264px,1fr));grid-auto-rows:minmax(290px,1fr);gap:var(--space-6);padding:var(--space-7);overflow:hidden auto;scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}
@@ -40,8 +40,10 @@
 .room-pill{display:inline-flex;align-items:center;gap:var(--space-2);height:22px;padding:0 var(--space-4) 0 var(--space-3);border-radius:var(--r-pill);background:var(--unread);color:var(--on-overlay)}
 .room-pill.is-ask{background:var(--warning);color:var(--on-accent)}
 .room-card-body{flex:1;min-height:0;display:flex;flex-direction:column;gap:var(--space-5);padding:var(--space-1) var(--space-6) 0}
-.room-card-pic{flex:1 1 0;min-height:0;border-radius:var(--r);background:var(--bg);overflow:hidden}
-.room-card-pic img{display:block;width:100%;height:100%;object-fit:contain}
+/* The room under a wall card's words for its stack (below: .room-stack): the stack's height and the gap over and
+   under it. On a card too short for both, the words keep two lines and the stack is smaller. */
+.room-card-look{position:relative;flex:0 1 135px;min-height:0;container-type:size}
+.room-card.has-look .room-card-body>.room-fit{min-height:52px}
 /* A sentence, set one of two ways (fitAll in room-window.tsx): ordinary text top left, or, when it is short enough to
    stand alone, a quote in the middle of its box, whose size the window sets from the box's width. */
 .room-fit{position:relative;flex:1 1 0;min-width:0;min-height:0;overflow:hidden}
@@ -85,6 +87,12 @@
 .room-card.is-talk .room-card-foot,.room-card.is-talk .room-card-mark{color:var(--danger)}
 .room-card.is-picked.is-working,.room-card.is-picked.is-quiet,.room-card.is-picked.is-heard,.room-card.is-open{border-color:var(--focus-line);background:var(--current)}
 .room-card.is-picked>*,.room-card.is-open>*{opacity:1}
+/* A dimmed card under the pointer is at full strength, as the selected one is (Koan 2027-01-02, his pick: version 2 of
+   mockups/room-hover). */
+.room-card.is-quiet:hover>*,.room-card.is-heard:hover>*{opacity:1}
+/* What a dimmed card has for him to look at is not dimmed with it: its stack stays at full strength. */
+.room-card.has-look.is-quiet>.room-card-body,.room-card.has-look.is-heard>.room-card-body,.room-card.is-quiet>.room-stack,.room-card.is-heard>.room-stack{opacity:1}
+.room-card.has-look:is(.is-quiet,.is-heard):not(.is-picked,.is-open,:hover)>.room-card-body>:not(.room-card-look){opacity:.55}
 .room-card.is-dragged{opacity:.3}
 .room-card.is-drop-before::before,.room-card.is-drop-after::before{content:"";position:absolute;top:var(--space-4);bottom:var(--space-4);z-index:var(--z-raise);width:3px;border-radius:var(--r-sm);background:var(--text)}
 .room-card.is-drop-before::before{left:0}
@@ -165,8 +173,12 @@
 .room-words table{border-collapse:collapse;font-size:var(--fs-body)}
 .room-words th,.room-words td{padding:var(--space-2) var(--space-5);border:1px solid var(--line);text-align:left}
 .room-words hr{border:0;border-top:1px solid var(--line)}
-.room-words a{color:var(--info);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+/* A web link: in the drawn reply, and in plain words anywhere in the Room (RoomLinks, room-words.tsx). */
+.room-words a,a.room-link{color:var(--info);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .room-read.is-kept .room-words{opacity:.6}
+/* The kept reply under the pointer, anywhere over its chat: full strength, in the text colour (Koan 2027-01-02). */
+.room-stage:hover .room-read.is-kept{color:var(--text)}
+.room-stage:hover .room-read.is-kept .room-words,.room-stage:hover .room-read.is-kept span{opacity:1}
 .room-fit[data-quote] .room-words p{margin-bottom:.3em}
 .room-read.is-asking{color:var(--text)}
 .room-read.is-asking p{margin:0}
@@ -189,33 +201,61 @@
 .room-bar i{display:block;height:100%;border-radius:var(--r-pill);background:var(--green);transition:width .3s}
 .room-stage.is-paused .room-bar i{background:var(--muted)}
 
-/* A reply's pictures. One under the pointer grows up from its lower edge, so no edge draws back from under the pointer
-   and the lift cannot flicker. */
-.room-pics{flex:none;display:flex;gap:var(--space-7);padding-top:var(--space-2)}
-.room-pic{position:relative;display:block;flex:none;width:150px;aspect-ratio:16/10;border-radius:var(--r);background:var(--raised);box-shadow:0 0 0 1px var(--line);cursor:zoom-in;transform-origin:50% 100%;transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s}
+/* A reply's pictures and pages (Koan 2027-01-02, his pick: version 1 and 1b of notes/mockups/relevant). What a reply
+   still has for him to look at floats as a stack: its first on top, tilted and drifting, its second tilted under it,
+   and the count when there is more than one. The pointer fans the two apart. Three sizes: off a wall card's corner
+   under its words, at the stage's lower right for the reply the open chat shows, and small at the end of a side card's
+   line, where the pointer enlarges it from its lower right corner. */
+.room-stack{position:absolute;z-index:var(--z-raise);display:block;aspect-ratio:16/10;cursor:zoom-in}
+.room-leaf{position:absolute;inset:0;display:block;border:1px solid var(--line);border-radius:var(--r);background:var(--raised);box-shadow:var(--shadow-menu);overflow:hidden;transition:transform .2s cubic-bezier(.2,.8,.2,1),border-color .2s}
+.room-leaf>img{display:block;width:100%;height:100%;object-fit:cover}
+.room-leaf:not(:last-of-type){transform:rotate(-5deg) translate(-10px,4px)}
+.room-leaf:last-of-type{transform:rotate(3deg);animation:room-drift 5s ease-in-out infinite}
+@keyframes room-drift{50%{translate:0 -4px}}
+.room-stack:hover>.room-leaf,.room-stack:focus-visible>.room-leaf{border-color:var(--unread)}
+.room-stack:hover>.room-leaf:not(:last-of-type){transform:rotate(-9deg) translate(-64px,-6px)}
+.room-stack:hover>.room-leaf:last-of-type{transform:rotate(0deg) scale(1.06);animation:none}
+.room-stack.is-lit>.room-leaf{border-color:var(--green)}
+.room-stack>i{position:absolute;right:-8px;top:-10px;z-index:var(--z-raise);display:grid;place-items:center;min-width:22px;height:22px;padding:0 var(--space-2);box-sizing:border-box;border-radius:var(--r-pill);background:var(--unread);color:var(--on-overlay);font-size:var(--fs-meta);font-style:normal;font-weight:var(--fw-strong)}
+.room-stack.is-card{right:2px;bottom:var(--space-5);height:clamp(35px,100cqh - 30px,105px)}
+/* (On the stage it hangs from a line of no height, so it sits above what the chat asks and the reading bar.) */
+.room-stage-look{position:relative;flex:none;height:0;margin-top:calc(-1*var(--space-7))}
+.room-stack.is-stage{right:var(--space-6);bottom:calc(30px - var(--space-7));width:240px}
+.room-stack.is-stage:hover>.room-leaf:not(:last-of-type){transform:rotate(-9deg) translate(-96px,-8px)}
+.room-stack.is-side{right:var(--space-6);bottom:var(--space-5);width:56px;transform-origin:100% 100%;transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.room-stack.is-side:hover{transform:scale(2.1)}
+.room-stack.is-side>.room-leaf{border-radius:var(--r-sm)}
+.room-stack.is-side>.room-leaf:not(:last-of-type){transform:rotate(-6deg) translate(-4px,2px)}
+.room-stack.is-side>.room-leaf:last-of-type{transform:rotate(4deg);animation:none}
+.room-stack.is-side:hover>.room-leaf:not(:last-of-type){transform:rotate(-8deg) translate(-22px,-2px)}
+.room-stack.is-side:hover>.room-leaf:last-of-type{transform:rotate(0deg)}
+.room-stack.is-side>i{right:-6px;top:-8px;min-width:18px;height:18px}
+.room-cards.is-side .room-card.has-look .room-card-line{padding-right:80px}
+/* The one his words are about, beside them while he talks. */
+.room-pic{position:relative;display:block;flex:none;width:150px;aspect-ratio:16/10;border-radius:var(--r);background:var(--raised);box-shadow:0 0 0 1px var(--line)}
 .room-pic>img{display:block;width:100%;height:100%;border-radius:inherit;object-fit:cover}
 .room-pic-none{display:grid;place-items:center;width:100%;height:100%;padding:var(--space-4);box-sizing:border-box;color:var(--muted);font-size:var(--fs-meta);text-align:center}
-.room-pic.is-lit{box-shadow:0 0 0 2px var(--green)}
-.room-pic>em{position:absolute;left:var(--space-3);top:var(--space-3);min-width:16px;height:16px;padding:0 var(--space-2);box-sizing:border-box;border-radius:var(--r-pill);background:var(--overlay-strong);color:var(--on-overlay);font-size:var(--fs-meta);font-style:normal;font-weight:700;line-height:16px;text-align:center}
-.room-pic>small{position:absolute;left:0;right:0;bottom:0;padding:var(--space-8) var(--space-4) var(--space-3);border-radius:0 0 var(--r) var(--r);background:linear-gradient(transparent,var(--overlay-strong));color:var(--on-overlay);font-size:var(--fs-meta);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0;transition:opacity .15s}
-.room-pic-mic{position:absolute;right:var(--space-3);top:var(--space-3);width:24px;height:24px;display:grid;place-items:center;border-radius:var(--r-round);background:var(--text);color:var(--bg);cursor:pointer;opacity:0;touch-action:none;transition:opacity .15s}
-.room-pic-mic .sidebar-icon{width:14px;height:14px}
-.room-pic:hover>small,.room-pic:hover>.room-pic-mic,.room-pic:focus-visible>small,.room-pic:focus-visible>.room-pic-mic{opacity:1}
-/* Under the pointer a picture grows well up over the words, from the edge nearest it (Koan 2026-12-19: a closer look). */
-.room-pics>.room-pic:hover{z-index:var(--z-raise);transform:scale(2.2);box-shadow:0 0 0 1px var(--focus-line),var(--shadow-menu)}
-.room-pics>.room-pic:first-child{transform-origin:0 100%}
-.room-pics>.room-pic.is-lit:hover{box-shadow:0 0 0 2px var(--green),var(--shadow-menu)}
 .room-pic.is-chip{float:left;width:84px;margin:3px var(--space-6) 0 0;box-shadow:0 0 0 1px var(--danger);cursor:default}
-.room-large{position:absolute;inset:0;z-index:var(--z-anchor);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-6);padding:var(--space-7);background:color-mix(in srgb,var(--surface) 94%,transparent);cursor:zoom-out}
+/* Large, over the stage, or over every card when no chat is open, with his answers about it under it. (The room
+   left under the answers is where the Room's note comes up, which Approve itself brings: it must not cover them.) */
+.room-large{position:absolute;inset:0;z-index:var(--z-anchor);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-6);padding:var(--space-7) var(--space-7) 56px;background:color-mix(in srgb,var(--surface) 94%,transparent);cursor:zoom-out}
 .room-large figure{min-height:0;max-width:100%;margin:0;display:flex;flex-direction:column;align-items:center}
 .room-large img{min-height:0;max-width:100%;max-height:100%;border-radius:var(--r-lg);box-shadow:var(--shadow-dialog);object-fit:contain;animation:room-grow .25s cubic-bezier(.2,.8,.2,1)}
 .room-large figcaption{flex:none;margin-top:var(--space-5);color:var(--muted);font-size:var(--fs-ui);text-align:center}
 .room-large figcaption b{color:var(--text);font-weight:var(--fw-strong)}
-.room-large-tools{flex:none;display:flex;gap:var(--space-4)}
-/* A page the reply shows (Koan 2026-12-19): live, as its chat shows it. Small on its tile (a page drawn at 1200px wide,
-   shrunk to the tile), large in the Room, where it can be scrolled and clicked. */
+.room-large-tools{flex:none;display:flex;flex-wrap:wrap;justify-content:center;gap:var(--space-4);cursor:default}
+.room-large-tools .room-button{background:var(--surface)}
+.room-large-tools .room-button.room-yes{border-color:var(--green);color:var(--green)}
+.room-call>.room-large{background:var(--overlay-strong)}
+.room-call>.room-large figcaption,.room-call>.room-large figcaption b{color:var(--on-overlay)}
+/* A page the reply shows (Koan 2026-12-19): live, as its chat shows it. Small on its leaf (a page drawn at 1200px
+   wide, shrunk to the leaf), large in the Room, where it can be scrolled and clicked. */
 .room-pic-page{position:absolute;inset:0;overflow:hidden;border-radius:inherit;background:var(--bg);pointer-events:none}
-.room-pic-page>iframe{width:800%;height:800%;border:0;transform:scale(.125);transform-origin:0 0}
+.room-pic-page>iframe{width:1200px;height:750px;border:0;transform-origin:0 0}
+.room-stack.is-card .room-pic-page>iframe{transform:scale(.14)}
+.room-stack.is-stage .room-pic-page>iframe{transform:scale(.2)}
+.room-stack.is-side .room-pic-page>iframe{transform:scale(.0467)}
+.room-pic.is-chip .room-pic-page>iframe{transform:scale(.07)}
 .room-large.is-page{cursor:default}
 .room-large.is-page figure{flex:1;width:100%}
 .room-large.is-page iframe{flex:1;width:100%;min-height:0;border:0;border-radius:var(--r-lg);background:var(--bg);box-shadow:var(--shadow-dialog);animation:room-grow .25s cubic-bezier(.2,.8,.2,1)}
@@ -274,4 +314,4 @@
  .room-foot>.room-tools.is-end{grid-column:3}
  .room-note{bottom:calc(96px + var(--space-6))}
 }
-@media(prefers-reduced-motion:reduce){.room-q.is-live::after,.room-said.is-live::after,.room-large img,.room-large iframe,.room-doing>i{animation:none}.room-pic,.room-card{transition:none}}
+@media(prefers-reduced-motion:reduce){.room-q.is-live::after,.room-said.is-live::after,.room-large img,.room-large iframe,.room-doing>i,.room-leaf:last-of-type{animation:none}.room-stack,.room-leaf,.room-card{transition:none}}

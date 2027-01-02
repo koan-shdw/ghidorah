@@ -15,18 +15,21 @@ import {DictationWaves} from './dictation-waves';
 import {Button,Icon,Menu,type ButtonWord,type MenuHead,type MenuItem} from './kit';
 import {watchLook} from './look';
 import {bands} from './menu-grammar';
-import {modelSummary,roomTiles,type RoomAsk,type RoomOption,type RoomTile,type RoomView} from './room';
+import {lookKey,modelSummary,roomLooks,roomTiles,type RoomAsk,type RoomOption,type RoomTile,type RoomView} from './room';
 import type {SavedApp} from './saved-apps';
 import {speaker} from './speaker';
 import {RATES,type LinePicture,type LineSpoken} from './voice-line';
-import {replyLinks,RoomWords} from './room-words';
+import {replyLinks,RoomLinks,RoomWords} from './room-words';
 import {LineTile,LineWave,useLine} from './voice-line-ui';
 import './room.css';
 
 const api=window.desktop;
 type Apps=Pick<SavedApp,'name'|'icon'|'chatIds'>[];
 type Shown={url:string;name:string;kind:'image'|'html'};
-type Talk={chatId:string;picture:{name:string;number:number;url:string}|null};
+// picture: the picture or page of a reply his words are about (page: it is a page; change: he asks for changes to it).
+type Talk={chatId:string;picture:{name:string;number:number;url:string;page?:boolean;change?:boolean}|null};
+// The picture or page open large: the chat and the reply it belongs to.
+type Large={chatId:string;turnId:string;href:string};
 // What he said that has not gone: kept by Stop (or by a dictation that ended by itself, or a send that was refused)
 // on the Talk bar until he sends or discards it. Talking again adds to it.
 type Unsent={to:Talk;text:string};
@@ -91,7 +94,9 @@ export function RoomWindow(){
  const line=useLine();
  const [room,setRoom]=useState<RoomView|null>(null),[apps,setApps]=useState<Apps>([]),[note,setNote]=useState(''),[error,setError]=useState('');
  // target: the chat pressed last. open: the chat open beside the wall ('' for the wall alone).
- const [target,setTarget]=useState(''),[open,setOpen]=useState(''),[talk,setTalk]=useState<Talk|null>(null),[words,setWords]=useState(''),[large,setLarge]=useState<string|null>(null);
+ const [target,setTarget]=useState(''),[open,setOpen]=useState(''),[talk,setTalk]=useState<Talk|null>(null),[words,setWords]=useState(''),[large,setLarge]=useState<Large|null>(null);
+ // approved: the pictures and pages he approved (each as lookKey): they have left their stack. Kept by the window.
+ const [approved,setApproved]=useState<string[]>(()=>{try{const list=JSON.parse(localStorage.getItem('room-approved')||'[]');return Array.isArray(list)?list.filter(each=>typeof each==='string'):[];}catch{return [];}}),approving=useRef(false);
  // held: the press of Talk has lasted long enough to be a hold. ending: he has finished talking, and once the last
  // words are in they are sent or kept.
  const [unsent,setUnsent]=useState<Unsent|null>(null),[held,setHeld]=useState(false),[ending,setEnding]=useState<''|'send'|'keep'>(''),[attach,setAttach]=useState<{from:string;to:string}|null>(null),[drag,setDrag]=useState<Drag|null>(null);
@@ -200,20 +205,28 @@ export function RoomWindow(){
  // pieces of it (else its pieces are shown as they are read); stageLinks: its web links.
  const markdown=staged&&last&&last.chatId===staged.chatId&&last.turnId===staged.turnId&&last.pieces.length===staged.text.length&&last.pieces.every((piece,index)=>piece===staged.text[index])?last.text||'':'',stageLinks=markdown?replyLinks(markdown):[];
 
- // Pictures: those of the reply the open chat shows, and the first picture of each card's last reply. Each is asked
- // for once, by the message it belongs to.
+ // Pictures and pages (Koan 2027-01-02, his pick: version 1 and 1b of notes/mockups/relevant): what a reply still
+ // has for him to look at floats as a stack, on the stage for the reply the open chat shows and on its card for each
+ // chat's last reply. One he approved, or one that could not be read, is not in it.
  const pictures:LinePicture[]=staged?.shown||[];
- const faces=tiles.filter(tile=>tile.face).map(tile=>tile.face!.turnId+' '+tile.face!.href).join('\n');
+ const looksOf=(turnId:string|undefined,hrefs:string[])=>roomLooks(turnId,hrefs,approved).filter(href=>shown[lookKey(turnId!,href)]!==null);
+ const stageAll=pictures.map(row=>row.href),stageLooks=looksOf(staged?.turnId,stageAll);
+ const cardAll=(tile?:RoomTile)=>tile?.face?[tile.face.href,...(tile.face.more||[])]:[],cardLooks=(tile?:RoomTile)=>looksOf(tile?.face?.turnId,cardAll(tile));
+ // large: the one open large, among those its reply still has (the staged reply's, or its chat's last reply's).
+ const largeTile=large?tiles.find(tile=>tile.id===large.chatId):undefined,largeOwn=!!large&&!!staged&&staged.chatId===large.chatId&&staged.turnId===large.turnId;
+ const largeHrefs=!large?[]:largeOwn?stageLooks:largeTile?.face?.turnId===large.turnId?cardLooks(largeTile):[],largeAt=large?largeHrefs.indexOf(large.href):-1;
+ // Each is asked for once, by the message it belongs to: the two a stack shows, and the one open large.
+ const wanted=[...tiles.flatMap(tile=>cardLooks(tile).slice(0,2).map(href=>lookKey(tile.face!.turnId,href))),...stageLooks.slice(0,2).map(href=>lookKey(staged!.turnId,href)),...(large?[lookKey(large.turnId,large.href)]:[])].join('\n');
  useEffect(()=>{
-  const wanted=[...tiles.filter(tile=>tile.face).map(tile=>tile.face!),...(staged?.turnId?pictures.map(picture=>({turnId:staged.turnId,href:picture.href})):[])];
-  for(const picture of wanted){
-   const key=picture.turnId+' '+picture.href;if(asked.current.has(key))continue;asked.current.add(key);
-   void call('roomPicture',picture).then((value:Shown)=>setShown(held=>({...held,[key]:value})),()=>setShown(held=>({...held,[key]:null})));
+  for(const key of wanted?wanted.split('\n'):[]){
+   if(asked.current.has(key))continue;asked.current.add(key);
+   const cut=key.indexOf(' ');
+   void call('roomPicture',{turnId:key.slice(0,cut),href:key.slice(cut+1)}).then((value:Shown)=>setShown(held=>({...held,[key]:value})),()=>setShown(held=>({...held,[key]:null})));
   }
- },[staged?.id,pictures.length,faces]);
- const picture=(index:number)=>staged?shown[staged.turnId+' '+pictures[index]?.href]:undefined;
- const face=(tile:RoomTile)=>{const view=tile.face?shown[tile.face.turnId+' '+tile.face.href]:undefined;return view?.kind==='image'?view:undefined;};
- useEffect(()=>{setLarge(null);},[staged?.id]);
+ },[wanted]);
+ // The one open large closes when its reply is no longer the one shown, or it has left its stack.
+ useEffect(()=>{if(large&&largeAt<0)setLarge(null);},[large,largeAt]);
+ useEffect(()=>{setLarge(null);},[open]);
  // A new reply starts at its top and is followed again.
  useEffect(()=>{own.current=false;if(read.current)read.current.scrollTop=0;},[staged?.id]);
  const litBox=()=>markdown?lit.current?.getBoundingClientRect():read.current?.querySelector('span.on')?.getBoundingClientRect();
@@ -262,8 +275,8 @@ export function RoomWindow(){
  deliver.current=going=>{
   const to=going.to,tile=tiles.find(row=>row.id===to.chatId),other=attach&&attach.to===to.chatId?tiles.find(row=>row.id===attach.from):undefined;
   setUnsent(kept=>kept===going?null:kept);setWords('');following.current=true;letGo();
-  void call('roomSend',{id:crypto.randomUUID(),chatId:to.chatId,text:(to.picture?'About the picture '+to.picture.name+' in your reply: ':'')+going.text,...(other?{read:other.id}:{})})
-   .then(()=>{if(other)setAttach(null);setNote('Sent to '+name(tile)+(to.picture?', about picture '+to.picture.number:'')+(other?', with '+name(other)+' to read':'')+'. Its hand goes up when it has answered.');},problem=>{fail(problem);setUnsent(kept=>kept?{to:kept.to,text:going.text+' '+kept.text}:going);});
+  void call('roomSend',{id:crypto.randomUUID(),chatId:to.chatId,text:(to.picture?(to.picture.change?'Please change ':'About ')+(to.picture.page?'the page ':'the picture ')+to.picture.name+' in your reply: ':'')+going.text,...(other?{read:other.id}:{})})
+   .then(()=>{if(other)setAttach(null);setNote('Sent to '+name(tile)+(to.picture?', about '+(to.picture.page?'page ':'picture ')+to.picture.number:'')+(other?', with '+name(other)+' to read':'')+'. Its hand goes up when it has answered.');},problem=>{fail(problem);setUnsent(kept=>kept?{to:kept.to,text:going.text+' '+kept.text}:going);});
  };
  function discard(){if(!unsent)return;setUnsent(null);setWords('');dictation.dismiss();following.current=true;letGo();setNote('Discarded. Nothing was sent.');}
  function talkEnd(how:'send'|'keep'='send'){
@@ -395,6 +408,18 @@ export function RoomWindow(){
   // (The keyboard's Enter on it is a tap.)
   onClick:(event:React.MouseEvent)=>{event.stopPropagation();if(event.detail===0){talkPress('Enter',chatId,about);talkRelease('Enter');}},
  });
+ // Approve, under the one open large: the chat is told which picture or page, in one fixed sentence. Once that is
+ // sent it leaves its stack, and the next one the reply still has is shown, or the large view closes.
+ useEffect(()=>{try{localStorage.setItem('room-approved',JSON.stringify(approved));}catch{/* then it is kept only while this window is open */}},[approved]);
+ function approve(named:string){
+  const at=large,tile=largeTile;if(!at||!tile||approving.current)return;
+  const text='Approved: '+named+'.',rest=largeHrefs.filter(href=>href!==at.href),next=rest.length?rest[largeAt%rest.length]:'';
+  approving.current=true;
+  void call('roomSend',{id:crypto.randomUUID(),chatId:at.chatId,text}).then(()=>{
+   setApproved(held=>[...held,lookKey(at.turnId,at.href)].slice(-300));
+   setLarge(held=>held!==at?held:next?{...at,href:next}:null);setError('');setNote('Sent to '+name(tile)+': “'+text+'”');
+  },fail).finally(()=>{approving.current=false;});
+ }
  // The Talk bar's own menu, on a right-click, as the message box's microphone has: which microphone listens, and in
  // which language. The choice is the app's, the same one the message box uses.
  function openMicMenu(event:React.MouseEvent){
@@ -447,7 +472,7 @@ export function RoomWindow(){
    if(event.key===' '){event.preventDefault();if(!event.repeat&&picked)talkPress(' ',picked.id);}
    else if(event.key==='Enter'&&(talk||unsent)){if((event.target as HTMLElement).closest?.('button'))return;event.preventDefault();if(event.repeat)return;if(talk)talkEnd(event.shiftKey?'keep':'send');else if(unsent&&!event.shiftKey)deliver.current(unsent);}
    else if(event.key==='Escape'){if(large)setLarge(null);else if(talk)talkCancel();else if(unsent)discard();else if(open)setOpen('');}
-   else if(large&&(event.key==='ArrowRight'||event.key==='ArrowLeft')&&pictures.length>1){const at=pictures.findIndex(row=>row.href===large);setLarge(pictures[(at+(event.key==='ArrowRight'?1:pictures.length-1))%pictures.length].href);}
+   else if(large&&largeAt>=0&&(event.key==='ArrowRight'||event.key==='ArrowLeft')&&largeHrefs.length>1)setLarge({...large,href:largeHrefs[(largeAt+(event.key==='ArrowRight'?1:largeHrefs.length-1))%largeHrefs.length]});
    else if(/^[1-9]$/.test(event.key)&&tiles[Number(event.key)-1])press(tiles[Number(event.key)-1]);
   },
   up:event=>{if(event.key===' ')talkRelease(' ');else if(event.key.toLowerCase()==='d'||event.key==='Control'||event.key==='Meta')talkRelease('d');},
@@ -464,7 +489,20 @@ export function RoomWindow(){
  const stopped=tiles.filter(tile=>tile.ask||tile.stand==='needs').length,news=tiles.filter(tile=>!tile.ask&&(tile.stand==='waiting'||tile.stand==='aside'||tile.stand==='news')).length;
  const summary=[news?news+' with news':'',onFloor?(floorTile?name(floorTile):onFloor.app||onFloor.title)+(live?' speaking':' paused'):'',line.held&&!onFloor?'line held':''].filter(Boolean).join(' · ');
  const rate=RATES[(RATES.indexOf(line.rate)+1)%RATES.length];
- const openLarge=pictures.findIndex(row=>row.href===large),largeShown=openLarge>=0?picture(openLarge):null;
+ const largeShown=large&&largeAt>=0?shown[lookKey(large.turnId,large.href)]:null;
+ // What his words are about when he answers the one open large: its name, and its number among all its reply shows.
+ const about=(change:boolean):Talk['picture']=>large&&largeShown?{name:largeShown.name,number:(largeOwn?stageAll:cardAll(largeTile)).indexOf(large.href)+1,url:largeShown.url,page:largeShown.kind==='html',change}:null;
+ // A stack: what a reply still has for him to look at, its first on top and its second tilted under it, with the
+ // count when there is more than one. A press opens the first large.
+ const stack=(size:'card'|'stage'|'side',chatId:string,turnId:string,hrefs:string[],lit=false)=>{
+  if(!hrefs.length)return null;
+  const see=(event:React.SyntheticEvent)=>{event.stopPropagation();if(!talk)setLarge({chatId,turnId,href:hrefs[0]});};
+  return <span role="button" tabIndex={0} className={'room-stack is-'+size+(lit?' is-lit':'')} aria-label={hrefs.length===1?'1 picture or page to look at':hrefs.length+' pictures and pages to look at'} title="Click to see it large"
+   onClick={see} onDoubleClick={event=>event.stopPropagation()} onPointerDown={event=>event.stopPropagation()} onKeyDown={event=>{if(event.key==='Enter')see(event);}}>
+   {hrefs.slice(0,2).reverse().map(href=>{const view=shown[lookKey(turnId,href)];return <span key={href} className="room-leaf">{view?.kind==='image'?<img alt={view.name} src={view.url} draggable={false}/>:view?.kind==='html'?<span className="room-pic-page"><iframe src={view.url} title={view.name} sandbox="allow-scripts" tabIndex={-1} loading="lazy"/></span>:<span className="room-pic-none">Loading…</span>}</span>;})}
+   {hrefs.length>1&&<i>{hrefs.length}</i>}
+  </span>;
+ };
  // The foot's button: Skip while a reply is being read or held part-way (it counts as heard), else Play for the chat
  // picked, when it has a reply to read.
  const footSkip=!!onFloor,footWord=footSkip?'Skip':playWord(picked),canPlay=!!room.engine&&!talk&&!unsent&&!!picked&&(!!picked.entry||!!picked.again||!!picked.head);
@@ -474,6 +512,8 @@ export function RoomWindow(){
  const muted=(tile:RoomTile)=>!!room.places?.muted.includes(tile.id);
  // What a card leads with: what it asks, what it is doing, or how its last reply begins.
  const headline=(tile:RoomTile)=>tile.ask?tile.ask.text:tile.stand==='working'?tile.said?.text||tile.doing||'Working':tile.stand==='needs'?IDLE.needs:tile.head||(tile.stand==='waiting'||tile.stand==='aside'?'It has something to say.':'Nothing from this chat yet.');
+ // ...with its web links live (Koan 2027-01-02). The links a head shows by their words go with the head alone.
+ const lead=(tile:RoomTile)=><RoomLinks text={headline(tile)} links={!tile.ask&&tile.stand!=='working'&&tile.stand!=='needs'?tile.links:undefined} link={url=>browse(tile.id,url)}/>;
  const footWords=(tile:RoomTile)=>{
   if(talking===tile.id)return !talk?'Not sent yet':ending==='send'?'Sending…':ending?'Finishing…':'Listening to you';
   if(tile.stand==='speaking')return 'Speaking';
@@ -485,7 +525,7 @@ export function RoomWindow(){
  };
  const mark=(tile:RoomTile)=>talking===tile.id?<Icon name="microphone"/>
   :tile.stand==='speaking'?<LineWave/>
-  :tile.ask||tile.stand==='needs'?<span className="room-pill is-ask"><Icon name="hand"/>{tile.ask?.since?since(tile.ask.since,now):''}</span>
+  :tile.ask||tile.stand==='needs'?<span className="room-pill is-ask"><Icon name="question"/>{tile.ask?.since?since(tile.ask.since,now):''}</span>
   :tile.stand==='waiting'?<span className="room-pill"><Icon name="hand"/>{tile.at?since(tile.at,now):''}</span>
   :tile.stand==='aside'?<span className="room-pill"><Icon name="pause"/></span>
   :tile.stand==='news'?<span className="room-pill"><Icon name="hand"/></span>
@@ -502,16 +542,31 @@ export function RoomWindow(){
  // The open chat says what it asks itself while that is being read: then the box under it holds only the answers.
  const askRead=!!reading&&reading.id.startsWith('ask-'),plan=!reading&&talking!==subject?.id&&subject?.ask?.kind==='plan'?subject.ask.plan||'':'';
 
+ // Large: a picture, or a page a reply shows, live as its chat shows it (Koan 2026-12-19: a page showed only its
+ // name), over the stage, or over every card when no chat is open. Under it, his answers about that one: Approve,
+ // Ask for changes (the Talk bar listens, and his words go as a request to change it), Talk about it, Next when the
+ // reply has more, and Open in browser. A click beside it closes it.
+ const largeView=large&&largeShown&&largeTile?<div className={'room-large'+(largeShown.kind==='html'?' is-page':'')} role="dialog" aria-label={largeShown.name} onClick={()=>setLarge(null)}>
+  <figure onClick={event=>{if(largeShown.kind==='html')event.stopPropagation();}}>{largeShown.kind==='image'?<img alt={largeShown.name} src={largeShown.url} draggable={false}/>:<iframe src={largeShown.url} title={largeShown.name} sandbox="allow-scripts"/>}<figcaption><b>{name(largeTile)}</b> · {largeShown.name} · {largeAt+1} of {largeHrefs.length}</figcaption></figure>
+  <div className="room-large-tools" onClick={event=>event.stopPropagation()}>
+   <Button variant="outline" className="room-button room-yes" icon="check" title={'Tell '+name(largeTile)+' this one is approved'} onClick={()=>approve(largeShown.name)}>Approve</Button>
+   <Button variant="outline" className="room-button" title="Say what to change: it goes to the chat about this one" onClick={()=>{talkPress('Enter',large.chatId,about(true));talkRelease('Enter');}}>Ask for changes</Button>
+   <Button variant="outline" className="room-button" icon="microphone" title="Tap or hold to talk about this one" {...mic(large.chatId,about(false))}>Talk about it</Button>
+   {largeHrefs.length>1&&<Button variant="outline" className="room-button" icon="skip" onClick={()=>setLarge({...large,href:largeHrefs[(largeAt+1)%largeHrefs.length]})}>Next</Button>}
+   <Button variant="outline" className="room-button" icon="globe" onClick={()=>void call('roomOpenPreview',{turnId:large.turnId,href:large.href}).catch(fail)}>Open in browser</Button>
+  </div>
+ </div>:null;
+
  return <section ref={root} className={'room-window'+(drag?' is-dragging':'')} aria-label="The Room">
   <header className="titlebar">{!!subject&&<button type="button" className="room-back" title="Back to every chat (Esc)" onClick={()=>setOpen('')}><Icon name="left"/>Table</button>}<LineWave still={!live}/><span className="room-title">Room</span><small className="room-summary">{!!stopped&&<b>{stopped} waiting on you</b>}{!!stopped&&!!summary&&' · '}{summary||(stopped?'':'Nothing waiting')}</small>
    <div className="window-actions"><button type="button" className="room-more" aria-label="Room settings" aria-haspopup="menu" aria-expanded={!!settings} title="Room settings" onClick={event=>{const edge=event.currentTarget.getBoundingClientRect();setMenu(null);setMicMenu(null);setSettings(settings?null:{x:edge.left,y:edge.bottom+4});}}><Icon name="more"/></button><button aria-label="Minimize" onClick={()=>void call('window',{action:'minimize'}).catch(fail)}>—</button><button aria-label="Close window" onClick={()=>void call('window',{action:'close'}).catch(fail)}>×</button></div>
   </header>
   <div className="room-call">
-   {subject&&<section className={'room-stage'+(talking===subject.id?' is-talk':stageLive?' is-speaking':reading?' is-paused':subject.ask?' is-ask':subject.stand==='waiting'||subject.stand==='aside'||subject.stand==='news'?' is-hand':'')+(menu&&menu.chatId===subject.id?' is-menu':'')} aria-live="polite" onContextMenu={event=>{if(talk||(event.target as HTMLElement).closest('a,.room-pic,.room-large'))return;event.preventDefault();openMenu(subject,event.clientX,event.clientY);}}>
+   {subject&&<section className={'room-stage'+(talking===subject.id?' is-talk':stageLive?' is-speaking':reading?' is-paused':subject.ask?' is-ask':subject.stand==='waiting'||subject.stand==='aside'||subject.stand==='news'?' is-hand':'')+(menu&&menu.chatId===subject.id?' is-menu':'')} aria-live="polite" onContextMenu={event=>{if(talk||(event.target as HTMLElement).closest('a,.room-pic,.room-stack,.room-large'))return;event.preventDefault();openMenu(subject,event.clientX,event.clientY);}}>
     <div className="room-stage-top">
      <LineTile chatId={subject.id} name={name(subject)} apps={apps} size={72}/>
      <div className="room-who"><small>{subjectWords}{(talking===subject.id&&!!talk||stageLive)&&<LineWave/>}</small><h2>{name(subject)}</h2>
-      <p>{[subject.app?subject.title:'',subject.voice?subject.voice+' voice':'',talking!==subject.id&&pictures.length?pictures.length+(pictures.length===1?' picture':' pictures'):''].filter(Boolean).join(' · ')}</p>
+      <p>{[subject.app?subject.title:'',subject.voice?subject.voice+' voice':''].filter(Boolean).join(' · ')}</p>
       {talking!==subject.id&&!!subject.models.length&&<button type="button" className="room-model" aria-haspopup="menu" aria-expanded={!!models} title="The model this chat answers with. Click to choose another." onClick={event=>{if(performance.now()-shutAt.current<300)return;const edge=event.currentTarget.getBoundingClientRect();setModels({x:edge.left,y:edge.bottom+4});}}><span>Model</span>{modelSummary(subject)}<Icon name="caret"/></button>}</div>
      {/* The top right corner: the chat's agents at work, each a card as its chat shows them (Koan 2026-12-22), else
         what a working chat is on now, in its chat's words (Thinking · the step), and Preview in browser for the
@@ -522,60 +577,53 @@ export function RoomWindow(){
       {!!staged?.chatId&&!!stageLinks.length&&<Button variant="outline" className="room-button room-browse" icon="globe" aria-haspopup={stageLinks.length>1?'menu':undefined} aria-expanded={stageLinks.length>1?!!links:undefined} title={stageLinks.length===1?stageLinks[0]:stageLinks.length+' links in this reply'} onClick={event=>{if(stageLinks.length===1){browse(staged!.chatId,stageLinks[0]);return;}const edge=event.currentTarget.getBoundingClientRect();setLinks({x:edge.left,y:edge.bottom+4});}}>Preview in browser</Button>}
      </div>}
     </div>
-    {talking!==subject.id&&!!subject.asked&&<p className="room-you"><small>You, {since(subject.asked.at,now)==='now'?'just now':since(subject.asked.at,now)+' ago'}</small>{subject.asked.text}</p>}
+    {talking!==subject.id&&!!subject.asked&&<p className="room-you"><small>You, {since(subject.asked.at,now)==='now'?'just now':since(subject.asked.at,now)+' ago'}</small><RoomLinks text={subject.asked.text} link={url=>browse(subject.id,url)}/></p>}
     {!!update&&!reading&&<p className="room-update" role="status" title={update.text}>{update.text}</p>}
-    {talking===subject.id?<div className="room-read room-mine room-fit" data-plain="1"><div>{!!mineTo?.picture&&<span className="room-pic is-chip"><img alt="" src={mineTo.picture.url} draggable={false}/></span>}<b>You{mineTo?.picture?', about picture '+mineTo.picture.number:''}</b><span className={'room-said'+(talk?' is-live':'')}>{mine}</span></div></div>
+    {talking===subject.id?<div className="room-read room-mine room-fit" data-plain="1"><div>{!!mineTo?.picture&&<span className="room-pic is-chip">{mineTo.picture.page?<span className="room-pic-page"><iframe src={mineTo.picture.url} title={mineTo.picture.name} sandbox="allow-scripts" tabIndex={-1}/></span>:<img alt="" src={mineTo.picture.url} draggable={false}/>}</span>}<b>You{mineTo?.picture?(mineTo.picture.change?', asking for changes to ':', about ')+(mineTo.picture.page?'page ':'picture ')+mineTo.picture.number:''}</b><span className={'room-said'+(talk?' is-live':'')}>{mine}</span></div></div>
     :plan?<div ref={read} className="room-read is-words is-plan"><RoomWords text={plan} pieces={[]} piece={-1} live={false} link={url=>browse(subject.id,url)}/></div>
     :staged?<>
      <div ref={read} className={'room-read room-fit'+(reading?'':' is-kept')+(markdown?' is-words':'')} onScroll={scrolled} onWheel={touched} onPointerDown={touched} onPointerMove={event=>{if(event.buttons)touched();}} onKeyDown={touched}>{markdown?<RoomWords text={markdown} pieces={staged.text} piece={staged.piece} live={stageLive} link={url=>browse(staged.chatId,url)} onRange={range=>{lit.current=range;}}/>:<div className="room-pieces">{staged.text.map((piece,index)=><span key={index} className={index===staged.piece?'on':index<staged.piece?'done':undefined}>{piece}{pictures.map((row,number)=>row.piece===index?<i key={number} className="room-mark"><Icon name="image"/>{number+1}</i>:null)} </span>)}</div>}</div>
-     {!!pictures.length&&<div className="room-pics">{pictures.map((row,number)=>{
-      const view=picture(number),title=view?.name||'Picture '+(number+1);
-      return <span key={row.href+number} role="button" tabIndex={0} className={'room-pic'+(row.piece===staged.piece&&stageLive?' is-lit':'')} title="Click to see it large" onClick={()=>view&&setLarge(row.href)} onKeyDown={event=>{if(event.key==='Enter'&&view)setLarge(row.href);}}>
-       {view?.kind==='image'?<img alt={title} src={view.url} draggable={false}/>:view?.kind==='html'?<span className="room-pic-page"><iframe src={view.url} title={title} sandbox="allow-scripts" tabIndex={-1} loading="lazy"/></span>:<span className="room-pic-none">{view===null?'This picture could not be shown':view?title:'Loading…'}</span>}
-       <em>{number+1}</em><small>{title}</small>
-       {view?.kind==='image'&&staged.chatId&&<span className="room-pic-mic" role="button" aria-label={'Talk about picture '+(number+1)} title="Tap or hold to talk about this picture" {...mic(staged.chatId,{name:title,number:number+1,url:view.url})}><Icon name="microphone"/></span>}
-      </span>;
-     })}</div>}
+     {/* The reply's pictures and pages float as one stack at the stage's lower right, above what it asks and the
+         reading bar. It is lit while the voice is at one of them. */}
+     {!!stageLooks.length&&!!staged.chatId&&<div className="room-stage-look">{stack('stage',staged.chatId,staged.turnId,stageLooks,stageLive&&pictures.some(row=>row.piece===staged.piece&&stageLooks.includes(row.href)))}</div>}
     </>
-    :subject.ask?<div className="room-read room-fit is-asking"><p>{subject.ask.text}</p></div>
+    :subject.ask?<div className="room-read room-fit is-asking"><p><RoomLinks text={subject.ask.text} link={url=>browse(subject.id,url)}/></p></div>
     :<div className="room-read is-idle">{IDLE[subject.stand]}</div>}
     {/* What it is stopped on: its words (unless they are the headline above, or being read), the command, the answers. */}
-    {talking!==subject.id&&!!subject.ask&&<div className="room-ask">{!askRead&&!!staged&&<p>{subject.ask.text}</p>}{command(subject.ask)}{answers(subject,subject.ask,'room-answers')}{!subject.ask.options.length&&<p className="room-ask-hint">Talk to it here, or answer in its chat.</p>}</div>}
+    {talking!==subject.id&&!!subject.ask&&<div className="room-ask">{!askRead&&!!staged&&<p><RoomLinks text={subject.ask.text} link={url=>browse(subject.id,url)}/></p>}{command(subject.ask)}{answers(subject,subject.ask,'room-answers')}{!subject.ask.options.length&&<p className="room-ask-hint">Talk to it here, or answer in its chat.</p>}</div>}
     {!!reading&&talking!==subject.id&&<div className="room-bar"><i style={{width:Math.round((reading.piece+(stageLive?1:0))/reading.text.length*100)+'%'}}/></div>}
-    {/* Large: a picture, or a page the reply shows, live as its chat shows it, with Open in browser (Koan 2026-12-19:
-        a page showed only its name). A click beside it closes it. */}
-    {large&&largeShown&&<div className={'room-large'+(largeShown.kind==='html'?' is-page':'')} role="dialog" aria-label={largeShown.name} onClick={()=>setLarge(null)}>
-     <figure onClick={event=>{if(largeShown.kind==='html')event.stopPropagation();}}>{largeShown.kind==='image'?<img alt={largeShown.name} src={largeShown.url} draggable={false}/>:<iframe src={largeShown.url} title={largeShown.name} sandbox="allow-scripts"/>}<figcaption><b>{name(subject)}</b> · {largeShown.name} · {openLarge+1} of {pictures.length}</figcaption></figure>
-     <div className="room-large-tools">
-      {largeShown.kind==='html'&&!!staged?.turnId&&<Button variant="outline" className="room-button" icon="globe" onClick={event=>{event.stopPropagation();void call('roomOpenPreview',{turnId:staged.turnId,href:pictures[openLarge].href}).catch(fail);}}>Open in browser</Button>}
-      {pictures.length>1&&<Button variant="outline" className="room-button" icon="skip" onClick={event=>{event.stopPropagation();setLarge(pictures[(openLarge+1)%pictures.length].href);}}>Next picture</Button>}
-     </div>
-    </div>}
+    {largeView}
    </section>}
+   {!subject&&largeView}
    <div className={'room-cards '+(subject?'is-side':'is-wall')}>{tiles.map((tile,index)=>{
-    const mineHere=talking===tile.id,speaks=!mineHere&&line.speaking?.chatId===tile.id?line.speaking:null,ask=tile.ask,view=face(tile);
+    const mineHere=talking===tile.id,speaks=!mineHere&&line.speaking?.chatId===tile.id?line.speaking:null,ask=tile.ask;
     const agents=tile.state==='quiet'?[]:tile.agents||[],listed=agents.slice(0,ask?2:3),progress=speaks?Math.round((speaks.piece+1)/speaks.text.length*100):0;
-    return <div key={tile.id} data-chat-id={tile.id} role="button" tabIndex={0} aria-haspopup="menu" className={'room-card '+lookOf(tile)+(picked?.id===tile.id?' is-picked':'')+(open===tile.id?' is-open':'')+(menu?.chatId===tile.id?' is-menu':'')+(drag?.id===tile.id?' is-dragged':'')+(drag?.over===tile.id&&drag.where?' is-drop-'+drag.where:'')} title={subject?PRESS[tile.stand]+'. Right-click for more.':undefined}
+    // looks: what its last reply still has for him to look at, as a stack off the card's corner: on the wall in the
+    // room under its words (not while its agents are listed there, it speaks or he talks to it), in the side column
+    // at the end of its line (the open chat's own is on the stage).
+    const looks=cardLooks(tile),view=!!looks.length&&(subject?tile.id!==subject.id:!agents.length&&!mineHere&&!speaks);
+    return <div key={tile.id} data-chat-id={tile.id} role="button" tabIndex={0} aria-haspopup="menu" className={'room-card '+lookOf(tile)+(picked?.id===tile.id?' is-picked':'')+(open===tile.id?' is-open':'')+(view?' has-look':'')+(menu?.chatId===tile.id?' is-menu':'')+(drag?.id===tile.id?' is-dragged':'')+(drag?.over===tile.id&&drag.where?' is-drop-'+drag.where:'')} title={subject?PRESS[tile.stand]+'. Right-click for more.':undefined}
      onClick={()=>{if(performance.now()-dragged.current>250)press(tile);}} onDoubleClick={()=>openChat(tile)} onPointerDown={event=>dragFrom(event,tile)} onContextMenu={event=>{event.preventDefault();openMenu(tile,event.clientX,event.clientY);}}
      onKeyDown={event=>{if(event.target!==event.currentTarget)return;if(event.key==='Enter'&&!talk&&!(unsent&&tile.id===picked?.id)){if(unsent)event.stopPropagation();if(event.shiftKey)openChat(tile);else press(tile);}else if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10'){event.preventDefault();const edge=event.currentTarget.getBoundingClientRect();openMenu(tile,edge.left+edge.width/2,edge.top+edge.height/2);}}}>
      <div className="room-card-top"><LineTile chatId={tile.id} name={name(tile)} apps={apps} size={38}/><div className="room-card-id"><b>{name(tile)}</b>{!!tile.app&&<span className="room-card-title" title={tile.title}>{tile.title}</span>}</div><div className="room-card-mark">{mark(tile)}</div></div>
-     {subject?<p className="room-card-line">{mineHere?mine:speaks?speaks.text[speaks.piece]:headline(tile)}</p>:<>
-      {/* The body: its picture, then its sentence (set as ordinary text or as a quote by fitAll), then what belongs
-          under it: the command, its agents, the answers. */}
+     {subject?<p className="room-card-line">{mineHere?mine:speaks?speaks.text[speaks.piece]:lead(tile)}</p>:<>
+      {/* The body: its sentence (set as ordinary text or as a quote by fitAll), then what belongs under it: the
+          command, its agents, the answers. */}
       <div className="room-card-body">
        {mineHere?<div key="mine" className="room-fit" data-plain="1"><p className={'room-q'+(talk?' is-live':'')}>{mine}</p></div>
        :speaks?<><div key="say" className="room-fit is-say" data-plain={ask?.options.length||ask?.command?'1':undefined}><p className="room-q">{speaks.text.map((piece,at)=><span key={at} className={at===speaks.piece?'on':at<speaks.piece?'done':undefined}>{piece} </span>)}</p></div>{answers(tile,ask,'room-answers')}</>
        :<>
-        {!!view&&!agents.length&&<div className="room-card-pic"><img alt="" src={view.url} draggable={false}/></div>}
-        <div key="head" className="room-fit" data-plain={view&&!agents.length||ask?.options.length||ask?.command?'1':undefined}><p className="room-q">{headline(tile)}</p></div>
+        <div key="head" className="room-fit" data-plain={view||ask?.options.length||ask?.command?'1':undefined}><p className="room-q">{lead(tile)}</p></div>
         {command(ask)}
         {!!agents.length&&<ul className="room-agents">{listed.map((agent,at)=><li key={at} className={agent.waiting?'is-waiting':undefined} title={agent.name+' · '+agent.step}>{agent.waiting?<Icon name="hand"/>:<span className="kit-spinner"/>}<b>{agent.name}</b><span>{agent.step}</span></li>)}{agents.length>listed.length&&<li className="is-more">and {agents.length-listed.length} more {agents.length-listed.length===1?'agent':'agents'}</li>}</ul>}
         {answers(tile,ask,'room-answers')}
-        {tile.stand==='working'&&!ask&&!view&&!!tile.asked&&<p className="room-asked">You asked: “{tile.asked.text}”</p>}
+        {tile.stand==='working'&&!ask&&!view&&!!tile.asked&&<p className="room-asked">You asked: “<RoomLinks text={tile.asked.text} link={url=>browse(tile.id,url)}/>”</p>}
+        {view&&<div className="room-card-look">{stack('card',tile.id,tile.face!.turnId,looks)}</div>}
        </>}
       </div>
       <div className="room-card-foot"><span>{footWords(tile)}</span>{speaks?<span className="room-bar"><i style={{width:progress+'%'}}/></span>:<span className="room-gap"/>}{(!!room.places?.kept.includes(tile.id)||holds(tile)||muted(tile))&&<span className="room-card-pics">{!!room.places?.kept.includes(tile.id)&&<span title="Kept in the Room"><Icon name="pin"/></span>}{holds(tile)&&!room.places?.kept.includes(tile.id)&&<span title="Holds this seat"><Icon name="seat"/></span>}{muted(tile)&&<span title="Muted: it waits until you press it"><Icon name="mute"/></span>}</span>}<kbd>{index+1}</kbd></div>
      </>}
+     {view&&!!subject&&stack('side',tile.id,tile.face!.turnId,looks)}
      {drag?.over===tile.id&&drag.where==='on'&&!!dragTile&&<div className="room-drop"><Icon name="attach"/><span>Let {name(tile)} read {dragTile.app?dragTile.title:name(dragTile)}</span><small>Drop it, then say what for</small></div>}
     </div>;
    })}</div>

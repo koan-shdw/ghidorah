@@ -277,3 +277,30 @@ test('what a card shows of its chat: its last reply, what he last said to it, an
  assert.ok(roomAsked([own('t','completed',1,{prompt:'word '.repeat(80)})])!.text.endsWith('…'));
  assert.equal(roomSince(turns),3);assert.equal(roomSince(turns.slice(0,2)),0,'a chat writing nothing');
 });
+
+// Koan 2027-01-02: every web address in the Room is a live link.
+test('plain words are cut where their web links are: bare addresses, and a reply\'s links by the words its card shows',async()=>{
+ const {linkParts}=await import('../app/room'),{spokenLinks,spokenText}=await import('../app/spoken-text');
+ assert.deepEqual(linkParts('Compare our page with https://example.org/openings and tell me. Is it https://example.com?'),
+  ['Compare our page with ',{text:'https://example.org/openings',url:'https://example.org/openings'},' and tell me. Is it ',{text:'https://example.com',url:'https://example.com'},'?']);
+ assert.deepEqual(linkParts('No address here.'),['No address here.']);
+ assert.deepEqual(linkParts('Cut short at https://example.org/a-very-lo…'),['Cut short at https://example.org/a-very-lo…'],'an address the words cut short is left as words');
+ const reply='Two shops list prices: https://www.example.net/prints at 38 and https://example.com/shop/a2. See [the **notes**](https://example.org/notes "Notes") too.\n\n```\nhttps://example.org/in-code\n```\n![a picture](https://example.org/p.png)';
+ const links=spokenLinks(reply);
+ assert.deepEqual(links,[{text:'example.net',url:'https://www.example.net/prints'},{text:'example.com',url:'https://example.com/shop/a2'},{text:'the notes',url:'https://example.org/notes'}],'as the spoken text words them; code and pictures hold no links');
+ const head=spokenText(reply).replace(/\s+/g,' ');
+ assert.deepEqual(linkParts(head,links).filter(part=>typeof part!=='string'),links,'each is found in the spoken words: '+head);
+ assert.deepEqual(linkParts('Not example.network, but example.net. Then example.net again.',[links[0]]),['Not example.network, but ',links[0],'. Then example.net again.'],'whole words only, each link once');
+ assert.deepEqual(linkParts('The notes were cut…',[links[0],links[2]]),['The notes were cut…'],'a link whose words are not there is left out');
+ assert.deepEqual(spokenLinks('[mail](mailto:a@example.org) and [local](page.html)'),[]);
+});
+
+// Koan 2027-01-02: what a reply has for him to look at is a stack, and one he approved leaves it.
+test('a reply\'s stack holds each of its pictures and pages once, in order, less those he approved',async()=>{
+ const {lookKey,roomLooks}=await import('../app/room');
+ assert.deepEqual(roomLooks('turn-1',['a.png','page.html','a.png','b.png']),['a.png','page.html','b.png']);
+ assert.deepEqual(roomLooks('turn-1',['a.png','page.html','b.png'],[lookKey('turn-1','page.html'),lookKey('turn-2','a.png')]),['a.png','b.png'],'approved in another reply is not approved in this one');
+ assert.deepEqual(roomLooks('turn-1',['a.png'],[lookKey('turn-1','a.png')]),[],'an empty stack is no stack');
+ assert.deepEqual(roomLooks(undefined,['a.png']),[],'a reply that is not a message of a chat shows none');
+ assert.deepEqual(roomLooks('',['a.png']),[]);
+});

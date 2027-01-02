@@ -6,6 +6,7 @@
   "turn-lifecycle",
   "reply-recovery",
   "read-point",
+  "relevant-row",
   "account-switch",
   "claude-signin",
   "app-folders",

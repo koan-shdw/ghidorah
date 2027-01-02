@@ -27,6 +27,8 @@ const paths={
  // The menu grammar's icons (Koan 2026-12-19): unread (drawn filled), apps, a seat in the Room, swap, mute, a web page.
  unread:'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7z',apps:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',seat:'M4 4h7v4H4zm9 0h7v4h-7zM4 10h7v4H4zm9 0h7v4h-7zM4 16h7v4H4zm9 0h7v4h-7z',
  // The Room's cards (Koan 2026-12-22): a raised hand for a chat with something to say, and the way back to the wall.
+ // A question mark for a chat stopped until he answers (Koan 2027-01-02, his pick A of mockups/room-hover).
+ question:'M9 9.2a3 3 0 1 1 4.7 2.5c-1 .7-1.7 1.4-1.7 2.6M12 17.8v.2',
  hand:'M7 11V6.5a1.5 1.5 0 0 1 3 0V11M10 10.5V4.5a1.5 1.5 0 0 1 3 0v6M13 10.5V5.5a1.5 1.5 0 0 1 3 0V12M16 11a1.5 1.5 0 0 1 3 0v3a7 7 0 0 1-7 7h-.6a6 6 0 0 1-4.9-2.6L3.6 14.6a1.6 1.6 0 0 1 2.6-1.8L7 14',left:'M15 5l-7 7 7 7',
  // The Workspace panel's rail (Koan 2026-12-25): the panel's first page, and the chat's agents.
  home:'M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1v-8z',minus:'M5 12h14',agent:'M12 3v3M7 6h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM9.5 11v1.5M14.5 11v1.5M3 10.5v3M21 10.5v3M9 20.5h6',

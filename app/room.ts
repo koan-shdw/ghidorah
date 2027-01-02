@@ -20,10 +20,48 @@ export interface RoomModel {id:string;label:string;on:boolean;usable:boolean}
 // message it belongs to.
 // What a card shows (Koan 2026-12-22, his pick: version 2 of the Room mockup, the wall of cards). asked: what the
 // owner last said to it, and when. since: when the reply being written began. head: how its last reply begins. face:
-// that reply's first picture. agents: its agents at work. ask: what it is stopped on until the owner answers.
+// that reply's first picture or page, with more: the others it shows, in order (Koan 2027-01-02: the card carries
+// them as a stack). agents: its agents at work. ask: what it is stopped on until the owner answers.
 // news: it is quiet and holds something he has not read (the list of chats marks it unread). reply: the message
 // whose reply it is writing; when that reply is done its hand goes up (roomHand).
-export interface RoomChat {id:string;title:string;app:string;voice:string;state:'working'|'needs'|'quiet';models:RoomModel[];picker:string;news?:boolean;reply?:string;doing?:string;said?:{text:string;turnId:string};asked?:{text:string;at:number};since?:number;head?:string;face?:{turnId:string;href:string};agents?:RoomAgent[];ask?:RoomAsk}
+export interface RoomChat {id:string;title:string;app:string;voice:string;state:'working'|'needs'|'quiet';models:RoomModel[];picker:string;news?:boolean;reply?:string;doing?:string;said?:{text:string;turnId:string};asked?:{text:string;at:number};since?:number;head?:string;links?:RoomLink[];face?:{turnId:string;href:string;more?:string[]};agents?:RoomAgent[];ask?:RoomAsk}
+/** What a reply still has for him to look at (Koan 2027-01-02, his pick: version 1 and 1b of notes/mockups/relevant):
+ * its pictures and pages in order, each once, without those he approved. done: the approved, each as lookKey. */
+export const lookKey=(turnId:string,href:string)=>turnId+' '+href;
+export function roomLooks(turnId:string|undefined,hrefs:string[],done:string[]=[]){
+ return turnId?[...new Set(hrefs)].filter(href=>!done.includes(lookKey(turnId,href))):[];
+}
+/** A web link as plain words show it: the words (a link's text, an address's site, or the address itself) and where
+ * it leads. A card's links are those in its head (Koan 2027-01-02: every web address in the Room is a live link). */
+export interface RoomLink {text:string;url:string}
+const ADDRESS=/https?:\/\/[^\s<>()\]"'`]+/g,WORDY=/[\p{L}\p{N}]/u;
+/** Plain words cut where their web links are: each bare address, and each of links (spokenLinks) where its words
+ * stand, in their order, each once. An address the words cut short (it ends "…") is left as words. */
+export function linkParts(text:string,links:RoomLink[]=[]):(string|RoomLink)[]{
+ const parts:(string|RoomLink)[]=[],named=[...links];let at=0;
+ const bare=(from:number)=>{
+  ADDRESS.lastIndex=from;
+  for(let found=ADDRESS.exec(text);found;found=ADDRESS.exec(text)){const url=found[0].replace(/[.,;:!?]+$/,'');if(!found[0].includes('…')&&url.length<=2000)return {at:found.index,text:url,url};}
+  return null;
+ };
+ const name=(from:number)=>{
+  while(named.length){
+   const want=named[0];
+   for(let start=text.indexOf(want.text,from);start>=0;start=text.indexOf(want.text,start+1)){const end=start+want.text.length;if(!(start>0&&WORDY.test(text[start-1]))&&!(end<text.length&&WORDY.test(text[end])))return {at:start,text:want.text,url:want.url};}
+   named.shift();
+  }
+  return null;
+ };
+ for(;;){
+  const address=bare(at),words=name(at),next=address&&(!words||address.at<=words.at)?address:words;
+  if(!next)break;
+  if(next===words)named.shift();
+  if(next.at>at)parts.push(text.slice(at,next.at));
+  parts.push({text:next.text,url:next.url});at=next.at+next.text.length;
+ }
+ if(at<text.length)parts.push(text.slice(at));
+ return parts;
+}
 /** An agent of a chat at work: its name, the step it is on, since when; waiting: it is stopped on an approval. */
 export interface RoomAgent {name:string;step:string;since:number;waiting?:boolean}
 /** An answer a card offers. value: what main is told (roomAnswer): once or deny for an approval, the choice itself for

@@ -65,7 +65,9 @@ models. Chats, keys and settings stay where they are across updates.
   keeps going. A plain message sent meanwhile waits its turn; Send now on it, or Ctrl+Enter, stops the reply and
   sends it, and a Send now switch in the chat's Options menu makes that what Enter does. While you type during a
   reply, small text in the corner of the message box says what Enter does. Nothing the box shows moves the chat:
-  notes sit in that corner, and files, errors and side answers sit above the box.
+  notes sit in that corner, and files, errors and side answers sit above the box. When the newest link or the newest
+  picture or page of the last few replies has scrolled out of view, it sits above the box too, the link on the left
+  and the picture or page on the right: a click opens it, and its cross puts it away.
 - **Side chats.** Side chat (Ctrl+;) opens a new chat with this one's thread as its context. Send to main chat puts a
   summary in the main chat's message box, Keep as chat keeps it, and Discard asks first.
 - **Long jobs.** Background work, goals and routines that keep running while you do something else. Agents at work
@@ -86,13 +88,17 @@ models. Chats, keys and settings stay where they are across updates.
   first, then the one speaking, hands up, those at work and the rest. A card has its app and its chat's title top left and one sentence
   of what it last said, set large in the middle when it is short. A chat puts its hand up when its reply is done,
   whichever window shows it: blue
-  for news, amber when it is stopped until you answer, and then its card holds the answers (Allow once or Deny,
+  for news, amber with a question mark when it is stopped until you answer, and then its card holds the answers (Allow once or Deny,
   Approve plan or Keep planning, a question's choices). Hands speak by themselves in turn, those stopped on you
   first, with a short pause between speakers. A working card shows its newest update line, its agents and what you
-  asked it. Click a card to turn to it: it reads what it has, or the line is held so you can talk to it. Double-click
+  asked it. An old card is dimmed and comes back to full strength under the pointer, and every web address in the
+  Room is a link you can click. The pictures and pages of a chat's last reply float as a tilted stack off its card's
+  corner, with a count when there is more than one: click it to see one large and live, with Approve, Ask for
+  changes, Talk about it, Next and Open in browser under it. Approve tells the chat, and the approved one leaves the
+  stack. Click a card to turn to it: it reads what it has, or the line is held so you can talk to it. Double-click
   to open the chat beside the wall, with its reply drawn as its chat draws it (points, headings, code) and lit as it
-  is read; its pictures and pages sit under the words and grow under the pointer, a page opens large and live with
-  Open in browser, and a link opens with Preview in browser. A long reply scrolls and follows the part being read,
+  is read; its pictures and pages float as one stack at the lower right, the other chats carry theirs small on
+  their cards, and a link opens with Preview in browser. A long reply scrolls and follows the part being read,
   and a box under the chat's name shows the model it answers with and lets you pick another. Table or Esc goes back
   to the wall. Pressing another chat stops whoever is speaking; a reply left half heard picks up where you left it.
   The chat that is lit is the one you talk to, and the Talk bar says only that: Talk to it, tap or hold. Tap to talk

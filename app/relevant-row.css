@@ -1,0 +1,25 @@
+/* One row on the message box: the chat's one relevant link at the left, its one relevant picture or page at the right
+   (relevant-row.tsx; Koan 2027-01-02, his pick: version 1 of notes/mockups/relevant). The row lies in the box's own
+   slot above it (.composer-above), over the end of the chat, so nothing moves when it comes or goes; between its two
+   chips a press reaches the chat under it. */
+.composer>.composer-above>.relevant-row{display:flex;align-items:center;gap:var(--space-4);min-width:0;padding:0 var(--space-2);pointer-events:none}
+.relevant-row>.relevant-gap{flex:1}
+.relevant-row>.chat-link-error{min-width:0;pointer-events:auto}
+.relevant-chip{display:inline-flex;align-items:center;gap:var(--space-2);min-width:0;height:var(--h);padding:0 var(--space-2) 0 0;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--surface);color:var(--text);font-size:var(--fs-ui);box-sizing:border-box;pointer-events:auto;animation:relevant-in .18s ease-out}
+.relevant-chip:hover{border-color:var(--focus-line);background:var(--raised)}
+.relevant-media{flex:none;max-width:50%}
+@keyframes relevant-in{from{opacity:0;transform:translateY(4px)}}
+.relevant-chip>.relevant-open{display:inline-flex;align-items:center;gap:var(--space-3);min-width:0;height:100%;padding:0 var(--space-2) 0 var(--space-4);border-radius:var(--r-pill);background:transparent}
+.relevant-media>.relevant-open{padding-left:var(--space-1)}
+.relevant-open>.sidebar-icon{flex:none;width:var(--icon-sm);height:var(--icon-sm);color:var(--info)}
+.relevant-open>span:not(.relevant-mini){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.relevant-open>small{flex:none;color:var(--muted);font-size:var(--fs-meta)}
+.relevant-chip>.relevant-away{flex:none;display:inline-grid;place-items:center;width:20px;height:20px;padding:0;border-radius:var(--r-round);color:var(--muted)}
+.relevant-chip>.relevant-away:hover{background:var(--line);color:var(--text)}
+.relevant-away>.sidebar-icon{width:12px;height:12px}
+/* The picture or the page itself, small. A page is drawn at eight times the size and scaled down, as the Room's
+   pictures row draws one (room.css .room-pic-page). */
+.relevant-mini{position:relative;flex:none;width:36px;height:22px;border-radius:var(--r-pill);background:var(--bg);overflow:hidden;pointer-events:none}
+.relevant-mini>img{display:block;width:100%;height:100%;object-fit:cover}
+.relevant-mini>iframe{width:800%;height:800%;border:0;transform:scale(.125);transform-origin:0 0}
+@media(prefers-reduced-motion:reduce){.relevant-chip{animation:none}}
