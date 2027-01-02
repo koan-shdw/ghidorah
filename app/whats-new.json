@@ -435,5 +435,13 @@
   ]},
   {"version":"0.1.82","date":"2027-01-01","notes":[
     "While you dictate with the line, it is the top edge of the message box. It joins the box's outline at both corners, so the top of the box moves with your voice."
+  ]},
+  {"version":"0.1.83","date":"2027-01-02","notes":[
+    "In the Room, the pictures and pages of a chat's last reply float as a tilted stack off its card's corner, with a count when there is more than one. With a chat open, its stack sits at the lower right and the other chats carry theirs small on their cards.",
+    "Click a stack to see one large, with Approve, Ask for changes, Talk about it, Next and Open in browser under it. Approve tells the chat, and the approved one leaves the stack.",
+    "Every web address in the Room is a link you can click.",
+    "A dimmed card in the Room comes back to full strength under the pointer.",
+    "A chat waiting for your answer shows a question mark on its card in the Room.",
+    "In a chat, the newest link and the newest picture or page of the last few replies sit above the message box once they have scrolled out of view. A click opens one, and its cross puts it away."
   ]}
 ]
